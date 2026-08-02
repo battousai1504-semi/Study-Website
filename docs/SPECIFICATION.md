@@ -1,8 +1,17 @@
 # Đặc tả sản phẩm StudyFlow
 
-**Phiên bản:** 1.0 — MVP  
+**Phiên bản:** 1.1
 **Ngày cập nhật:** 02/08/2026  
-**Trạng thái:** Sẵn sàng phát triển và kiểm thử
+**Trạng thái:** Đang triển khai
+
+## Thay đổi trong v1.1
+
+- Dùng danh tính đã xác thực của nền tảng thay cho đăng nhập demo trên production.
+- Lưu vai trò Admin/Learner trong D1 và kiểm tra quyền tại mọi API ghi dữ liệu.
+- Chuẩn hóa snapshot MVP thành các bảng quan hệ cho users, courses, chapters, lessons, flashcards, quizzes, attempts và progress.
+- Bổ sung chỉnh sửa, xóa, xuất bản/ẩn và sắp xếp nội dung.
+- Lưu tiến độ bài học, kết quả flashcard và lịch sử quiz riêng cho từng learner.
+- Giữ chế độ tài khoản demo chỉ trong môi trường phát triển cục bộ.
 
 ## 1. Tổng quan
 
@@ -412,4 +421,3 @@ Một hạng mục được coi là hoàn thành khi:
 - Hoạt động trên desktop và mobile.
 - Không phát sinh lỗi build/type-check.
 - Có dữ liệu mẫu hoặc hướng dẫn đủ để người kiểm thử xác nhận luồng.
-

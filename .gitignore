@@ -30,6 +30,8 @@ yarn-error.log*
 /.npm-cache/
 /build/dev.log
 /build/dev.err
+/build/*-dev.log
+/build/*-dev.err
 
 # env files (can opt-in for committing if needed)
 .env*

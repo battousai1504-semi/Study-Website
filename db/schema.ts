@@ -1,9 +1,51 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
+// Kept for backward-compatible migration from the MVP snapshot model.
+// v1.1 no longer reads or writes this table.
 export const appState = sqliteTable("app_state", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
   updatedAt: text("updated_at").notNull(),
+});
+
+export const users = sqliteTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  role: text("role", { enum: ["admin", "learner"] }).notNull().default("learner"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const courses = sqliteTable("courses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  code: text("code").notNull().unique(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  color: text("color").notNull().default("#7158e2"),
+  status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+  createdBy: text("created_by").references(() => users.id),
+  position: integer("position").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const chapters = sqliteTable("chapters", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  position: integer("position").notNull().default(0),
+});
+
+export const lessons = sqliteTable("lessons", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  chapterId: integer("chapter_id").notNull().references(() => chapters.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  summary: text("summary").notNull().default(""),
+  content: text("content").notNull().default(""),
+  durationMinutes: integer("duration_minutes").notNull().default(15),
+  status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+  position: integer("position").notNull().default(0),
 });
 
 export const documents = sqliteTable("documents", {
@@ -13,4 +55,72 @@ export const documents = sqliteTable("documents", {
   size: integer("size").notNull(),
   contentType: text("content_type").notNull(),
   createdAt: text("created_at").notNull(),
+});
+
+export const flashcards = sqliteTable("flashcards", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
+  front: text("front").notNull(),
+  back: text("back").notNull(),
+  status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+  position: integer("position").notNull().default(0),
+});
+
+export const quizzes = sqliteTable("quizzes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+});
+
+export const questions = sqliteTable("questions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  quizId: integer("quiz_id").notNull().references(() => quizzes.id, { onDelete: "cascade" }),
+  prompt: text("prompt").notNull(),
+  explanation: text("explanation").notNull().default(""),
+  position: integer("position").notNull().default(0),
+});
+
+export const answerOptions = sqliteTable("answer_options", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  questionId: integer("question_id").notNull().references(() => questions.id, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  isCorrect: integer("is_correct", { mode: "boolean" }).notNull().default(false),
+  position: integer("position").notNull().default(0),
+});
+
+export const enrollments = sqliteTable("enrollments", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  enrolledAt: text("enrolled_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.courseId] })]);
+
+export const lessonProgress = sqliteTable("lesson_progress", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
+  completedAt: text("completed_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.lessonId] })]);
+
+export const flashcardReviews = sqliteTable("flashcard_reviews", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  flashcardId: integer("flashcard_id").notNull().references(() => flashcards.id, { onDelete: "cascade" }),
+  result: text("result", { enum: ["again", "remembered"] }).notNull(),
+  reviewedAt: text("reviewed_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.flashcardId] })]);
+
+export const quizAttempts = sqliteTable("quiz_attempts", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  quizId: integer("quiz_id").notNull().references(() => quizzes.id, { onDelete: "cascade" }),
+  score: integer("score").notNull(),
+  total: integer("total").notNull(),
+  submittedAt: text("submitted_at").notNull(),
+});
+
+export const quizResponses = sqliteTable("quiz_responses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  attemptId: text("attempt_id").notNull().references(() => quizAttempts.id, { onDelete: "cascade" }),
+  questionId: integer("question_id").notNull().references(() => questions.id, { onDelete: "cascade" }),
+  selectedOptionId: integer("selected_option_id").references(() => answerOptions.id),
+  isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
 });
