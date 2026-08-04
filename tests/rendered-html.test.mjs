@@ -2,43 +2,58 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-test("StudyFlow replaces the starter and exposes both product roles", async () => {
-  const [page, app, layout, packageJson] = await Promise.all([
+test("StudyFlow exposes the focused Admin and Learner experience", async () => {
+  const [page, app, layout, styles] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../package.json", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /StudyFlowApp/);
-  assert.match(layout, /StudyFlow/);
-  assert.match(app, /Learner/);
-  assert.match(app, /Admin/);
-  assert.match(app, /Flashcard/);
-  assert.match(app, /Quiz/);
-  assert.doesNotMatch(`${page}${app}${layout}${packageJson}`, /codex-preview|SkeletonPreview|react-loading-skeleton/i);
+  assert.match(app, /Đăng nhập với vai trò/);
+  assert.match(app, /Learner không thể tự đăng ký/);
+  assert.match(app, /Tài liệu khóa học/);
+  assert.match(app, /QuizPlayer/);
+  assert.doesNotMatch(app, /FlashcardView|LegacyContentView|role-switch/);
+  assert.match(layout, /data-theme="dark"/);
+  assert.match(styles, /data-theme="dark"/);
 });
 
-test("v1.1 includes normalized persistence and protected write routes", async () => {
-  const [bootstrapRoute, uploadRoute, contentRoute, progressRoute, quizRoute, authz, schema, hosting] = await Promise.all([
-    readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/upload/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/admin/content/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/progress/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
+test("authentication and Admin-owned account lifecycle are server protected", async () => {
+  const [login, password, users, authz, setup, schema] = await Promise.all([
+    readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/auth/change-password/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/users/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/authz.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/setup.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(login, /verifyPassword/);
+  assert.match(password, /must_change_password = 0/);
+  assert.match(users, /role, password_hash, password_salt/);
+  assert.match(users, /DELETE FROM users WHERE id = \? AND role = 'learner'/);
+  assert.match(authz, /HttpOnly; SameSite=Lax/);
+  assert.match(authz, /requireAdmin/);
+  assert.match(setup, /DEFAULT_ADMIN_USERNAME = "minhthu"/);
+  assert.match(schema, /courseQuizAttempts/);
+  assert.match(schema, /sessions/);
+});
+
+test("course documents and quizzes use D1 and R2 through real routes", async () => {
+  const [bootstrap, content, upload, documents, quiz, hosting] = await Promise.all([
+    readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/content/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/upload/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/documents/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
-  assert.match(bootstrapRoute, /quizHistory/);
-  assert.match(contentRoute, /requireAdmin/);
-  assert.match(progressRoute, /lesson_progress/);
-  assert.match(quizRoute, /quiz_attempts/);
-  assert.match(authz, /oai-authenticated-user-email/);
-  assert.match(schema, /quizAttempts/);
-  assert.match(schema, /lessonProgress/);
-  assert.match(uploadRoute, /application\/pdf/);
-  assert.match(uploadRoute, /requireAdmin/);
-  assert.match(uploadRoute, /20 \* 1024 \* 1024/);
+  assert.match(bootstrap, /course_quizzes/);
+  assert.match(content, /requireAdmin/);
+  assert.match(upload, /application\/pdf/);
+  assert.match(upload, /course_id/);
+  assert.match(documents, /getDocumentBucket\(\)\.get/);
+  assert.match(quiz, /course_quiz_attempts/);
   assert.match(hosting, /"d1": "DB"/);
   assert.match(hosting, /"r2": "DOCUMENTS"/);
 });

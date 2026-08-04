@@ -1,98 +1,71 @@
-# vinext-starter
+# StudyFlow
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+Nền tảng học tập hai vai trò Admin/Learner, tập trung vào khóa học, tài liệu PDF và quiz. Giao diện mặc định là dark mode và có thể chuyển sáng/tối.
 
-## Prerequisites
+## Yêu cầu
 
 - Node.js `>=22.13.0`
+- npm đi kèm Node.js
 
-## Quick Start
+## Chạy website
+
+Chế độ phát triển:
 
 ```bash
 npm install
 npm run dev
+```
+
+Kiểm thử bản production trên máy:
+
+```bash
 npm run build
+npm start
 ```
 
-This starter does not use `wrangler.jsonc`.
+Mở `http://127.0.0.1:3000`. Nhấn `Ctrl+C` để dừng.
 
-## Included Shape
+Không dùng trực tiếp `vinext start`: dự án cần Wrangler/Miniflare để chạy Cloudflare D1, R2 và module `cloudflare:workers`.
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+Nếu cổng 3000 đang bận:
 
-## Workspace Auth Headers
-
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```bash
+npm start -- --port 4000
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+## Tài khoản Admin mặc định
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
+- Username: `minhthu`
+- Password: `Thu@03112006`
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
+Hệ thống hiện chỉ có một Admin. Learner không thể tự đăng ký; Admin phải tạo username và mật khẩu tạm trong màn hình **Học viên**.
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
+## Luồng tài khoản Learner
 
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
+1. Admin tạo tài khoản và mật khẩu tạm.
+2. Learner chọn cổng đăng nhập Learner và dùng thông tin được cấp.
+3. Trong lần đăng nhập đầu tiên, Learner bắt buộc đổi mật khẩu.
+4. Các lần sau, Learner dùng username và mật khẩu mới.
+5. Admin có thể sửa thông tin, đặt lại mật khẩu, khóa hoặc xóa tài khoản.
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
+## Nội dung giai đoạn đầu
 
-## Useful Commands
+- Admin: tạo/sửa/xóa khóa học, upload PDF vào khóa học, tạo/xóa quiz.
+- Learner: mở khóa học, xem PDF, làm quiz và xem lịch sử điểm.
+- Tính năng flashcard và cấu trúc chương/bài học không nằm trong giao diện hiện tại.
 
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+## Các lệnh hữu ích
 
-## Learn More
+- `npm test`: build và chạy test tự động.
+- `npx tsc --noEmit`: kiểm tra TypeScript.
+- `npm run lint`: kiểm tra quy tắc mã nguồn.
+- `npm run db:generate`: tạo migration Drizzle sau khi đổi schema.
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+## Lưu trữ local
+
+Dữ liệu D1/R2 local nằm trong `.wrangler/`. Xóa thư mục này sẽ làm mất tài khoản, khóa học, quiz và tài liệu đã tạo trên máy.
+
+Tài liệu dự án:
+
+- `docs/SPECIFICATION.md`: đặc tả sản phẩm hiện tại.
+- `docs/HOSTING.md`: kiến trúc hosting và phương án triển khai độc lập.

@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 // Kept for backward-compatible migration from the MVP snapshot model.
 // v1.1 no longer reads or writes this table.
@@ -11,8 +11,13 @@ export const appState = sqliteTable("app_state", {
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
+  username: text("username").unique(),
   displayName: text("display_name").notNull(),
   role: text("role", { enum: ["admin", "learner"] }).notNull().default("learner"),
+  passwordHash: text("password_hash"),
+  passwordSalt: text("password_salt"),
+  mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -50,11 +55,62 @@ export const lessons = sqliteTable("lessons", {
 
 export const documents = sqliteTable("documents", {
   id: text("id").primaryKey(),
+  courseId: integer("course_id").references(() => courses.id, { onDelete: "cascade" }),
   objectKey: text("object_key").notNull(),
   name: text("name").notNull(),
   size: integer("size").notNull(),
   contentType: text("content_type").notNull(),
   createdAt: text("created_at").notNull(),
+}, (table) => [index("idx_documents_course_id").on(table.courseId)]);
+
+export const sessions = sqliteTable("sessions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const courseQuizzes = sqliteTable("course_quizzes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  status: text("status", { enum: ["draft", "published"] }).notNull().default("published"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [index("idx_course_quizzes_course_id").on(table.courseId)]);
+
+export const courseQuestions = sqliteTable("course_questions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  quizId: integer("quiz_id").notNull().references(() => courseQuizzes.id, { onDelete: "cascade" }),
+  prompt: text("prompt").notNull(),
+  explanation: text("explanation").notNull().default(""),
+  position: integer("position").notNull().default(0),
+}, (table) => [index("idx_course_questions_quiz_id").on(table.quizId)]);
+
+export const courseAnswerOptions = sqliteTable("course_answer_options", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  questionId: integer("question_id").notNull().references(() => courseQuestions.id, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  isCorrect: integer("is_correct", { mode: "boolean" }).notNull().default(false),
+  position: integer("position").notNull().default(0),
+});
+
+export const courseQuizAttempts = sqliteTable("course_quiz_attempts", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  quizId: integer("quiz_id").notNull().references(() => courseQuizzes.id, { onDelete: "cascade" }),
+  score: integer("score").notNull(),
+  total: integer("total").notNull(),
+  submittedAt: text("submitted_at").notNull(),
+}, (table) => [index("idx_course_attempts_user_id").on(table.userId, table.submittedAt)]);
+
+export const courseQuizResponses = sqliteTable("course_quiz_responses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  attemptId: text("attempt_id").notNull().references(() => courseQuizAttempts.id, { onDelete: "cascade" }),
+  questionId: integer("question_id").notNull().references(() => courseQuestions.id, { onDelete: "cascade" }),
+  selectedOptionId: integer("selected_option_id").references(() => courseAnswerOptions.id),
+  isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
 });
 
 export const flashcards = sqliteTable("flashcards", {

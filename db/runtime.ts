@@ -13,6 +13,8 @@ export type D1DatabaseLike = {
 };
 export type R2BucketLike = {
   put(key: string, value: ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  delete(key: string): Promise<unknown>;
 };
 
 export function getDatabase(): D1DatabaseLike {

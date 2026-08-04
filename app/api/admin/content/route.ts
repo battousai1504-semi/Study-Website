@@ -1,62 +1,118 @@
 import { requireAdmin } from "@/db/authz";
+import { getDocumentBucket } from "@/db/runtime";
 
-type Entity = "course" | "chapter" | "lesson" | "flashcard" | "quiz";
-const tables: Record<Entity, string> = { course: "courses", chapter: "chapters", lesson: "lessons", flashcard: "flashcards", quiz: "quizzes" };
+type Entity = "course" | "quiz";
 
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireAdmin(request);
     const body = await request.json() as Record<string, unknown> & { entity?: Entity };
     const now = new Date().toISOString();
-    let result: unknown;
-    if (body.entity === "course") result = await db.prepare("INSERT INTO courses (code, title, description, color, status, created_by, position, created_at, updated_at) VALUES (?, ?, ?, ?, 'draft', ?, COALESCE((SELECT MAX(position) + 1 FROM courses), 0), ?, ?)").bind(body.code, body.title, body.description ?? "", body.color ?? "#4476d9", user.id, now, now).run();
-    else if (body.entity === "chapter") result = await db.prepare("INSERT INTO chapters (course_id, title, position) VALUES (?, ?, COALESCE((SELECT MAX(position) + 1 FROM chapters WHERE course_id = ?), 0))").bind(body.courseId, body.title, body.courseId).run();
-    else if (body.entity === "lesson") result = await db.prepare("INSERT INTO lessons (chapter_id, title, summary, content, duration_minutes, status, position) VALUES (?, ?, ?, ?, ?, 'draft', COALESCE((SELECT MAX(position) + 1 FROM lessons WHERE chapter_id = ?), 0))").bind(body.chapterId, body.title, body.summary ?? "", body.content ?? "", body.durationMinutes ?? 15, body.chapterId).run();
-    else if (body.entity === "flashcard") result = await db.prepare("INSERT INTO flashcards (lesson_id, front, back, status, position) VALUES (?, ?, ?, 'published', COALESCE((SELECT MAX(position) + 1 FROM flashcards WHERE lesson_id = ?), 0))").bind(body.lessonId, body.front, body.back, body.lessonId).run();
-    else if (body.entity === "quiz") {
-      const quiz = await db.prepare("SELECT id FROM quizzes WHERE lesson_id = ? ORDER BY id LIMIT 1").bind(body.lessonId).first<{ id: number }>();
-      let quizId = quiz?.id;
-      if (!quizId) { await db.prepare("INSERT INTO quizzes (lesson_id, title, status) VALUES (?, ?, 'published')").bind(body.lessonId, "Quiz bài học").run(); quizId = (await db.prepare("SELECT id FROM quizzes WHERE lesson_id = ? ORDER BY id DESC LIMIT 1").bind(body.lessonId).first<{ id: number }>())?.id; }
-      await db.prepare("INSERT INTO questions (quiz_id, prompt, explanation, position) VALUES (?, ?, ?, COALESCE((SELECT MAX(position) + 1 FROM questions WHERE quiz_id = ?), 0))").bind(quizId, body.prompt, body.explanation ?? "", quizId).run();
-      const question = await db.prepare("SELECT id FROM questions WHERE quiz_id = ? ORDER BY id DESC LIMIT 1").bind(quizId).first<{ id: number }>();
-      const options = Array.isArray(body.options) ? body.options.map(String) : [];
-      for (let index = 0; index < options.length; index++) await db.prepare("INSERT INTO answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)").bind(question?.id, options[index], index === Number(body.answer) ? 1 : 0, index).run();
-      result = question;
-    } else return Response.json({ error: "Unsupported entity" }, { status: 400 });
-    return Response.json({ ok: true, result });
-  } catch (error) { if (error instanceof Response) return error; console.error(error); return Response.json({ error: "Unable to create content" }, { status: 500 }); }
+    if (body.entity === "course") {
+      const code = String(body.code ?? "").trim().toUpperCase();
+      const title = String(body.title ?? "").trim();
+      if (!code || !title) return Response.json({ error: "Vui lòng nhập mã và tên khóa học." }, { status: 400 });
+      const exists = await db.prepare("SELECT id FROM courses WHERE code = ?").bind(code).first();
+      if (exists) return Response.json({ error: "Mã khóa học đã tồn tại." }, { status: 409 });
+      await db.prepare(`
+        INSERT INTO courses (code, title, description, color, status, created_by, position, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'published', ?, COALESCE((SELECT MAX(position) + 1 FROM courses), 0), ?, ?)
+      `).bind(code, title, String(body.description ?? "").trim(), String(body.color ?? "#8b5cf6"), user.id, now, now).run();
+      return Response.json({ ok: true });
+    }
+    if (body.entity === "quiz") {
+      const courseId = Number(body.courseId);
+      const title = String(body.title ?? "").trim();
+      const prompt = String(body.prompt ?? "").trim();
+      const options = Array.isArray(body.options) ? body.options.map((option) => String(option).trim()) : [];
+      const answer = Number(body.answer);
+      if (!courseId || !title || !prompt || options.length !== 4 || options.some((option) => !option) || answer < 0 || answer > 3) {
+        return Response.json({ error: "Vui lòng nhập đầy đủ quiz và bốn đáp án." }, { status: 400 });
+      }
+      const course = await db.prepare("SELECT id FROM courses WHERE id = ?").bind(courseId).first();
+      if (!course) return Response.json({ error: "Không tìm thấy khóa học." }, { status: 404 });
+      const quiz = await db.prepare(`
+        INSERT INTO course_quizzes (course_id, title, status, created_at, updated_at)
+        VALUES (?, ?, 'published', ?, ?) RETURNING id
+      `).bind(courseId, title, now, now).first<{ id: number }>();
+      const question = await db.prepare(`
+        INSERT INTO course_questions (quiz_id, prompt, explanation, position)
+        VALUES (?, ?, ?, 0) RETURNING id
+      `).bind(quiz!.id, prompt, String(body.explanation ?? "").trim()).first<{ id: number }>();
+      await db.batch(options.map((option, index) => db.prepare(`
+        INSERT INTO course_answer_options (question_id, content, is_correct, position)
+        VALUES (?, ?, ?, ?)
+      `).bind(question!.id, option, index === answer ? 1 : 0, index)));
+      return Response.json({ ok: true });
+    }
+    return Response.json({ error: "Loại nội dung không được hỗ trợ." }, { status: 400 });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể tạo nội dung." }, { status: 500 });
+  }
 }
 
 export async function PATCH(request: Request) {
   try {
     const { db } = await requireAdmin(request);
-    const body = await request.json() as { entity?: Entity; id?: number; title?: string; status?: "draft" | "published"; direction?: "up" | "down" };
-    if (!body.entity || !body.id || !tables[body.entity]) return Response.json({ error: "Invalid content target" }, { status: 400 });
-    if (body.direction) {
-      const table = tables[body.entity];
-      const parentColumn = body.entity === "chapter" ? "course_id" : body.entity === "lesson" ? "chapter_id" : body.entity === "flashcard" ? "lesson_id" : null;
-      const current = await db.prepare(`SELECT id, position${parentColumn ? `, ${parentColumn} AS parentId` : ""} FROM ${table} WHERE id = ?`).bind(body.id).first<{ id: number; position: number; parentId?: number }>();
-      if (current) {
-        const comparator = body.direction === "up" ? "<" : ">";
-        const order = body.direction === "up" ? "DESC" : "ASC";
-        const neighbor = parentColumn
-          ? await db.prepare(`SELECT id, position FROM ${table} WHERE ${parentColumn} = ? AND position ${comparator} ? ORDER BY position ${order} LIMIT 1`).bind(current.parentId, current.position).first<{ id: number; position: number }>()
-          : await db.prepare(`SELECT id, position FROM ${table} WHERE position ${comparator} ? ORDER BY position ${order} LIMIT 1`).bind(current.position).first<{ id: number; position: number }>();
-        if (neighbor) await db.batch([db.prepare(`UPDATE ${table} SET position = ? WHERE id = ?`).bind(neighbor.position, current.id), db.prepare(`UPDATE ${table} SET position = ? WHERE id = ?`).bind(current.position, neighbor.id)]);
-      }
+    const body = await request.json() as {
+      entity?: Entity;
+      id?: number;
+      code?: string;
+      title?: string;
+      description?: string;
+      color?: string;
+      status?: "draft" | "published";
+    };
+    if (!body.id || !body.entity) return Response.json({ error: "Thiếu nội dung cần cập nhật." }, { status: 400 });
+    if (body.entity === "course") {
+      if (!body.title?.trim() || !body.code?.trim()) return Response.json({ error: "Mã và tên khóa học không được để trống." }, { status: 400 });
+      const duplicate = await db.prepare("SELECT id FROM courses WHERE code = ? AND id != ?")
+        .bind(body.code.trim().toUpperCase(), body.id).first();
+      if (duplicate) return Response.json({ error: "Mã khóa học đã tồn tại." }, { status: 409 });
+      await db.prepare(`
+        UPDATE courses SET code = ?, title = ?, description = ?, color = ?, status = ?, updated_at = ?
+        WHERE id = ?
+      `).bind(
+        body.code.trim().toUpperCase(),
+        body.title.trim(),
+        body.description?.trim() ?? "",
+        body.color ?? "#8b5cf6",
+        body.status ?? "published",
+        new Date().toISOString(),
+        body.id,
+      ).run();
+    } else if (body.entity === "quiz" && body.title?.trim()) {
+      await db.prepare("UPDATE course_quizzes SET title = ?, status = ?, updated_at = ? WHERE id = ?")
+        .bind(body.title.trim(), body.status ?? "published", new Date().toISOString(), body.id).run();
     }
-    if (body.title?.trim()) await db.prepare(`UPDATE ${tables[body.entity]} SET title = ? WHERE id = ?`).bind(body.title.trim(), body.id).run();
-    if (body.status && ["course", "lesson", "flashcard", "quiz"].includes(body.entity)) await db.prepare(`UPDATE ${tables[body.entity]} SET status = ? WHERE id = ?`).bind(body.status, body.id).run();
     return Response.json({ ok: true });
-  } catch (error) { if (error instanceof Response) return error; console.error(error); return Response.json({ error: "Unable to update content" }, { status: 500 }); }
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể cập nhật nội dung." }, { status: 500 });
+  }
 }
 
 export async function DELETE(request: Request) {
   try {
     const { db } = await requireAdmin(request);
     const body = await request.json() as { entity?: Entity; id?: number };
-    if (!body.entity || !body.id || !tables[body.entity]) return Response.json({ error: "Invalid content target" }, { status: 400 });
-    await db.prepare(`DELETE FROM ${tables[body.entity]} WHERE id = ?`).bind(body.id).run();
+    if (!body.entity || !body.id) return Response.json({ error: "Thiếu nội dung cần xóa." }, { status: 400 });
+    if (body.entity === "course") {
+      const documents = await db.prepare("SELECT object_key AS objectKey FROM documents WHERE course_id = ?")
+        .bind(body.id).all<{ objectKey: string }>();
+      const bucket = getDocumentBucket();
+      for (const document of documents.results) await bucket.delete(document.objectKey);
+      await db.prepare("DELETE FROM courses WHERE id = ?").bind(body.id).run();
+    } else {
+      await db.prepare("DELETE FROM course_quizzes WHERE id = ?").bind(body.id).run();
+    }
     return Response.json({ ok: true });
-  } catch (error) { if (error instanceof Response) return error; console.error(error); return Response.json({ error: "Unable to delete content" }, { status: 500 }); }
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể xóa nội dung." }, { status: 500 });
+  }
 }

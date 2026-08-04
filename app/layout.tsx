@@ -6,11 +6,11 @@ const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://studyflow.example"),
-  title: { default: "StudyFlow — Học đúng trọng tâm", template: "%s · StudyFlow" },
-  description: "Học kiến thức, ghi nhớ bằng flashcard, luyện quiz và theo dõi tiến độ ôn thi trong một lộ trình thống nhất.",
+  title: { default: "StudyFlow — Không gian học tập", template: "%s · StudyFlow" },
+  description: "Khóa học, tài liệu và quiz trong một không gian học tập tập trung.",
   openGraph: {
     title: "StudyFlow — Học đúng trọng tâm",
-    description: "Một lộ trình. Mỗi ngày một bước tiến bộ.",
+    description: "Tài liệu rõ ràng, quiz đúng trọng tâm và một không gian đủ yên để học.",
     locale: "vi_VN",
     type: "website",
     images: [{ url: "/og.png", width: 1680, height: 936, alt: "StudyFlow — Học đúng trọng tâm" }],
@@ -18,11 +18,11 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "StudyFlow — Học đúng trọng tâm",
-    description: "Một lộ trình. Mỗi ngày một bước tiến bộ.",
+    description: "Tài liệu rõ ràng, quiz đúng trọng tâm và một không gian đủ yên để học.",
     images: ["/og.png"],
   },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="vi"><body className={geist.variable}>{children}</body></html>;
+  return <html lang="vi" data-theme="dark" suppressHydrationWarning><body className={geist.variable}>{children}<script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem('studyflow-theme')||'dark'}catch{}` }} /></body></html>;
 }

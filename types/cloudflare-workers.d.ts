@@ -1,7 +1,7 @@
 declare module "cloudflare:workers" {
   export const env: {
-    DB: any;
-    DOCUMENTS: any;
-    [binding: string]: any;
+    DB: unknown;
+    DOCUMENTS: unknown;
+    [binding: string]: unknown;
   };
 }

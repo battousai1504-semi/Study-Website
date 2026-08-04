@@ -1,46 +1,98 @@
+import { hashSessionToken } from "./password";
 import { getDatabase, type D1DatabaseLike } from "./runtime";
 import { prepareDatabase } from "./setup";
 
 export type AppRole = "admin" | "learner";
-export type AppUser = { id: string; email: string; displayName: string; role: AppRole };
+export type AppUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: AppRole;
+  mustChangePassword: boolean;
+};
 
-function decodeName(request: Request) {
-  const encoded = request.headers.get("oai-authenticated-user-full-name");
-  if (!encoded || request.headers.get("oai-authenticated-user-full-name-encoding") !== "percent-encoded-utf-8") return null;
-  try { return decodeURIComponent(encoded); } catch { return null; }
+const COOKIE_NAME = "studyflow_session";
+const SESSION_SECONDS = 60 * 60 * 24 * 7;
+
+function cookieValue(request: Request, name: string) {
+  const cookie = request.headers.get("cookie") ?? "";
+  for (const part of cookie.split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return decodeURIComponent(value.join("="));
+  }
+  return null;
+}
+
+function sessionCookie(request: Request, token: string, maxAge = SESSION_SECONDS) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+export async function createSession(request: Request, db: D1DatabaseLike, userId: string) {
+  const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  const tokenHash = await hashSessionToken(token);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_SECONDS * 1000).toISOString();
+  await db.prepare(
+    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+  ).bind(crypto.randomUUID(), userId, tokenHash, expiresAt, now.toISOString()).run();
+  return sessionCookie(request, token);
+}
+
+export async function destroySession(request: Request) {
+  const db = getDatabase();
+  await prepareDatabase(db);
+  const token = cookieValue(request, COOKIE_NAME);
+  if (token) {
+    await db.prepare("DELETE FROM sessions WHERE token_hash = ?")
+      .bind(await hashSessionToken(token)).run();
+  }
+  return sessionCookie(request, "", 0);
 }
 
 export async function currentUser(request: Request): Promise<{ db: D1DatabaseLike; user: AppUser } | null> {
   const db = getDatabase();
   await prepareDatabase(db);
-  let email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() ?? "";
-  let displayName = decodeName(request) ?? email;
-  let forcedRole: AppRole | null = null;
-  if (!email && process.env.NODE_ENV !== "production") {
-    forcedRole = request.headers.get("x-studyflow-demo-role") === "learner" ? "learner" : "admin";
-    email = forcedRole === "admin" ? "admin.demo@studyflow.local" : "learner.demo@studyflow.local";
-    displayName = forcedRole === "admin" ? "Admin StudyFlow" : "Minh Ngọc";
-  }
-  if (!email) return null;
-  let user = await db.prepare("SELECT id, email, display_name AS displayName, role FROM users WHERE email = ?").bind(email).first<AppUser>();
-  if (!user) {
-    const count = await db.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>();
-    const role: AppRole = forcedRole ?? ((count?.count ?? 0) === 0 ? "admin" : "learner");
-    user = { id: crypto.randomUUID(), email, displayName, role };
-    const now = new Date().toISOString();
-    await db.prepare("INSERT INTO users (id, email, display_name, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(user.id, email, displayName, role, now, now).run();
-  }
-  return { db, user };
+  const token = cookieValue(request, COOKIE_NAME);
+  if (!token) return null;
+  const user = await db.prepare(`
+    SELECT u.id, u.username, u.display_name AS displayName, u.role,
+           u.must_change_password AS mustChangePassword
+    FROM sessions s
+    JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1
+  `).bind(await hashSessionToken(token), new Date().toISOString()).first<{
+    id: string;
+    username: string;
+    displayName: string;
+    role: AppRole;
+    mustChangePassword: number;
+  }>();
+  if (!user) return null;
+  return { db, user: { ...user, mustChangePassword: Boolean(user.mustChangePassword) } };
+}
+
+function errorResponse(message: string, status: number) {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 }
 
 export async function requireUser(request: Request) {
   const auth = await currentUser(request);
-  if (!auth) throw new Response(JSON.stringify({ error: "Authentication required" }), { status: 401, headers: { "content-type": "application/json" } });
+  if (!auth) throw errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
+  return auth;
+}
+
+export async function requireReadyUser(request: Request) {
+  const auth = await requireUser(request);
+  if (auth.user.mustChangePassword) throw errorResponse("Bạn cần đổi mật khẩu trước khi tiếp tục.", 403);
   return auth;
 }
 
 export async function requireAdmin(request: Request) {
-  const auth = await requireUser(request);
-  if (auth.user.role !== "admin") throw new Response(JSON.stringify({ error: "Admin permission required" }), { status: 403, headers: { "content-type": "application/json" } });
+  const auth = await requireReadyUser(request);
+  if (auth.user.role !== "admin") throw errorResponse("Bạn không có quyền quản trị.", 403);
   return auth;
 }

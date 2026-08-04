@@ -1,64 +1,130 @@
 import { requireUser } from "@/db/authz";
-import { seedLearningContent } from "@/db/setup";
 
-type CourseRow = { id: number; code: string; title: string; description: string; color: string; status: "draft" | "published"; position: number };
-type ChapterRow = { id: number; courseId: number; title: string; position: number };
-type LessonRow = { id: number; chapterId: number; title: string; summary: string; durationMinutes: number; status: "draft" | "published"; position: number };
-type FlashcardRow = { id: number; front: string; back: string; result: "again" | "remembered" | null };
-type QuestionRow = { id: number; prompt: string; explanation: string; quizId: number; optionId: number; option: string; isCorrect: number; optionPosition: number };
+type CourseRow = {
+  id: number;
+  code: string;
+  title: string;
+  description: string;
+  color: string;
+  status: "draft" | "published";
+};
+type DocumentRow = { id: string; courseId: number; name: string; size: number; createdAt: string };
+type QuizRow = { id: number; courseId: number; title: string; status: "draft" | "published" };
+type QuestionRow = {
+  id: number;
+  quizId: number;
+  prompt: string;
+  explanation: string;
+  optionId: number;
+  option: string;
+  optionPosition: number;
+  isCorrect: number;
+};
 
 export async function GET(request: Request) {
   try {
     const { db, user } = await requireUser(request);
-    await seedLearningContent(db, user.id);
-    if (user.role === "learner") {
-      const now = new Date().toISOString();
-      const published = await db.prepare("SELECT id FROM courses WHERE status = 'published'").all<{ id: number }>();
-      for (const course of published.results) await db.prepare("INSERT OR IGNORE INTO enrollments (user_id, course_id, enrolled_at) VALUES (?, ?, ?)").bind(user.id, course.id, now).run();
-    }
-    const [coursesResult, chaptersResult, lessonsResult, progressResult, cardsResult, questionsResult, documentsResult, attemptsResult, usersResult] = await Promise.all([
-      db.prepare(user.role === "admin" ? "SELECT id, code, title, description, color, status, position FROM courses ORDER BY position, id" : "SELECT c.id, c.code, c.title, c.description, c.color, c.status, c.position FROM courses c JOIN enrollments e ON e.course_id = c.id WHERE e.user_id = ? AND c.status = 'published' ORDER BY c.position, c.id").bind(...(user.role === "admin" ? [] : [user.id])).all<CourseRow>(),
-      db.prepare("SELECT id, course_id AS courseId, title, position FROM chapters ORDER BY position, id").all<ChapterRow>(),
-      db.prepare(user.role === "admin" ? "SELECT id, chapter_id AS chapterId, title, summary, duration_minutes AS durationMinutes, status, position FROM lessons ORDER BY position, id" : "SELECT id, chapter_id AS chapterId, title, summary, duration_minutes AS durationMinutes, status, position FROM lessons WHERE status = 'published' ORDER BY position, id").all<LessonRow>(),
-      db.prepare("SELECT lesson_id AS lessonId FROM lesson_progress WHERE user_id = ?").bind(user.id).all<{ lessonId: number }>(),
-      db.prepare("SELECT f.id, f.front, f.back, r.result FROM flashcards f LEFT JOIN flashcard_reviews r ON r.flashcard_id = f.id AND r.user_id = ? WHERE f.status = 'published' OR ? = 'admin' ORDER BY f.position, f.id").bind(user.id, user.role).all<FlashcardRow>(),
-      db.prepare("SELECT q.id, q.prompt, q.explanation, q.quiz_id AS quizId, ao.id AS optionId, ao.content AS option, ao.is_correct AS isCorrect, ao.position AS optionPosition FROM questions q JOIN quizzes z ON z.id = q.quiz_id JOIN answer_options ao ON ao.question_id = q.id WHERE z.status = 'published' OR ? = 'admin' ORDER BY q.position, q.id, ao.position").bind(user.role).all<QuestionRow>(),
-      db.prepare("SELECT id, name, size, created_at AS createdAt FROM documents ORDER BY created_at DESC").all<{ id: string; name: string; size: number; createdAt: string }>(),
-      db.prepare("SELECT qa.id, qa.score, qa.total, qa.submitted_at AS submittedAt, q.title FROM quiz_attempts qa JOIN quizzes q ON q.id = qa.quiz_id WHERE qa.user_id = ? ORDER BY qa.submitted_at DESC LIMIT 8").bind(user.id).all<{ id: string; score: number; total: number; submittedAt: string; title: string }>(),
-      user.role === "admin" ? db.prepare("SELECT id, email, display_name AS displayName, role, created_at AS createdAt FROM users ORDER BY created_at DESC").all<{ id: string; email: string; displayName: string; role: "admin" | "learner"; createdAt: string }>() : Promise.resolve({ results: [] }),
+    if (user.mustChangePassword) return Response.json({ user, courses: [], learners: [], quizHistory: [] });
+
+    const courseQuery = user.role === "admin"
+      ? "SELECT id, code, title, description, color, status FROM courses ORDER BY position, id"
+      : "SELECT id, code, title, description, color, status FROM courses WHERE status = 'published' ORDER BY position, id";
+    const quizVisibility = user.role === "admin" ? "" : "WHERE q.status = 'published' AND c.status = 'published'";
+    const [courses, documents, quizzes, questions, learners, history] = await Promise.all([
+      db.prepare(courseQuery).all<CourseRow>(),
+      db.prepare(`
+        SELECT d.id, d.course_id AS courseId, d.name, d.size, d.created_at AS createdAt
+        FROM documents d JOIN courses c ON c.id = d.course_id
+        ${user.role === "admin" ? "" : "WHERE c.status = 'published'"}
+        ORDER BY d.created_at DESC
+      `).all<DocumentRow>(),
+      db.prepare(`
+        SELECT q.id, q.course_id AS courseId, q.title, q.status
+        FROM course_quizzes q JOIN courses c ON c.id = q.course_id
+        ${quizVisibility}
+        ORDER BY q.id DESC
+      `).all<QuizRow>(),
+      db.prepare(`
+        SELECT cq.id, cq.quiz_id AS quizId, cq.prompt, cq.explanation,
+               ao.id AS optionId, ao.content AS option, ao.position AS optionPosition,
+               ao.is_correct AS isCorrect
+        FROM course_questions cq
+        JOIN course_quizzes q ON q.id = cq.quiz_id
+        JOIN courses c ON c.id = q.course_id
+        JOIN course_answer_options ao ON ao.question_id = cq.id
+        ${quizVisibility}
+        ORDER BY cq.position, cq.id, ao.position
+      `).all<QuestionRow>(),
+      user.role === "admin"
+        ? db.prepare(`
+            SELECT id, username, display_name AS displayName,
+                   must_change_password AS mustChangePassword, is_active AS isActive,
+                   created_at AS createdAt
+            FROM users WHERE role = 'learner' AND username IS NOT NULL
+            ORDER BY created_at DESC
+          `).all<{ id: string; username: string; displayName: string; mustChangePassword: number; isActive: number; createdAt: string }>()
+        : Promise.resolve({ results: [] }),
+      db.prepare(`
+        SELECT a.id, a.score, a.total, a.submitted_at AS submittedAt, q.title, q.course_id AS courseId
+        FROM course_quiz_attempts a JOIN course_quizzes q ON q.id = a.quiz_id
+        WHERE a.user_id = ? ORDER BY a.submitted_at DESC LIMIT 12
+      `).bind(user.id).all<{ id: string; score: number; total: number; submittedAt: string; title: string; courseId: number }>(),
     ]);
-    const completed = new Set(progressResult.results.map((row) => row.lessonId));
-    const chapters = chaptersResult.results;
-    const lessons = lessonsResult.results;
-    const coursePayload = coursesResult.results.map((course) => {
-      const courseChapters = chapters.filter((chapter) => chapter.courseId === course.id).map((chapter) => ({
-        id: chapter.id,
-        title: chapter.title,
-        position: chapter.position,
-        lessons: lessons.filter((lesson) => lesson.chapterId === chapter.id).map((lesson) => ({ id: lesson.id, title: lesson.title, duration: `${lesson.durationMinutes} phút`, durationMinutes: lesson.durationMinutes, completed: completed.has(lesson.id), summary: lesson.summary, status: lesson.status, position: lesson.position })),
-      }));
-      const allLessons = courseChapters.flatMap((chapter) => chapter.lessons);
-      const progress = allLessons.length ? Math.round((allLessons.filter((lesson) => lesson.completed).length / allLessons.length) * 100) : 0;
-      return { ...course, progress, students: 0, chapters: courseChapters };
-    });
-    const groupedQuestions = new Map<number, { id: number; prompt: string; explanation: string; quizId: number; options: { id: number; content: string; isCorrect: boolean; position: number }[] }>();
-    for (const row of questionsResult.results) {
-      const question = groupedQuestions.get(row.id) ?? { id: row.id, prompt: row.prompt, explanation: row.explanation, quizId: row.quizId, options: [] };
-      question.options.push({ id: row.optionId, content: row.option, isCorrect: Boolean(row.isCorrect), position: row.optionPosition });
-      groupedQuestions.set(row.id, question);
+
+    const questionMap = new Map<number, {
+      id: number;
+      prompt: string;
+      explanation: string;
+      options: { id: number; content: string; position: number; isCorrect: boolean }[];
+    }>();
+    for (const row of questions.results) {
+      const question = questionMap.get(row.id) ?? {
+        id: row.id,
+        prompt: row.prompt,
+        explanation: row.explanation,
+        options: [],
+      };
+      question.options.push({
+        id: row.optionId,
+        content: row.option,
+        position: row.optionPosition,
+        isCorrect: Boolean(row.isCorrect),
+      });
+      questionMap.set(row.id, question);
     }
+
+    const coursePayload = courses.results.map((course) => ({
+      ...course,
+      documents: documents.results
+        .filter((document) => document.courseId === course.id)
+        .map((document) => ({ ...document, createdAt: new Date(document.createdAt).toLocaleDateString("vi-VN") })),
+      quizzes: quizzes.results.filter((quiz) => quiz.courseId === course.id).map((quiz) => ({
+        ...quiz,
+        questions: [...questionMap.entries()]
+          .filter(([questionId]) => questions.results.some((row) => row.id === questionId && row.quizId === quiz.id))
+          .map(([, question]) => ({
+            id: question.id,
+            prompt: question.prompt,
+            explanation: question.explanation,
+            options: question.options.sort((a, b) => a.position - b.position).map((option) => option.content),
+            ...(user.role === "admin" ? { answer: question.options.findIndex((option) => option.isCorrect) } : {}),
+          })),
+      })),
+    }));
+
     return Response.json({
       user,
       courses: coursePayload,
-      flashcards: cardsResult.results.map((card) => ({ id: card.id, front: card.front, back: card.back, mastered: card.result === "remembered" })),
-      questions: [...groupedQuestions.values()].map((question) => ({ id: question.id, quizId: question.quizId, prompt: question.prompt, options: question.options.map((option) => option.content), optionIds: question.options.map((option) => option.id), answer: question.options.findIndex((option) => option.isCorrect), explanation: question.explanation })),
-      documents: documentsResult.results.map((document) => ({ ...document, createdAt: new Date(document.createdAt).toLocaleDateString("vi-VN") })),
-      quizHistory: attemptsResult.results,
-      users: usersResult.results,
+      learners: learners.results.map((learner) => ({
+        ...learner,
+        mustChangePassword: Boolean(learner.mustChangePassword),
+        isActive: Boolean(learner.isActive),
+      })),
+      quizHistory: history.results,
     });
   } catch (error) {
     if (error instanceof Response) return error;
     console.error(error);
-    return Response.json({ error: "Unable to load StudyFlow data" }, { status: 500 });
+    return Response.json({ error: "Không thể tải dữ liệu StudyFlow." }, { status: 500 });
   }
 }
