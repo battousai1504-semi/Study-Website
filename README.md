@@ -33,26 +33,24 @@ Nếu cổng 3000 đang bận:
 npm start -- --port 4000
 ```
 
-## Tài khoản Admin mặc định
-
-- Username: `minhthu`
-- Password: `Thu@03112006`
-
-Hệ thống hiện chỉ có một Admin. Learner không thể tự đăng ký; Admin phải tạo username và mật khẩu tạm trong màn hình **Học viên**.
+Hệ thống hiện chỉ có một Admin. Thông tin đăng nhập quản trị không được hiển thị hoặc điền sẵn trên màn hình đăng nhập.
 
 ## Luồng tài khoản Learner
 
-1. Admin tạo tài khoản và mật khẩu tạm.
-2. Learner chọn cổng đăng nhập Learner và dùng thông tin được cấp.
-3. Trong lần đăng nhập đầu tiên, Learner bắt buộc đổi mật khẩu.
-4. Các lần sau, Learner dùng username và mật khẩu mới.
-5. Admin có thể sửa thông tin, đặt lại mật khẩu, khóa hoặc xóa tài khoản.
+1. Admin chỉ nhập username để tạo tài khoản.
+2. Hệ thống tự cấp mật khẩu tạm `1234567@` và lưu ngày tạo tài khoản.
+3. Learner chọn cổng đăng nhập Learner và dùng thông tin được cấp.
+4. Trong lần đăng nhập đầu tiên, Learner bắt buộc đổi mật khẩu.
+5. Các lần sau, Learner dùng username và mật khẩu mới.
+6. Admin có thể sửa thông tin, đặt lại mật khẩu về mặc định, khóa hoặc xóa tài khoản.
 
 ## Nội dung giai đoạn đầu
 
-- Admin: tạo/sửa/xóa khóa học, upload PDF vào khóa học, tạo/xóa quiz.
+- Admin: tạo/sửa/xóa khóa học, upload PDF, tạo quiz thủ công hoặc trích xuất câu hỏi–đáp án trực tiếp từ PDF, duyệt và xuất bản quiz.
 - Learner: mở khóa học, xem PDF, làm quiz và xem lịch sử điểm.
 - Tính năng flashcard và cấu trúc chương/bài học không nằm trong giao diện hiện tại.
+
+PDF có text thật được xử lý ngay trên trình duyệt của Admin để giảm tải máy chủ. Quiz sinh ra luôn là bản nháp; câu có cấu trúc không rõ được đánh dấu để duyệt thủ công.
 
 ## Các lệnh hữu ích
 

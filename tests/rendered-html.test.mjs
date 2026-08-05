@@ -14,6 +14,9 @@ test("StudyFlow exposes the focused Admin and Learner experience", async () => {
   assert.match(app, /Learner không thể tự đăng ký/);
   assert.match(app, /Tài liệu khóa học/);
   assert.match(app, /QuizPlayer/);
+  assert.match(app, /NGÀY TẠO/);
+  assert.match(app, /1234567@/);
+  assert.doesNotMatch(app, /defaultValue=\{role === "admin"|Username: minhthu|Tài khoản quản trị mặc định/);
   assert.doesNotMatch(app, /FlashcardView|LegacyContentView|role-switch/);
   assert.match(layout, /data-theme="dark"/);
   assert.match(styles, /data-theme="dark"/);
@@ -31,6 +34,9 @@ test("authentication and Admin-owned account lifecycle are server protected", as
   assert.match(login, /verifyPassword/);
   assert.match(password, /must_change_password = 0/);
   assert.match(users, /role, password_hash, password_salt/);
+  assert.match(users, /DEFAULT_LEARNER_PASSWORD = "1234567@"/);
+  assert.match(users, /created_at, updated_at/);
+  assert.doesNotMatch(users, /body\.password/);
   assert.match(users, /DELETE FROM users WHERE id = \? AND role = 'learner'/);
   assert.match(authz, /HttpOnly; SameSite=Lax/);
   assert.match(authz, /requireAdmin/);
@@ -40,12 +46,14 @@ test("authentication and Admin-owned account lifecycle are server protected", as
 });
 
 test("course documents and quizzes use D1 and R2 through real routes", async () => {
-  const [bootstrap, content, upload, documents, quiz, hosting] = await Promise.all([
+  const [bootstrap, content, upload, documents, quiz, imports, editor, hosting] = await Promise.all([
     readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/content/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/upload/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/documents/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/quiz-imports/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/quizzes/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
   assert.match(bootstrap, /course_quizzes/);
@@ -54,6 +62,10 @@ test("course documents and quizzes use D1 and R2 through real routes", async () 
   assert.match(upload, /course_id/);
   assert.match(documents, /getDocumentBucket\(\)\.get/);
   assert.match(quiz, /course_quiz_attempts/);
+  assert.match(imports, /quiz_import_jobs/);
+  assert.match(imports, /status = 'failed'/);
+  assert.match(editor, /Quiz đã có bài làm/);
+  assert.match(editor, /status = 'published'/);
   assert.match(hosting, /"d1": "DB"/);
   assert.match(hosting, /"r2": "DOCUMENTS"/);
 });

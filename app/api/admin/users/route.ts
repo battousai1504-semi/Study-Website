@@ -1,5 +1,7 @@
 import { requireAdmin } from "@/db/authz";
-import { hashPassword, validatePassword } from "@/db/password";
+import { hashPassword } from "@/db/password";
+
+const DEFAULT_LEARNER_PASSWORD = "1234567@";
 
 function normalizedUsername(value: unknown) {
   return String(value ?? "").trim().toLowerCase();
@@ -14,17 +16,13 @@ function validateUsername(username: string) {
 export async function POST(request: Request) {
   try {
     const { db } = await requireAdmin(request);
-    const body = await request.json() as { username?: string; displayName?: string; password?: string };
+    const body = await request.json() as { username?: string };
     const username = normalizedUsername(body.username);
-    const displayName = body.displayName?.trim() ?? "";
     const usernameError = validateUsername(username);
-    const passwordError = validatePassword(body.password ?? "");
-    if (usernameError || passwordError || !displayName) {
-      return Response.json({ error: usernameError ?? passwordError ?? "Vui lòng nhập tên học viên." }, { status: 400 });
-    }
+    if (usernameError) return Response.json({ error: usernameError }, { status: 400 });
     const exists = await db.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
     if (exists) return Response.json({ error: "Tên đăng nhập này đã được sử dụng." }, { status: 409 });
-    const password = await hashPassword(body.password!);
+    const password = await hashPassword(DEFAULT_LEARNER_PASSWORD);
     const now = new Date().toISOString();
     await db.prepare(`
       INSERT INTO users (id, email, username, display_name, role, password_hash, password_salt,
@@ -34,7 +32,7 @@ export async function POST(request: Request) {
       crypto.randomUUID(),
       `${username}@studyflow.local`,
       username,
-      displayName,
+      username,
       password.hash,
       password.salt,
       now,
@@ -55,7 +53,7 @@ export async function PATCH(request: Request) {
       userId?: string;
       username?: string;
       displayName?: string;
-      password?: string;
+      resetPassword?: boolean;
       isActive?: boolean;
     };
     if (!body.userId) return Response.json({ error: "Thiếu học viên cần cập nhật." }, { status: 400 });
@@ -77,10 +75,8 @@ export async function PATCH(request: Request) {
       await db.prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?")
         .bind(body.displayName.trim(), new Date().toISOString(), body.userId).run();
     }
-    if (body.password) {
-      const validation = validatePassword(body.password);
-      if (validation) return Response.json({ error: validation }, { status: 400 });
-      const password = await hashPassword(body.password);
+    if (body.resetPassword) {
+      const password = await hashPassword(DEFAULT_LEARNER_PASSWORD);
       await db.prepare(`
         UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 1,
                          updated_at = ? WHERE id = ?

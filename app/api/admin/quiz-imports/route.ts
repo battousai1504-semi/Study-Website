@@ -1,0 +1,179 @@
+import { requireAdmin } from "@/db/authz";
+
+type ImportedQuestion = {
+  prompt?: string;
+  explanation?: string;
+  options?: { content?: string; isCorrect?: boolean }[];
+  sourcePage?: number;
+  sourceNumber?: number | null;
+  confidence?: number;
+  reviewStatus?: "ready" | "needs_review";
+  warnings?: string[];
+};
+
+export async function POST(request: Request) {
+  try {
+    const { db, user } = await requireAdmin(request);
+    const body = await request.json() as {
+      courseId?: number;
+      documentId?: string;
+      title?: string;
+      totalPages?: number;
+    };
+    const courseId = Number(body.courseId);
+    const title = String(body.title ?? "").trim();
+    if (!courseId || !body.documentId || !title) {
+      return Response.json({ error: "Thiếu tài liệu, khóa học hoặc tên quiz." }, { status: 400 });
+    }
+    const document = await db.prepare(`
+      SELECT id FROM documents WHERE id = ? AND course_id = ?
+    `).bind(body.documentId, courseId).first<{ id: string }>();
+    if (!document) return Response.json({ error: "Không tìm thấy tài liệu trong khóa học này." }, { status: 404 });
+
+    const now = new Date().toISOString();
+    const quiz = await db.prepare(`
+      INSERT INTO course_quizzes (course_id, title, status, source_document_id, created_at, updated_at)
+      VALUES (?, ?, 'draft', ?, ?, ?) RETURNING id
+    `).bind(courseId, title, document.id, now, now).first<{ id: number }>();
+    const jobId = crypto.randomUUID();
+    await db.prepare(`
+      INSERT INTO quiz_import_jobs (
+        id, course_id, document_id, quiz_id, status, progress, total_pages,
+        processed_pages, detected_questions, warning_count, error_message,
+        created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'processing', 0, ?, 0, 0, 0, '', ?, ?, ?)
+    `).bind(jobId, courseId, document.id, quiz!.id, Math.max(0, Number(body.totalPages) || 0), user.id, now, now).run();
+    return Response.json({ jobId, quizId: quiz!.id });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể bắt đầu trích xuất quiz." }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const { db } = await requireAdmin(request);
+    const body = await request.json() as {
+      jobId?: string;
+      offset?: number;
+      questions?: ImportedQuestion[];
+      progress?: number;
+      processedPages?: number;
+      totalPages?: number;
+      complete?: boolean;
+      failed?: boolean;
+      error?: string;
+    };
+    if (!body.jobId) return Response.json({ error: "Thiếu tác vụ import." }, { status: 400 });
+    const job = await db.prepare(`
+      SELECT id, quiz_id AS quizId, document_id AS documentId, status
+      FROM quiz_import_jobs WHERE id = ?
+    `).bind(body.jobId).first<{ id: string; quizId: number; documentId: string; status: string }>();
+    if (!job) return Response.json({ error: "Không tìm thấy tác vụ import." }, { status: 404 });
+
+    const now = new Date().toISOString();
+    if (body.failed) {
+      await db.prepare(`
+        UPDATE quiz_import_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?
+      `).bind(String(body.error ?? "Không thể đọc tài liệu."), now, job.id).run();
+      return Response.json({ ok: true });
+    }
+    if (job.status !== "processing") {
+      return Response.json({ error: "Tác vụ này không còn nhận thêm dữ liệu." }, { status: 409 });
+    }
+
+    const questions = Array.isArray(body.questions) ? body.questions : [];
+    const offset = Math.max(0, Number(body.offset) || 0);
+    if (questions.length > 40 || offset + questions.length > 1500) {
+      return Response.json({ error: "Mỗi đợt chỉ được lưu tối đa 40 câu và 1.500 câu mỗi quiz." }, { status: 400 });
+    }
+    if (questions.length) {
+      await db.prepare(`
+        DELETE FROM course_questions WHERE quiz_id = ? AND position >= ? AND position < ?
+      `).bind(job.quizId, offset, offset + questions.length).run();
+
+      for (const [index, question] of questions.entries()) {
+        const prompt = String(question.prompt ?? "").trim();
+        const options = Array.isArray(question.options) ? question.options : [];
+        if (!prompt || options.length < 2 || options.length > 8 || options.some((option) => !String(option.content ?? "").trim())) {
+          return Response.json({ error: `Câu ${offset + index + 1} không có cấu trúc hợp lệ.` }, { status: 400 });
+        }
+        const inserted = await db.prepare(`
+          INSERT INTO course_questions (
+            quiz_id, prompt, explanation, position, source_document_id, source_page,
+            source_number, confidence, review_status, warnings
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+        `).bind(
+          job.quizId,
+          prompt,
+          String(question.explanation ?? "").trim(),
+          offset + index,
+          job.documentId,
+          Number(question.sourcePage) || null,
+          Number(question.sourceNumber) || null,
+          Math.max(0, Math.min(100, Math.round(Number(question.confidence) || 0))),
+          question.reviewStatus === "ready" ? "ready" : "needs_review",
+          JSON.stringify(Array.isArray(question.warnings) ? question.warnings.slice(0, 8) : []),
+        ).first<{ id: number }>();
+        await db.batch(options.map((option, optionIndex) => db.prepare(`
+          INSERT INTO course_answer_options (question_id, content, is_correct, position)
+          VALUES (?, ?, ?, ?)
+        `).bind(inserted!.id, String(option.content).trim(), option.isCorrect ? 1 : 0, optionIndex)));
+      }
+    }
+
+    const stats = await db.prepare(`
+      SELECT COUNT(*) AS detectedQuestions,
+             COALESCE(SUM(CASE WHEN review_status = 'needs_review' THEN 1 ELSE 0 END), 0) AS warningCount
+      FROM course_questions WHERE quiz_id = ?
+    `).bind(job.quizId).first<{ detectedQuestions: number; warningCount: number }>();
+    const detectedQuestions = Number(stats?.detectedQuestions ?? 0);
+    if (body.complete && !detectedQuestions) {
+      await db.prepare(`
+        UPDATE quiz_import_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?
+      `).bind("Không tìm thấy câu hỏi hợp lệ trong phạm vi đã chọn.", now, job.id).run();
+      return Response.json({ error: "Không tìm thấy câu hỏi hợp lệ trong phạm vi đã chọn." }, { status: 422 });
+    }
+
+    const status = body.complete ? "review" : "processing";
+    await db.prepare(`
+      UPDATE quiz_import_jobs
+      SET status = ?, progress = ?, total_pages = ?, processed_pages = ?,
+          detected_questions = ?, warning_count = ?, updated_at = ?
+      WHERE id = ?
+    `).bind(
+      status,
+      body.complete ? 100 : Math.max(0, Math.min(99, Number(body.progress) || 0)),
+      Math.max(0, Number(body.totalPages) || 0),
+      Math.max(0, Number(body.processedPages) || 0),
+      detectedQuestions,
+      Number(stats?.warningCount ?? 0),
+      now,
+      job.id,
+    ).run();
+    await db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, job.quizId).run();
+    return Response.json({ ok: true, detectedQuestions, warningCount: Number(stats?.warningCount ?? 0) });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể lưu câu hỏi đã trích xuất." }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { db } = await requireAdmin(request);
+    const body = await request.json() as { jobId?: string };
+    if (!body.jobId) return Response.json({ error: "Thiếu tác vụ cần hủy." }, { status: 400 });
+    const job = await db.prepare("SELECT quiz_id AS quizId FROM quiz_import_jobs WHERE id = ?")
+      .bind(body.jobId).first<{ quizId: number }>();
+    if (!job) return Response.json({ ok: true });
+    await db.prepare("DELETE FROM course_quizzes WHERE id = ?").bind(job.quizId).run();
+    return Response.json({ ok: true });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể hủy tác vụ import." }, { status: 500 });
+  }
+}

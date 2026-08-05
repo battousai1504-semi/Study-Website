@@ -9,16 +9,19 @@ const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#8b5cf6', status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')), created_by TEXT REFERENCES users(id), position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY NOT NULL, course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE, object_key TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS course_quizzes (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS course_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS course_quizzes (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published')), source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS course_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, source_page INTEGER, source_number INTEGER, confidence INTEGER NOT NULL DEFAULT 100, review_status TEXT NOT NULL DEFAULT 'ready' CHECK(review_status IN ('ready','needs_review')), warnings TEXT NOT NULL DEFAULT '[]')`,
   `CREATE TABLE IF NOT EXISTS course_answer_options (id INTEGER PRIMARY KEY AUTOINCREMENT, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS course_quiz_attempts (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, score INTEGER NOT NULL, total INTEGER NOT NULL, submitted_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS course_quiz_responses (id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT NOT NULL REFERENCES course_quiz_attempts(id) ON DELETE CASCADE, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, selected_option_id INTEGER REFERENCES course_answer_options(id), is_correct INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS quiz_import_jobs (id TEXT PRIMARY KEY NOT NULL, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing','review','failed')), progress INTEGER NOT NULL DEFAULT 0, total_pages INTEGER NOT NULL DEFAULT 0, processed_pages INTEGER NOT NULL DEFAULT 0, detected_questions INTEGER NOT NULL DEFAULT 0, warning_count INTEGER NOT NULL DEFAULT 0, error_message TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_token_expires ON sessions(token_hash, expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_documents_course_id ON documents(course_id)`,
   `CREATE INDEX IF NOT EXISTS idx_course_quizzes_course_id ON course_quizzes(course_id)`,
   `CREATE INDEX IF NOT EXISTS idx_course_questions_quiz_id ON course_questions(quiz_id)`,
   `CREATE INDEX IF NOT EXISTS idx_course_attempts_user_id ON course_quiz_attempts(user_id, submitted_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_document_id ON quiz_import_jobs(document_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_quiz_id ON quiz_import_jobs(quiz_id)`,
 ];
 
 async function ensureColumn(db: D1DatabaseLike, table: string, column: string, definition: string) {
@@ -37,6 +40,13 @@ export async function prepareDatabase(db: D1DatabaseLike) {
   await ensureColumn(db, "users", "is_active", "INTEGER NOT NULL DEFAULT 1");
   await ensureColumn(db, "documents", "course_id", "INTEGER REFERENCES courses(id) ON DELETE CASCADE");
   for (const statement of schemaStatements.slice(3)) await db.prepare(statement).run();
+  await ensureColumn(db, "course_quizzes", "source_document_id", "TEXT REFERENCES documents(id) ON DELETE SET NULL");
+  await ensureColumn(db, "course_questions", "source_document_id", "TEXT REFERENCES documents(id) ON DELETE SET NULL");
+  await ensureColumn(db, "course_questions", "source_page", "INTEGER");
+  await ensureColumn(db, "course_questions", "source_number", "INTEGER");
+  await ensureColumn(db, "course_questions", "confidence", "INTEGER NOT NULL DEFAULT 100");
+  await ensureColumn(db, "course_questions", "review_status", "TEXT NOT NULL DEFAULT 'ready'");
+  await ensureColumn(db, "course_questions", "warnings", "TEXT NOT NULL DEFAULT '[]'");
 
   const admin = await db.prepare(
     "SELECT id, password_hash AS passwordHash FROM users WHERE username = ?",

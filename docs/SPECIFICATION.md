@@ -32,10 +32,7 @@ Chưa triển khai hệ thống chương/bài học nhiều tầng, flashcard, n
 
 ### 3.1. Admin
 
-Hệ thống hiện có đúng một tài khoản Admin mặc định:
-
-- Username: `minhthu`
-- Password ban đầu: `Thu@03112006`
+Hệ thống hiện có đúng một tài khoản Admin khởi tạo từ cấu hình nội bộ. Username hoặc gợi ý tài khoản Admin không được điền sẵn hay hiển thị trên giao diện đăng nhập.
 
 Admin được phép:
 
@@ -77,6 +74,7 @@ Learner không được phép:
 
 - Màn hình đăng nhập có hai lựa chọn rõ ràng: Admin và Learner.
 - Form yêu cầu username và password.
+- Không điền sẵn username và không hiển thị thông tin tài khoản Admin mặc định.
 - Backend kiểm tra đồng thời thông tin đăng nhập, trạng thái tài khoản và vai trò đã chọn.
 - Đăng nhập thành công tạo session cookie `HttpOnly`, `SameSite=Lax`, thời hạn 7 ngày.
 - Đăng xuất hủy session trên D1 và cookie trình duyệt.
@@ -93,9 +91,11 @@ Learner không được phép:
 
 Admin có thể:
 
-- Tạo Learner với họ tên, username và mật khẩu tạm.
+- Tạo Learner chỉ bằng username.
+- Hệ thống tự đặt tên hiển thị ban đầu bằng username và cấp mật khẩu tạm `1234567@`.
+- Lưu chính xác thời điểm tạo tài khoản trong `created_at` để phục vụ gói tháng/năm sau này.
 - Sửa họ tên và username.
-- Đặt lại mật khẩu; thao tác này đăng xuất các session cũ và buộc đổi mật khẩu lần tới.
+- Đặt lại mật khẩu về `1234567@`; thao tác này đăng xuất các session cũ và buộc đổi mật khẩu lần tới.
 - Khóa/mở tài khoản.
 - Xóa tài khoản Learner.
 
@@ -132,13 +132,14 @@ Learner chỉ nhìn thấy khóa học `published`.
 
 ### FR-07 — Quiz
 
-Admin tạo quiz trực tiếp trong một khóa học với:
+Admin có thể tạo quiz thủ công hoặc tạo tự động từ PDF. Luồng PDF:
 
-- Tên quiz.
-- Một câu hỏi.
-- Bốn lựa chọn A/B/C/D.
-- Một đáp án đúng.
-- Giải thích tùy chọn.
+- Chọn tài liệu, khoảng trang, số lượng câu và chế độ chọn ngẫu nhiên.
+- Hệ thống đọc cấu trúc `Câu N`, các lựa chọn A–H và nhận diện đáp án in đậm.
+- Quiz được tạo ở trạng thái nháp; các câu không chắc chắn được gắn cờ cần duyệt.
+- Admin sửa tên, nội dung, lựa chọn, đáp án đúng và giải thích; có thể thêm, xóa, nhân bản và đổi thứ tự câu.
+- Quiz chỉ hiển thị cho Learner sau khi Admin xuất bản.
+- Khi quiz đã có bài làm, nội dung bị khóa; Admin tạo bản sao nháp để chỉnh sửa mà không làm sai lịch sử kết quả.
 
 Learner có thể:
 
@@ -163,6 +164,7 @@ Learner có thể:
 | `course_answer_options` | Bốn lựa chọn và cờ đáp án đúng |
 | `course_quiz_attempts` | Điểm và thời gian nộp bài của từng người dùng |
 | `course_quiz_responses` | Lựa chọn ở từng câu trong một lần làm bài |
+| `quiz_import_jobs` | Tiến độ, kết quả và lỗi của một lần tạo quiz từ PDF |
 
 Các bảng cũ của MVP được giữ lại trong schema để tránh xóa dữ liệu ngoài ý muốn, nhưng không còn được giao diện hiện tại sử dụng.
 
@@ -195,7 +197,7 @@ Các bảng cũ của MVP được giữ lại trong schema để tránh xóa d�
 7. Learner đăng nhập lại được bằng mật khẩu mới.
 8. Admin tạo/sửa/xóa khóa học được.
 9. Admin upload/mở/xóa PDF theo khóa học được.
-10. Admin tạo/xóa quiz; Learner làm quiz và nhận điểm đúng.
+10. Admin tạo quiz thủ công hoặc từ PDF, duyệt/chỉnh sửa/xuất bản; Learner làm quiz và nhận điểm đúng.
 11. Learner không truy cập được API quản trị.
 12. Build, TypeScript và test tự động đều pass.
 
@@ -206,12 +208,13 @@ Các bảng cũ của MVP được giữ lại trong schema để tránh xóa d�
 - Chương, bài học nhiều tầng.
 - Flashcard.
 - Video, audio hoặc tài liệu ngoài PDF.
-- Ngân hàng nhiều câu hỏi trong một lần tạo quiz.
+- OCR cho PDF scan chỉ chứa ảnh.
+- AI tự sáng tác câu hỏi hoặc tự đoán đáp án khi tài liệu không có đáp án.
 - Phân lớp và gán khóa học cho từng nhóm Learner.
 
 ## 10. Hướng phát triển tiếp theo
 
-1. Cho phép Admin thêm nhiều câu hỏi vào một quiz và sửa từng câu.
+1. Bổ sung OCR cho tài liệu scan và các format bảng đáp án phức tạp.
 2. Gán khóa học cho nhóm Learner thay vì hiển thị toàn bộ khóa đang mở.
 3. Thêm trang cài đặt để Admin đổi mật khẩu mặc định.
 4. Thêm quên mật khẩu và audit log.

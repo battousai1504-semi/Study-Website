@@ -75,7 +75,8 @@ export const courseQuizzes = sqliteTable("course_quizzes", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
-  status: text("status", { enum: ["draft", "published"] }).notNull().default("published"),
+  status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+  sourceDocumentId: text("source_document_id").references(() => documents.id, { onDelete: "set null" }),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 }, (table) => [index("idx_course_quizzes_course_id").on(table.courseId)]);
@@ -86,6 +87,12 @@ export const courseQuestions = sqliteTable("course_questions", {
   prompt: text("prompt").notNull(),
   explanation: text("explanation").notNull().default(""),
   position: integer("position").notNull().default(0),
+  sourceDocumentId: text("source_document_id").references(() => documents.id, { onDelete: "set null" }),
+  sourcePage: integer("source_page"),
+  sourceNumber: integer("source_number"),
+  confidence: integer("confidence").notNull().default(100),
+  reviewStatus: text("review_status", { enum: ["ready", "needs_review"] }).notNull().default("ready"),
+  warnings: text("warnings").notNull().default("[]"),
 }, (table) => [index("idx_course_questions_quiz_id").on(table.quizId)]);
 
 export const courseAnswerOptions = sqliteTable("course_answer_options", {
@@ -112,6 +119,26 @@ export const courseQuizResponses = sqliteTable("course_quiz_responses", {
   selectedOptionId: integer("selected_option_id").references(() => courseAnswerOptions.id),
   isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
 });
+
+export const quizImportJobs = sqliteTable("quiz_import_jobs", {
+  id: text("id").primaryKey(),
+  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  documentId: text("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  quizId: integer("quiz_id").notNull().references(() => courseQuizzes.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["processing", "review", "failed"] }).notNull().default("processing"),
+  progress: integer("progress").notNull().default(0),
+  totalPages: integer("total_pages").notNull().default(0),
+  processedPages: integer("processed_pages").notNull().default(0),
+  detectedQuestions: integer("detected_questions").notNull().default(0),
+  warningCount: integer("warning_count").notNull().default(0),
+  errorMessage: text("error_message").notNull().default(""),
+  createdBy: text("created_by").notNull().references(() => users.id),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  index("idx_quiz_import_jobs_document_id").on(table.documentId),
+  index("idx_quiz_import_jobs_quiz_id").on(table.quizId),
+]);
 
 export const flashcards = sqliteTable("flashcards", {
   id: integer("id").primaryKey({ autoIncrement: true }),

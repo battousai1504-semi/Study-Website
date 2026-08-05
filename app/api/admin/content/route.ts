@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       if (!course) return Response.json({ error: "Không tìm thấy khóa học." }, { status: 404 });
       const quiz = await db.prepare(`
         INSERT INTO course_quizzes (course_id, title, status, created_at, updated_at)
-        VALUES (?, ?, 'published', ?, ?) RETURNING id
+        VALUES (?, ?, 'draft', ?, ?) RETURNING id
       `).bind(courseId, title, now, now).first<{ id: number }>();
       const question = await db.prepare(`
         INSERT INTO course_questions (quiz_id, prompt, explanation, position)

@@ -9,16 +9,32 @@ type CourseRow = {
   status: "draft" | "published";
 };
 type DocumentRow = { id: string; courseId: number; name: string; size: number; createdAt: string };
-type QuizRow = { id: number; courseId: number; title: string; status: "draft" | "published" };
+type QuizRow = {
+  id: number;
+  courseId: number;
+  title: string;
+  status: "draft" | "published";
+  sourceDocumentId: string | null;
+  attemptCount: number;
+  importStatus: "processing" | "review" | "failed" | null;
+  importProgress: number | null;
+  importWarningCount: number | null;
+};
 type QuestionRow = {
   id: number;
   quizId: number;
   prompt: string;
   explanation: string;
-  optionId: number;
-  option: string;
-  optionPosition: number;
-  isCorrect: number;
+  position: number;
+  sourcePage: number | null;
+  sourceNumber: number | null;
+  confidence: number;
+  reviewStatus: "ready" | "needs_review";
+  warnings: string;
+  optionId: number | null;
+  option: string | null;
+  optionPosition: number | null;
+  isCorrect: number | null;
 };
 
 export async function GET(request: Request) {
@@ -39,19 +55,26 @@ export async function GET(request: Request) {
         ORDER BY d.created_at DESC
       `).all<DocumentRow>(),
       db.prepare(`
-        SELECT q.id, q.course_id AS courseId, q.title, q.status
+        SELECT q.id, q.course_id AS courseId, q.title, q.status,
+               q.source_document_id AS sourceDocumentId,
+               (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
+               j.status AS importStatus, j.progress AS importProgress,
+               j.warning_count AS importWarningCount
         FROM course_quizzes q JOIN courses c ON c.id = q.course_id
+        LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
         ${quizVisibility}
         ORDER BY q.id DESC
       `).all<QuizRow>(),
       db.prepare(`
-        SELECT cq.id, cq.quiz_id AS quizId, cq.prompt, cq.explanation,
+        SELECT cq.id, cq.quiz_id AS quizId, cq.prompt, cq.explanation, cq.position,
+               cq.source_page AS sourcePage, cq.source_number AS sourceNumber,
+               cq.confidence, cq.review_status AS reviewStatus, cq.warnings,
                ao.id AS optionId, ao.content AS option, ao.position AS optionPosition,
                ao.is_correct AS isCorrect
         FROM course_questions cq
         JOIN course_quizzes q ON q.id = cq.quiz_id
         JOIN courses c ON c.id = q.course_id
-        JOIN course_answer_options ao ON ao.question_id = cq.id
+        LEFT JOIN course_answer_options ao ON ao.question_id = cq.id
         ${quizVisibility}
         ORDER BY cq.position, cq.id, ao.position
       `).all<QuestionRow>(),
@@ -73,23 +96,41 @@ export async function GET(request: Request) {
 
     const questionMap = new Map<number, {
       id: number;
+      quizId: number;
       prompt: string;
       explanation: string;
+      position: number;
+      sourcePage: number | null;
+      sourceNumber: number | null;
+      confidence: number;
+      reviewStatus: "ready" | "needs_review";
+      warnings: string[];
       options: { id: number; content: string; position: number; isCorrect: boolean }[];
     }>();
     for (const row of questions.results) {
       const question = questionMap.get(row.id) ?? {
         id: row.id,
+        quizId: row.quizId,
         prompt: row.prompt,
         explanation: row.explanation,
+        position: row.position,
+        sourcePage: row.sourcePage,
+        sourceNumber: row.sourceNumber,
+        confidence: row.confidence,
+        reviewStatus: row.reviewStatus,
+        warnings: (() => {
+          try { return JSON.parse(row.warnings) as string[]; } catch { return []; }
+        })(),
         options: [],
       };
-      question.options.push({
-        id: row.optionId,
-        content: row.option,
-        position: row.optionPosition,
-        isCorrect: Boolean(row.isCorrect),
-      });
+      if (row.optionId !== null && row.option !== null && row.optionPosition !== null) {
+        question.options.push({
+          id: row.optionId,
+          content: row.option,
+          position: row.optionPosition,
+          isCorrect: Boolean(row.isCorrect),
+        });
+      }
       questionMap.set(row.id, question);
     }
 
@@ -100,14 +141,25 @@ export async function GET(request: Request) {
         .map((document) => ({ ...document, createdAt: new Date(document.createdAt).toLocaleDateString("vi-VN") })),
       quizzes: quizzes.results.filter((quiz) => quiz.courseId === course.id).map((quiz) => ({
         ...quiz,
-        questions: [...questionMap.entries()]
-          .filter(([questionId]) => questions.results.some((row) => row.id === questionId && row.quizId === quiz.id))
-          .map(([, question]) => ({
+        attemptCount: Number(quiz.attemptCount),
+        importProgress: quiz.importProgress === null ? null : Number(quiz.importProgress),
+        importWarningCount: quiz.importWarningCount === null ? null : Number(quiz.importWarningCount),
+        questions: [...questionMap.values()]
+          .filter((question) => question.quizId === quiz.id)
+          .sort((left, right) => left.position - right.position || left.id - right.id)
+          .map((question) => ({
             id: question.id,
             prompt: question.prompt,
             explanation: question.explanation,
             options: question.options.sort((a, b) => a.position - b.position).map((option) => option.content),
-            ...(user.role === "admin" ? { answer: question.options.findIndex((option) => option.isCorrect) } : {}),
+            ...(user.role === "admin" ? {
+              answer: question.options.findIndex((option) => option.isCorrect),
+              sourcePage: question.sourcePage,
+              sourceNumber: question.sourceNumber,
+              confidence: question.confidence,
+              reviewStatus: question.reviewStatus,
+              warnings: question.warnings,
+            } : {}),
           })),
       })),
     }));
