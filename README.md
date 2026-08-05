@@ -37,7 +37,7 @@ Hệ thống hiện chỉ có một Admin. Thông tin đăng nhập quản trị
 
 ## Luồng tài khoản Learner
 
-1. Admin chỉ nhập username để tạo tài khoản.
+1. Admin nhập họ tên hiển thị và username để tạo tài khoản.
 2. Hệ thống tự cấp mật khẩu tạm `1234567@` và lưu ngày tạo tài khoản.
 3. Learner chọn cổng đăng nhập Learner và dùng thông tin được cấp.
 4. Trong lần đăng nhập đầu tiên, Learner bắt buộc đổi mật khẩu.

@@ -91,8 +91,8 @@ Learner không được phép:
 
 Admin có thể:
 
-- Tạo Learner chỉ bằng username.
-- Hệ thống tự đặt tên hiển thị ban đầu bằng username và cấp mật khẩu tạm `1234567@`.
+- Tạo Learner bằng họ tên hiển thị và username.
+- Hệ thống cấp mật khẩu tạm `1234567@`.
 - Lưu chính xác thời điểm tạo tài khoản trong `created_at` để phục vụ gói tháng/năm sau này.
 - Sửa họ tên và username.
 - Đặt lại mật khẩu về `1234567@`; thao tác này đăng xuất các session cũ và buộc đổi mật khẩu lần tới.

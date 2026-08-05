@@ -16,6 +16,7 @@ test("StudyFlow exposes the focused Admin and Learner experience", async () => {
   assert.match(app, /QuizPlayer/);
   assert.match(app, /NGÀY TẠO/);
   assert.match(app, /1234567@/);
+  assert.match(app, /name="displayName"/);
   assert.doesNotMatch(app, /defaultValue=\{role === "admin"|Username: minhthu|Tài khoản quản trị mặc định/);
   assert.doesNotMatch(app, /FlashcardView|LegacyContentView|role-switch/);
   assert.match(layout, /data-theme="dark"/);
@@ -35,6 +36,7 @@ test("authentication and Admin-owned account lifecycle are server protected", as
   assert.match(password, /must_change_password = 0/);
   assert.match(users, /role, password_hash, password_salt/);
   assert.match(users, /DEFAULT_LEARNER_PASSWORD = "1234567@"/);
+  assert.match(users, /displayName\.length < 2/);
   assert.match(users, /created_at, updated_at/);
   assert.doesNotMatch(users, /body\.password/);
   assert.match(users, /DELETE FROM users WHERE id = \? AND role = 'learner'/);

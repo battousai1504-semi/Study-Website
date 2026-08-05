@@ -16,10 +16,14 @@ function validateUsername(username: string) {
 export async function POST(request: Request) {
   try {
     const { db } = await requireAdmin(request);
-    const body = await request.json() as { username?: string };
+    const body = await request.json() as { username?: string; displayName?: string };
     const username = normalizedUsername(body.username);
+    const displayName = String(body.displayName ?? "").trim();
     const usernameError = validateUsername(username);
     if (usernameError) return Response.json({ error: usernameError }, { status: 400 });
+    if (displayName.length < 2 || displayName.length > 80) {
+      return Response.json({ error: "Tên hiển thị cần có từ 2 đến 80 ký tự." }, { status: 400 });
+    }
     const exists = await db.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
     if (exists) return Response.json({ error: "Tên đăng nhập này đã được sử dụng." }, { status: 409 });
     const password = await hashPassword(DEFAULT_LEARNER_PASSWORD);
@@ -32,7 +36,7 @@ export async function POST(request: Request) {
       crypto.randomUUID(),
       `${username}@studyflow.local`,
       username,
-      username,
+      displayName,
       password.hash,
       password.salt,
       now,
