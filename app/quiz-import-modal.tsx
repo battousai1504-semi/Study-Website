@@ -36,8 +36,6 @@ export default function QuizImportModal({
     const title = String(form.get("title") ?? "").trim();
     const startPage = Math.max(1, Number(form.get("startPage")) || 1);
     const endPageValue = Number(form.get("endPage"));
-    const limitValue = String(form.get("limit") ?? "20");
-    const limit = limitValue === "all" ? undefined : Number(limitValue);
     let jobId: string | null = null;
     setBusy(true);
     setError("");
@@ -49,8 +47,6 @@ export default function QuizImportModal({
       const parsed = await parseQuizPdf(new Uint8Array(await pdfResponse.arrayBuffer()), {
         startPage,
         endPage: endPageValue > 0 ? endPageValue : undefined,
-        limit,
-        randomize: form.get("randomize") === "on",
         onProgress: ({ processedPages, totalPages, detectedQuestions }) => {
           setProgress(Math.max(3, Math.round((processedPages / totalPages) * 68)));
           setProgressText(`Đã đọc ${processedPages}/${totalPages} trang · tìm thấy ${detectedQuestions} câu`);
@@ -69,7 +65,7 @@ export default function QuizImportModal({
         }),
       });
       jobId = started.jobId;
-      const batchSize = 40;
+      const batchSize = 15;
       for (let offset = 0; offset < parsed.questions.length; offset += batchSize) {
         const batch = parsed.questions.slice(offset, offset + batchSize);
         const complete = offset + batch.length >= parsed.questions.length;
@@ -86,6 +82,7 @@ export default function QuizImportModal({
               options: question.options.map((option) => ({ content: option.content, isCorrect: option.isCorrect })),
               sourcePage: question.sourcePage,
               sourceNumber: question.sourceNumber,
+              chapterTitle: question.chapterTitle,
               confidence: Math.round(question.confidence * 100),
               reviewStatus: question.reviewStatus,
               warnings: question.warnings,
@@ -99,7 +96,8 @@ export default function QuizImportModal({
       }
       setProgress(100);
       const warningCount = parsed.questions.filter((question) => question.reviewStatus === "needs_review").length;
-      await onComplete(started.quizId, `Đã tạo quiz nháp với ${parsed.questions.length} câu${warningCount ? ` · ${warningCount} câu cần duyệt` : ""}.`);
+      const chapterCount = new Set(parsed.questions.map((question) => question.chapterTitle)).size;
+      await onComplete(started.quizId, `Đã lưu ${parsed.questions.length} câu vào ngân hàng theo ${chapterCount} chương và tạo quiz đầy đủ${warningCount ? ` · ${warningCount} câu cần duyệt` : ""}.`);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Không thể tạo quiz từ PDF.";
       setError(message);
@@ -117,13 +115,12 @@ export default function QuizImportModal({
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (!busy && event.target === event.currentTarget) onClose(); }}>
     <form className="modal import-modal" onSubmit={submit}>
-      <div className="modal-head"><div><span className="eyebrow">PDF → QUIZ NHÁP</span><h2>Tạo quiz tự động</h2></div><button type="button" disabled={busy} onClick={onClose}>×</button></div>
+      <div className="modal-head"><div><span className="eyebrow">PDF → NGÂN HÀNG CÂU HỎI</span><h2>Tạo quiz và phân chương</h2></div><button type="button" disabled={busy} onClick={onClose}>×</button></div>
       <div className="selected-course">Khóa học: <strong>{courseTitle}</strong><br />Nguồn: <strong>{sourceDocument.name}</strong></div>
       <label>Tên quiz<input name="title" defaultValue={`Quiz từ ${sourceDocument.name.replace(/\.pdf$/i, "")}`} required disabled={busy} /></label>
       <div className="field-row page-range"><label>Từ trang<input name="startPage" type="number" min="1" defaultValue="1" disabled={busy} /></label><label>Đến trang<input name="endPage" type="number" min="1" placeholder="Đến cuối tài liệu" disabled={busy} /></label></div>
-      <label>Số câu đưa vào quiz<select name="limit" defaultValue="20" disabled={busy}><option value="10">10 câu</option><option value="20">20 câu</option><option value="50">50 câu</option><option value="100">100 câu</option><option value="300">300 câu</option><option value="all">Tất cả câu trong phạm vi</option></select></label>
-      <label className="check-field"><input name="randomize" type="checkbox" disabled={busy} /> Chọn ngẫu nhiên câu hỏi trong phạm vi</label>
-      <div className="import-note"><span>✦</span><p>Đáp án in đậm sẽ được nhận diện tự động. Quiz luôn ở trạng thái nháp để Admin duyệt trước khi learner nhìn thấy.</p></div>
+      <div className="selected-course">Quiz đầy đủ sẽ chứa toàn bộ câu hỏi nhận diện được trong phạm vi trang đã chọn. Learner có thể tự tạo đề ngắn hơn từ ngân hàng sau khi Admin xuất bản.</div>
+      <div className="import-note"><span>✦</span><p>Hệ thống nhận diện chương, câu hỏi và đáp án in đậm; lưu từng câu vào ngân hàng của khóa học rồi tạo một quiz đầy đủ ở trạng thái nháp để Admin duyệt.</p></div>
       {(busy || progress > 0) && <div className="import-progress" aria-live="polite"><div><span style={{ width: `${progress}%` }} /></div><strong>{progress}%</strong><small>{progressText}</small></div>}
       {error && <div className="form-error">{error}</div>}
       <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>Hủy</button><button className="primary" disabled={busy}>{busy ? "Đang tạo quiz..." : "Tạo quiz từ PDF"}</button></div>

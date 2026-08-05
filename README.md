@@ -46,11 +46,11 @@ Hệ thống hiện chỉ có một Admin. Thông tin đăng nhập quản trị
 
 ## Nội dung giai đoạn đầu
 
-- Admin: tạo/sửa/xóa khóa học, upload PDF, tạo quiz thủ công hoặc trích xuất câu hỏi–đáp án trực tiếp từ PDF, duyệt và xuất bản quiz.
-- Learner: mở khóa học, xem PDF, làm quiz và xem lịch sử điểm.
-- Tính năng flashcard và cấu trúc chương/bài học không nằm trong giao diện hiện tại.
+- Admin: tạo/sửa/xóa khóa học, upload PDF, trích xuất câu hỏi–đáp án theo chương vào ngân hàng, duyệt và xuất bản quiz đầy đủ.
+- Learner: mở khóa học, xem PDF, làm quiz do Admin xuất bản hoặc tự tạo đề luyện tập theo chương, số câu và thời gian.
+- Flashcard và cấu trúc bài học nhiều tầng chưa nằm trong giao diện hiện tại.
 
-PDF có text thật được xử lý ngay trên trình duyệt của Admin để giảm tải máy chủ. Quiz sinh ra luôn là bản nháp; câu có cấu trúc không rõ được đánh dấu để duyệt thủ công.
+PDF có text thật được xử lý ngay trên trình duyệt của Admin để giảm tải máy chủ. Câu hỏi được phân chương, lưu vào ngân hàng và đồng thời tạo thành quiz đầy đủ ở trạng thái nháp; câu có cấu trúc không rõ được đánh dấu để duyệt thủ công.
 
 ## Các lệnh hữu ích
 

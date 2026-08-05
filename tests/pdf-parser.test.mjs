@@ -32,3 +32,16 @@ test("PDF quiz parser flags ambiguous or incomplete questions for review", () =>
   assert.match(questions[0].warnings.join(" "), /3 lựa chọn/);
   assert.match(questions[0].warnings.join(" "), /nhiều lựa chọn/);
 });
+
+test("PDF quiz parser assigns questions to the nearest chapter heading", () => {
+  const questions = parseQuizLineFixtures([
+    { text: "CHƯƠNG II: Tư tưởng về đại đoàn kết" },
+    { text: "Câu 1: Nội dung nào thuộc chương này?" },
+    { text: "A. Phương án một", boldRatio: 1 },
+    { text: "B. Phương án hai" },
+    { text: "C. Phương án ba" },
+    { text: "D. Phương án bốn" },
+  ]);
+  assert.equal(questions.length, 1);
+  assert.equal(questions[0].chapterTitle, "Chương II: Tư tưởng về đại đoàn kết");
+});

@@ -45,8 +45,8 @@ test("authentication and Admin-owned account lifecycle are server protected", as
   assert.match(schema, /sessions/);
 });
 
-test("course documents and quizzes use D1 and R2 through real routes", async () => {
-  const [bootstrap, content, upload, documents, quiz, imports, editor, hosting] = await Promise.all([
+test("course documents, question bank and quizzes use D1 and R2 through real routes", async () => {
+  const [bootstrap, content, upload, documents, quiz, imports, editor, practice, schema, hosting] = await Promise.all([
     readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/content/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/upload/route.ts", import.meta.url), "utf8"),
@@ -54,6 +54,8 @@ test("course documents and quizzes use D1 and R2 through real routes", async () 
     readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/quiz-imports/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/quizzes/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
   assert.match(bootstrap, /course_quizzes/);
@@ -64,6 +66,11 @@ test("course documents and quizzes use D1 and R2 through real routes", async () 
   assert.match(quiz, /course_quiz_attempts/);
   assert.match(imports, /quiz_import_jobs/);
   assert.match(imports, /status = 'failed'/);
+  assert.match(imports, /question_bank_items/);
+  assert.match(practice, /ORDER BY RANDOM\(\) LIMIT/);
+  assert.match(practice, /kind, created_by, duration_minutes/);
+  assert.match(schema, /questionBankItems/);
+  assert.match(schema, /chapterId/);
   assert.match(editor, /Quiz đã có bài làm/);
   assert.match(editor, /status = 'published'/);
   assert.match(hosting, /"d1": "DB"/);

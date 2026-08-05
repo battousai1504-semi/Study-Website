@@ -76,10 +76,42 @@ export const courseQuizzes = sqliteTable("course_quizzes", {
   courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
   status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+  kind: text("kind", { enum: ["full", "manual", "practice"] }).notNull().default("manual"),
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  durationMinutes: integer("duration_minutes").notNull().default(0),
   sourceDocumentId: text("source_document_id").references(() => documents.id, { onDelete: "set null" }),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 }, (table) => [index("idx_course_quizzes_course_id").on(table.courseId)]);
+
+export const questionBankItems = sqliteTable("question_bank_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  chapterId: integer("chapter_id").references(() => chapters.id, { onDelete: "set null" }),
+  prompt: text("prompt").notNull(),
+  explanation: text("explanation").notNull().default(""),
+  sourceDocumentId: text("source_document_id").references(() => documents.id, { onDelete: "set null" }),
+  sourcePage: integer("source_page"),
+  sourceNumber: integer("source_number"),
+  confidence: integer("confidence").notNull().default(100),
+  reviewStatus: text("review_status", { enum: ["ready", "needs_review"] }).notNull().default("ready"),
+  warnings: text("warnings").notNull().default("[]"),
+  importJobId: text("import_job_id"),
+  importPosition: integer("import_position"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  index("idx_question_bank_course_chapter").on(table.courseId, table.chapterId),
+  index("idx_question_bank_import_position").on(table.importJobId, table.importPosition),
+]);
+
+export const questionBankOptions = sqliteTable("question_bank_options", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  bankQuestionId: integer("bank_question_id").notNull().references(() => questionBankItems.id, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  isCorrect: integer("is_correct", { mode: "boolean" }).notNull().default(false),
+  position: integer("position").notNull().default(0),
+}, (table) => [index("idx_question_bank_options_question").on(table.bankQuestionId)]);
 
 export const courseQuestions = sqliteTable("course_questions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -87,6 +119,8 @@ export const courseQuestions = sqliteTable("course_questions", {
   prompt: text("prompt").notNull(),
   explanation: text("explanation").notNull().default(""),
   position: integer("position").notNull().default(0),
+  bankQuestionId: integer("bank_question_id").references(() => questionBankItems.id, { onDelete: "set null" }),
+  chapterId: integer("chapter_id").references(() => chapters.id, { onDelete: "set null" }),
   sourceDocumentId: text("source_document_id").references(() => documents.id, { onDelete: "set null" }),
   sourcePage: integer("source_page"),
   sourceNumber: integer("source_number"),

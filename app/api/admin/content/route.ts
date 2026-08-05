@@ -32,13 +32,31 @@ export async function POST(request: Request) {
       const course = await db.prepare("SELECT id FROM courses WHERE id = ?").bind(courseId).first();
       if (!course) return Response.json({ error: "Không tìm thấy khóa học." }, { status: 404 });
       const quiz = await db.prepare(`
-        INSERT INTO course_quizzes (course_id, title, status, created_at, updated_at)
-        VALUES (?, ?, 'draft', ?, ?) RETURNING id
-      `).bind(courseId, title, now, now).first<{ id: number }>();
+        INSERT INTO course_quizzes (course_id, title, status, kind, created_by, duration_minutes, created_at, updated_at)
+        VALUES (?, ?, 'draft', 'manual', ?, 0, ?, ?) RETURNING id
+      `).bind(courseId, title, user.id, now, now).first<{ id: number }>();
+      let chapter = await db.prepare("SELECT id FROM chapters WHERE course_id = ? AND title = 'Chưa phân chương'")
+        .bind(courseId).first<{ id: number }>();
+      if (!chapter) {
+        chapter = await db.prepare(`
+          INSERT INTO chapters (course_id, title, position)
+          VALUES (?, 'Chưa phân chương', COALESCE((SELECT MAX(position) + 1 FROM chapters WHERE course_id = ?), 0))
+          RETURNING id
+        `).bind(courseId, courseId).first<{ id: number }>();
+      }
+      const bankQuestion = await db.prepare(`
+        INSERT INTO question_bank_items (
+          course_id, chapter_id, prompt, explanation, confidence, review_status, warnings, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 100, 'ready', '[]', ?, ?) RETURNING id
+      `).bind(courseId, chapter!.id, prompt, String(body.explanation ?? "").trim(), now, now).first<{ id: number }>();
+      await db.batch(options.map((option, index) => db.prepare(`
+        INSERT INTO question_bank_options (bank_question_id, content, is_correct, position)
+        VALUES (?, ?, ?, ?)
+      `).bind(bankQuestion!.id, option, index === answer ? 1 : 0, index)));
       const question = await db.prepare(`
-        INSERT INTO course_questions (quiz_id, prompt, explanation, position)
-        VALUES (?, ?, ?, 0) RETURNING id
-      `).bind(quiz!.id, prompt, String(body.explanation ?? "").trim()).first<{ id: number }>();
+        INSERT INTO course_questions (quiz_id, prompt, explanation, position, bank_question_id, chapter_id)
+        VALUES (?, ?, ?, 0, ?, ?) RETURNING id
+      `).bind(quiz!.id, prompt, String(body.explanation ?? "").trim(), bankQuestion!.id, chapter!.id).first<{ id: number }>();
       await db.batch(options.map((option, index) => db.prepare(`
         INSERT INTO course_answer_options (question_id, content, is_correct, position)
         VALUES (?, ?, ?, ?)

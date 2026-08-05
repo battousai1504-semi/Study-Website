@@ -9,12 +9,16 @@ type CourseRow = {
   status: "draft" | "published";
 };
 type DocumentRow = { id: string; courseId: number; name: string; size: number; createdAt: string };
+type ChapterRow = { id: number; courseId: number; title: string; position: number; questionCount: number };
 type QuizRow = {
   id: number;
   courseId: number;
   title: string;
   status: "draft" | "published";
   sourceDocumentId: string | null;
+  kind: "full" | "manual" | "practice";
+  createdBy: string | null;
+  durationMinutes: number;
   attemptCount: number;
   importStatus: "processing" | "review" | "failed" | null;
   importProgress: number | null;
@@ -28,6 +32,9 @@ type QuestionRow = {
   position: number;
   sourcePage: number | null;
   sourceNumber: number | null;
+  chapterId: number | null;
+  chapterTitle: string | null;
+  bankQuestionId: number | null;
   confidence: number;
   reviewStatus: "ready" | "needs_review";
   warnings: string;
@@ -45,8 +52,11 @@ export async function GET(request: Request) {
     const courseQuery = user.role === "admin"
       ? "SELECT id, code, title, description, color, status FROM courses ORDER BY position, id"
       : "SELECT id, code, title, description, color, status FROM courses WHERE status = 'published' ORDER BY position, id";
-    const quizVisibility = user.role === "admin" ? "" : "WHERE q.status = 'published' AND c.status = 'published'";
-    const [courses, documents, quizzes, questions, learners, history] = await Promise.all([
+    const quizVisibility = user.role === "admin"
+      ? "WHERE q.kind != 'practice'"
+      : "WHERE q.status = 'published' AND c.status = 'published' AND (q.kind != 'practice' OR q.created_by = ?)";
+    const quizBindings = user.role === "admin" ? [] : [user.id];
+    const [courses, documents, chapters, quizzes, questions, learners, history] = await Promise.all([
       db.prepare(courseQuery).all<CourseRow>(),
       db.prepare(`
         SELECT d.id, d.course_id AS courseId, d.name, d.size, d.created_at AS createdAt
@@ -55,7 +65,23 @@ export async function GET(request: Request) {
         ORDER BY d.created_at DESC
       `).all<DocumentRow>(),
       db.prepare(`
-        SELECT q.id, q.course_id AS courseId, q.title, q.status,
+        SELECT ch.id, ch.course_id AS courseId, ch.title, ch.position,
+               COUNT(b.id) AS questionCount
+        FROM chapters ch
+        JOIN courses c ON c.id = ch.course_id
+        LEFT JOIN question_bank_items b ON b.chapter_id = ch.id
+          ${user.role === "admin" ? "" : `AND b.review_status = 'ready' AND EXISTS (
+            SELECT 1 FROM course_questions cq
+            JOIN course_quizzes q ON q.id = cq.quiz_id
+            WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice'
+          )`}
+        ${user.role === "admin" ? "" : "WHERE c.status = 'published'"}
+        GROUP BY ch.id, ch.course_id, ch.title, ch.position
+        ORDER BY ch.course_id, ch.position, ch.id
+      `).all<ChapterRow>(),
+      db.prepare(`
+        SELECT q.id, q.course_id AS courseId, q.title, q.status, q.kind,
+               q.created_by AS createdBy, q.duration_minutes AS durationMinutes,
                q.source_document_id AS sourceDocumentId,
                (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
                j.status AS importStatus, j.progress AS importProgress,
@@ -64,20 +90,23 @@ export async function GET(request: Request) {
         LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
         ${quizVisibility}
         ORDER BY q.id DESC
-      `).all<QuizRow>(),
+      `).bind(...quizBindings).all<QuizRow>(),
       db.prepare(`
         SELECT cq.id, cq.quiz_id AS quizId, cq.prompt, cq.explanation, cq.position,
                cq.source_page AS sourcePage, cq.source_number AS sourceNumber,
+               cq.chapter_id AS chapterId, ch.title AS chapterTitle,
+               cq.bank_question_id AS bankQuestionId,
                cq.confidence, cq.review_status AS reviewStatus, cq.warnings,
                ao.id AS optionId, ao.content AS option, ao.position AS optionPosition,
                ao.is_correct AS isCorrect
         FROM course_questions cq
         JOIN course_quizzes q ON q.id = cq.quiz_id
         JOIN courses c ON c.id = q.course_id
+        LEFT JOIN chapters ch ON ch.id = cq.chapter_id
         LEFT JOIN course_answer_options ao ON ao.question_id = cq.id
         ${quizVisibility}
         ORDER BY cq.position, cq.id, ao.position
-      `).all<QuestionRow>(),
+      `).bind(...quizBindings).all<QuestionRow>(),
       user.role === "admin"
         ? db.prepare(`
             SELECT id, username, display_name AS displayName,
@@ -102,6 +131,9 @@ export async function GET(request: Request) {
       position: number;
       sourcePage: number | null;
       sourceNumber: number | null;
+      chapterId: number | null;
+      chapterTitle: string | null;
+      bankQuestionId: number | null;
       confidence: number;
       reviewStatus: "ready" | "needs_review";
       warnings: string[];
@@ -116,6 +148,9 @@ export async function GET(request: Request) {
         position: row.position,
         sourcePage: row.sourcePage,
         sourceNumber: row.sourceNumber,
+        chapterId: row.chapterId,
+        chapterTitle: row.chapterTitle,
+        bankQuestionId: row.bankQuestionId,
         confidence: row.confidence,
         reviewStatus: row.reviewStatus,
         warnings: (() => {
@@ -139,6 +174,12 @@ export async function GET(request: Request) {
       documents: documents.results
         .filter((document) => document.courseId === course.id)
         .map((document) => ({ ...document, createdAt: new Date(document.createdAt).toLocaleDateString("vi-VN") })),
+      chapters: chapters.results
+        .filter((chapter) => chapter.courseId === course.id)
+        .map((chapter) => ({ ...chapter, questionCount: Number(chapter.questionCount) })),
+      bankQuestionCount: chapters.results
+        .filter((chapter) => chapter.courseId === course.id)
+        .reduce((total, chapter) => total + Number(chapter.questionCount), 0),
       quizzes: quizzes.results.filter((quiz) => quiz.courseId === course.id).map((quiz) => ({
         ...quiz,
         attemptCount: Number(quiz.attemptCount),
@@ -152,6 +193,8 @@ export async function GET(request: Request) {
             prompt: question.prompt,
             explanation: question.explanation,
             options: question.options.sort((a, b) => a.position - b.position).map((option) => option.content),
+            chapterId: question.chapterId,
+            chapterTitle: question.chapterTitle,
             ...(user.role === "admin" ? {
               answer: question.options.findIndex((option) => option.isCorrect),
               sourcePage: question.sourcePage,
@@ -159,6 +202,7 @@ export async function GET(request: Request) {
               confidence: question.confidence,
               reviewStatus: question.reviewStatus,
               warnings: question.warnings,
+              bankQuestionId: question.bankQuestionId,
             } : {}),
           })),
       })),

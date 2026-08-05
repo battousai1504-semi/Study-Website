@@ -11,10 +11,15 @@ export async function POST(request: Request) {
       return Response.json({ error: "Bài làm không hợp lệ." }, { status: 400 });
     }
     const quiz = await db.prepare(`
-      SELECT q.id, q.status, c.status AS courseStatus
+      SELECT q.id, q.status, q.kind, q.created_by AS createdBy, c.status AS courseStatus
       FROM course_quizzes q JOIN courses c ON c.id = q.course_id WHERE q.id = ?
-    `).bind(body.quizId).first<{ id: number; status: string; courseStatus: string }>();
-    if (!quiz || (user.role === "learner" && (quiz.status !== "published" || quiz.courseStatus !== "published"))) {
+    `).bind(body.quizId).first<{ id: number; status: string; kind: string; createdBy: string | null; courseStatus: string }>();
+    const learnerCannotAccess = user.role === "learner" && (
+      quiz?.status !== "published"
+      || quiz?.courseStatus !== "published"
+      || (quiz?.kind === "practice" && quiz.createdBy !== user.id)
+    );
+    if (!quiz || learnerCannotAccess) {
       return Response.json({ error: "Quiz không tồn tại hoặc chưa được xuất bản." }, { status: 404 });
     }
     const correct = await db.prepare(`

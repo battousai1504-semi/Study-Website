@@ -15,6 +15,7 @@ console.log(JSON.stringify({
   questions: result.questions.map((question) => ({
     number: question.sourceNumber,
     page: question.sourcePage,
+    chapter: question.chapterTitle,
     answer: question.correctIndex === null ? null : String.fromCharCode(65 + question.correctIndex),
     confidence: question.confidence,
     options: question.options.length,

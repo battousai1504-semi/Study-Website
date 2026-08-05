@@ -11,6 +11,7 @@ export type ParsedQuizQuestion = {
   correctIndex: number | null;
   sourcePage: number;
   sourceNumber: number | null;
+  chapterTitle: string;
   confidence: number;
   reviewStatus: "ready" | "needs_review";
   warnings: string[];
@@ -65,6 +66,7 @@ type WorkingQuestion = {
   prompt: string;
   sourcePage: number;
   sourceNumber: number | null;
+  chapterTitle: string;
   options: WorkingOption[];
   explicitAnswer: string | null;
 };
@@ -203,6 +205,7 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
     correctIndex,
     sourcePage: question.sourcePage,
     sourceNumber: question.sourceNumber,
+    chapterTitle: question.chapterTitle,
     confidence,
     reviewStatus: confidence >= 0.9 ? "ready" : "needs_review",
     warnings,
@@ -213,6 +216,7 @@ function parseLines(lines: ParsedLine[]) {
   const questions: ParsedQuizQuestion[] = [];
   let current: WorkingQuestion | null = null;
   let currentOption: WorkingOption | null = null;
+  let currentChapter = "Chưa phân chương";
 
   function finishCurrent() {
     const parsed = finalizeQuestion(current);
@@ -222,6 +226,12 @@ function parseLines(lines: ParsedLine[]) {
   }
 
   for (const line of lines) {
+    const chapterMatch = line.text.match(/^(?:chương|chapter)\s+([IVXLC\d]+)\s*[:.\-–]?\s*(.*)$/iu);
+    if (chapterMatch) {
+      const suffix = cleanText(chapterMatch[2] ?? "");
+      currentChapter = cleanText(`Chương ${chapterMatch[1].toUpperCase()}${suffix ? `: ${suffix}` : ""}`);
+      continue;
+    }
     const questionMatch = line.text.match(/^Câu\s*(?:hỏi\s*)?(\d+)\s*[:.)-]\s*(.*)$/iu);
     if (questionMatch) {
       finishCurrent();
@@ -229,6 +239,7 @@ function parseLines(lines: ParsedLine[]) {
         prompt: questionMatch[2] ?? "",
         sourcePage: line.page,
         sourceNumber: Number(questionMatch[1]),
+        chapterTitle: currentChapter,
         options: [],
         explicitAnswer: null,
       };
@@ -297,8 +308,12 @@ export async function parseQuizPdf(data: Uint8Array, options: ParseQuizPdfOption
   const pdf = await getDocumentProxy(data) as unknown as PdfDocument;
   const startPage = Math.max(1, Math.min(options.startPage ?? 1, pdf.numPages));
   const endPage = Math.max(startPage, Math.min(options.endPage ?? pdf.numPages, pdf.numPages));
-  const lines = await extractLines(pdf, { ...options, startPage, endPage });
-  let questions = parseLines(lines);
+  const contextLines = startPage > 1
+    ? await extractLines(pdf, { startPage: 1, endPage: startPage - 1 })
+    : [];
+  const selectedLines = await extractLines(pdf, { ...options, startPage, endPage });
+  let questions = parseLines([...contextLines, ...selectedLines])
+    .filter((question) => question.sourcePage >= startPage && question.sourcePage <= endPage);
   if (options.randomize) questions = shuffle(questions);
   if (options.limit && options.limit > 0) questions = questions.slice(0, options.limit);
   return { totalPages: pdf.numPages, startPage, endPage, questions };

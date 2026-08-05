@@ -13,7 +13,7 @@ async function assertEditable(db: Awaited<ReturnType<typeof requireAdmin>>["db"]
 
 export async function POST(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
+    const { db, user } = await requireAdmin(request);
     const body = await request.json() as { quizId?: number; action?: "add" | "duplicate-question" | "duplicate-quiz"; questionId?: number };
     const quizId = Number(body.quizId);
     if (!quizId || !body.action) return Response.json({ error: "Thiếu quiz hoặc thao tác." }, { status: 400 });
@@ -24,24 +24,27 @@ export async function POST(request: Request) {
       if (!source) return Response.json({ error: "Không tìm thấy quiz." }, { status: 404 });
       const now = new Date().toISOString();
       const copy = await db.prepare(`
-        INSERT INTO course_quizzes (course_id, title, status, created_at, updated_at)
-        VALUES (?, ?, 'draft', ?, ?) RETURNING id
-      `).bind(source.courseId, `${source.title} — bản chỉnh sửa`, now, now).first<{ id: number }>();
+        INSERT INTO course_quizzes (course_id, title, status, kind, created_by, duration_minutes, created_at, updated_at)
+        VALUES (?, ?, 'draft', 'manual', ?, 0, ?, ?) RETURNING id
+      `).bind(source.courseId, `${source.title} — bản chỉnh sửa`, user.id, now, now).first<{ id: number }>();
       const questions = await db.prepare(`
-        SELECT id, prompt, explanation, position, source_document_id AS sourceDocumentId,
+        SELECT id, prompt, explanation, position, bank_question_id AS bankQuestionId,
+               chapter_id AS chapterId, source_document_id AS sourceDocumentId,
                source_page AS sourcePage, source_number AS sourceNumber, confidence,
                review_status AS reviewStatus, warnings
         FROM course_questions WHERE quiz_id = ? ORDER BY position, id
       `).bind(quizId).all<{
-        id: number; prompt: string; explanation: string; position: number; sourceDocumentId: string | null;
+        id: number; prompt: string; explanation: string; position: number; bankQuestionId: number | null;
+        chapterId: number | null; sourceDocumentId: string | null;
         sourcePage: number | null; sourceNumber: number | null; confidence: number; reviewStatus: string; warnings: string;
       }>();
       for (const question of questions.results) {
         const inserted = await db.prepare(`
-          INSERT INTO course_questions (quiz_id, prompt, explanation, position, source_document_id,
-            source_page, source_number, confidence, review_status, warnings)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-        `).bind(copy!.id, question.prompt, question.explanation, question.position, question.sourceDocumentId,
+          INSERT INTO course_questions (quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
+            source_document_id, source_page, source_number, confidence, review_status, warnings)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+        `).bind(copy!.id, question.prompt, question.explanation, question.position, question.bankQuestionId,
+          question.chapterId, question.sourceDocumentId,
           question.sourcePage, question.sourceNumber, question.confidence, question.reviewStatus, question.warnings).first<{ id: number }>();
         const options = await db.prepare(`
           SELECT content, is_correct AS isCorrect, position FROM course_answer_options
@@ -106,6 +109,7 @@ export async function PATCH(request: Request) {
       explanation?: string;
       options?: string[];
       answer?: number;
+      chapterId?: number | null;
       direction?: -1 | 1;
     };
     const quizId = Number(body.quizId);
@@ -167,12 +171,44 @@ export async function PATCH(request: Request) {
     if (!prompt || options.length < 2 || options.length > 8 || options.some((option) => !option) || !Number.isInteger(answer) || answer < 0 || answer >= options.length) {
       return Response.json({ error: "Câu hỏi phải có nội dung, 2–8 lựa chọn và đúng một đáp án chính xác." }, { status: 400 });
     }
-    const exists = await db.prepare("SELECT id FROM course_questions WHERE id = ? AND quiz_id = ?").bind(questionId, quizId).first();
+    const exists = await db.prepare(`
+      SELECT cq.id, cq.bank_question_id AS bankQuestionId, q.course_id AS courseId
+      FROM course_questions cq JOIN course_quizzes q ON q.id = cq.quiz_id
+      WHERE cq.id = ? AND cq.quiz_id = ?
+    `).bind(questionId, quizId).first<{ id: number; bankQuestionId: number | null; courseId: number }>();
     if (!exists) return Response.json({ error: "Không tìm thấy câu hỏi." }, { status: 404 });
+    const chapterId = Number(body.chapterId) || null;
+    if (chapterId) {
+      const chapter = await db.prepare("SELECT id FROM chapters WHERE id = ? AND course_id = ?")
+        .bind(chapterId, exists.courseId).first();
+      if (!chapter) return Response.json({ error: "Chương không thuộc khóa học này." }, { status: 400 });
+    }
+    let bankQuestionId = exists.bankQuestionId;
+    if (!bankQuestionId) {
+      const created = await db.prepare(`
+        INSERT INTO question_bank_items (
+          course_id, chapter_id, prompt, explanation, confidence, review_status, warnings, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 100, 'ready', '[]', ?, ?) RETURNING id
+      `).bind(exists.courseId, chapterId, prompt, String(body.explanation ?? "").trim(), now, now).first<{ id: number }>();
+      bankQuestionId = created!.id;
+      await db.prepare("UPDATE course_questions SET bank_question_id = ? WHERE id = ?")
+        .bind(bankQuestionId, questionId).run();
+    } else {
+      await db.prepare(`
+        UPDATE question_bank_items
+        SET chapter_id = ?, prompt = ?, explanation = ?, confidence = 100,
+            review_status = 'ready', warnings = '[]', updated_at = ?
+        WHERE id = ?
+      `).bind(chapterId, prompt, String(body.explanation ?? "").trim(), now, bankQuestionId).run();
+      await db.prepare("DELETE FROM question_bank_options WHERE bank_question_id = ?").bind(bankQuestionId).run();
+    }
+    await db.batch(options.map((option, index) => db.prepare(`
+      INSERT INTO question_bank_options (bank_question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
+    `).bind(bankQuestionId, option, index === answer ? 1 : 0, index)));
     await db.prepare(`
-      UPDATE course_questions SET prompt = ?, explanation = ?, confidence = 100, review_status = 'ready', warnings = '[]'
+      UPDATE course_questions SET prompt = ?, explanation = ?, chapter_id = ?, confidence = 100, review_status = 'ready', warnings = '[]'
       WHERE id = ?
-    `).bind(prompt, String(body.explanation ?? "").trim(), questionId).run();
+    `).bind(prompt, String(body.explanation ?? "").trim(), chapterId, questionId).run();
     await db.prepare("DELETE FROM course_answer_options WHERE question_id = ?").bind(questionId).run();
     await db.batch(options.map((option, index) => db.prepare(`
       INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)

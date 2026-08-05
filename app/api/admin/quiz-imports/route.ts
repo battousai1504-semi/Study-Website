@@ -6,6 +6,7 @@ type ImportedQuestion = {
   options?: { content?: string; isCorrect?: boolean }[];
   sourcePage?: number;
   sourceNumber?: number | null;
+  chapterTitle?: string;
   confidence?: number;
   reviewStatus?: "ready" | "needs_review";
   warnings?: string[];
@@ -32,9 +33,9 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const quiz = await db.prepare(`
-      INSERT INTO course_quizzes (course_id, title, status, source_document_id, created_at, updated_at)
-      VALUES (?, ?, 'draft', ?, ?, ?) RETURNING id
-    `).bind(courseId, title, document.id, now, now).first<{ id: number }>();
+      INSERT INTO course_quizzes (course_id, title, status, kind, created_by, duration_minutes, source_document_id, created_at, updated_at)
+      VALUES (?, ?, 'draft', 'full', ?, 0, ?, ?, ?) RETURNING id
+    `).bind(courseId, title, user.id, document.id, now, now).first<{ id: number }>();
     const jobId = crypto.randomUUID();
     await db.prepare(`
       INSERT INTO quiz_import_jobs (
@@ -67,9 +68,9 @@ export async function PATCH(request: Request) {
     };
     if (!body.jobId) return Response.json({ error: "Thiếu tác vụ import." }, { status: 400 });
     const job = await db.prepare(`
-      SELECT id, quiz_id AS quizId, document_id AS documentId, status
+      SELECT id, course_id AS courseId, quiz_id AS quizId, document_id AS documentId, status
       FROM quiz_import_jobs WHERE id = ?
-    `).bind(body.jobId).first<{ id: string; quizId: number; documentId: string; status: string }>();
+    `).bind(body.jobId).first<{ id: string; courseId: number; quizId: number; documentId: string; status: string }>();
     if (!job) return Response.json({ error: "Không tìm thấy tác vụ import." }, { status: 404 });
 
     const now = new Date().toISOString();
@@ -92,6 +93,9 @@ export async function PATCH(request: Request) {
       await db.prepare(`
         DELETE FROM course_questions WHERE quiz_id = ? AND position >= ? AND position < ?
       `).bind(job.quizId, offset, offset + questions.length).run();
+      await db.prepare(`
+        DELETE FROM question_bank_items WHERE import_job_id = ? AND import_position >= ? AND import_position < ?
+      `).bind(job.id, offset, offset + questions.length).run();
 
       for (const [index, question] of questions.entries()) {
         const prompt = String(question.prompt ?? "").trim();
@@ -99,22 +103,64 @@ export async function PATCH(request: Request) {
         if (!prompt || options.length < 2 || options.length > 8 || options.some((option) => !String(option.content ?? "").trim())) {
           return Response.json({ error: `Câu ${offset + index + 1} không có cấu trúc hợp lệ.` }, { status: 400 });
         }
+        const chapterTitle = String(question.chapterTitle ?? "Chưa phân chương").trim().slice(0, 180) || "Chưa phân chương";
+        let chapter = await db.prepare(`
+          SELECT id FROM chapters WHERE course_id = ? AND LOWER(title) = LOWER(?) LIMIT 1
+        `).bind(job.courseId, chapterTitle).first<{ id: number }>();
+        if (!chapter) {
+          chapter = await db.prepare(`
+            INSERT INTO chapters (course_id, title, position)
+            VALUES (?, ?, COALESCE((SELECT MAX(position) + 1 FROM chapters WHERE course_id = ?), 0))
+            RETURNING id
+          `).bind(job.courseId, chapterTitle, job.courseId).first<{ id: number }>();
+        }
+        const confidence = Math.max(0, Math.min(100, Math.round(Number(question.confidence) || 0)));
+        const reviewStatus = question.reviewStatus === "ready" ? "ready" : "needs_review";
+        const warnings = JSON.stringify(Array.isArray(question.warnings) ? question.warnings.slice(0, 8) : []);
+        const bankQuestion = await db.prepare(`
+          INSERT INTO question_bank_items (
+            course_id, chapter_id, prompt, explanation, source_document_id, source_page,
+            source_number, confidence, review_status, warnings, import_job_id, import_position,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+        `).bind(
+          job.courseId,
+          chapter!.id,
+          prompt,
+          String(question.explanation ?? "").trim(),
+          job.documentId,
+          Number(question.sourcePage) || null,
+          Number(question.sourceNumber) || null,
+          confidence,
+          reviewStatus,
+          warnings,
+          job.id,
+          offset + index,
+          now,
+          now,
+        ).first<{ id: number }>();
+        await db.batch(options.map((option, optionIndex) => db.prepare(`
+          INSERT INTO question_bank_options (bank_question_id, content, is_correct, position)
+          VALUES (?, ?, ?, ?)
+        `).bind(bankQuestion!.id, String(option.content).trim(), option.isCorrect ? 1 : 0, optionIndex)));
         const inserted = await db.prepare(`
           INSERT INTO course_questions (
-            quiz_id, prompt, explanation, position, source_document_id, source_page,
-            source_number, confidence, review_status, warnings
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+            quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
+            source_document_id, source_page, source_number, confidence, review_status, warnings
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
         `).bind(
           job.quizId,
           prompt,
           String(question.explanation ?? "").trim(),
           offset + index,
+          bankQuestion!.id,
+          chapter!.id,
           job.documentId,
           Number(question.sourcePage) || null,
           Number(question.sourceNumber) || null,
-          Math.max(0, Math.min(100, Math.round(Number(question.confidence) || 0))),
-          question.reviewStatus === "ready" ? "ready" : "needs_review",
-          JSON.stringify(Array.isArray(question.warnings) ? question.warnings.slice(0, 8) : []),
+          confidence,
+          reviewStatus,
+          warnings,
         ).first<{ id: number }>();
         await db.batch(options.map((option, optionIndex) => db.prepare(`
           INSERT INTO course_answer_options (question_id, content, is_correct, position)

@@ -13,6 +13,8 @@ type Question = {
   confidence?: number;
   reviewStatus?: "ready" | "needs_review";
   warnings?: string[];
+  chapterId?: number | null;
+  chapterTitle?: string | null;
 };
 type Quiz = {
   id: number;
@@ -31,8 +33,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return payload;
 }
 
-export default function QuizEditor({ quiz, onBack, onRefresh, onOpenCopy, onNotice }: {
+export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCopy, onNotice }: {
   quiz: Quiz;
+  chapters: { id: number; title: string; questionCount: number }[];
   onBack: () => void;
   onRefresh: () => Promise<void>;
   onOpenCopy: (quizId: number) => void;
@@ -87,6 +90,7 @@ export default function QuizEditor({ quiz, onBack, onRefresh, onOpenCopy, onNoti
       explanation: form.get("explanation"),
       options: Array.from({ length: optionCount }, (_, index) => String(form.get(`option-${index}`))),
       answer: Number(form.get("answer")),
+      chapterId: Number(form.get("chapterId")) || null,
     }, "Đã lưu và xác nhận câu hỏi.");
   }
 
@@ -118,6 +122,7 @@ export default function QuizEditor({ quiz, onBack, onRefresh, onOpenCopy, onNoti
         {selected ? <form key={selected.id} onSubmit={saveQuestion}>
           <div className="question-editor-meta"><div><span className="eyebrow">CÂU {quiz.questions.findIndex((question) => question.id === selected.id) + 1}</span><small>{selected.sourcePage ? `Nguồn: trang ${selected.sourcePage}${selected.sourceNumber ? ` · câu ${selected.sourceNumber}` : ""}` : "Câu hỏi được thêm thủ công"}</small></div><span className={selected.reviewStatus === "needs_review" ? "confidence warning" : "confidence"}>{selected.reviewStatus === "needs_review" ? "Cần duyệt" : `${selected.confidence ?? 100}% tin cậy`}</span></div>
           {selected.warnings?.length ? <div className="question-warnings">{selected.warnings.map((warning) => <span key={warning}>! {warning}</span>)}</div> : null}
+          <label>Chương<select name="chapterId" defaultValue={selected.chapterId ?? ""} disabled={quiz.attemptCount > 0}><option value="">Chưa phân chương</option>{chapters.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title} · {chapter.questionCount} câu</option>)}</select></label>
           <label>Nội dung câu hỏi<textarea name="prompt" defaultValue={selected.prompt} rows={5} required disabled={quiz.attemptCount > 0} /></label>
           <div className="editor-option-list">{selected.options.map((option, index) => <label key={`${selected.id}-${index}`} className={selected.answer === index ? "correct" : ""}><input name="answer" type="radio" value={index} defaultChecked={selected.answer === index} required disabled={quiz.attemptCount > 0} /><span>{String.fromCharCode(65 + index)}</span><input name={`option-${index}`} defaultValue={option} required disabled={quiz.attemptCount > 0} /></label>)}</div>
           <label>Giải thích sau khi nộp bài<textarea name="explanation" defaultValue={selected.explanation} rows={3} disabled={quiz.attemptCount > 0} placeholder="Không bắt buộc" /></label>

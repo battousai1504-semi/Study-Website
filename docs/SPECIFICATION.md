@@ -134,8 +134,9 @@ Learner chỉ nhìn thấy khóa học `published`.
 
 Admin có thể tạo quiz thủ công hoặc tạo tự động từ PDF. Luồng PDF:
 
-- Chọn tài liệu, khoảng trang, số lượng câu và chế độ chọn ngẫu nhiên.
-- Hệ thống đọc cấu trúc `Câu N`, các lựa chọn A–H và nhận diện đáp án in đậm.
+- Chọn tài liệu và khoảng trang cần nhập.
+- Hệ thống đọc tiêu đề chương, cấu trúc `Câu N`, các lựa chọn A–H và nhận diện đáp án in đậm.
+- Mỗi câu được lưu vào ngân hàng câu hỏi của khóa học theo chương; đồng thời hệ thống tạo một quiz đầy đủ chứa toàn bộ câu trong phạm vi nhập.
 - Quiz được tạo ở trạng thái nháp; các câu không chắc chắn được gắn cờ cần duyệt.
 - Admin sửa tên, nội dung, lựa chọn, đáp án đúng và giải thích; có thể thêm, xóa, nhân bản và đổi thứ tự câu.
 - Quiz chỉ hiển thị cho Learner sau khi Admin xuất bản.
@@ -143,6 +144,7 @@ Admin có thể tạo quiz thủ công hoặc tạo tự động từ PDF. Luồ
 
 Learner có thể:
 
+- Tự tạo đề luyện tập từ ngân hàng theo một hoặc nhiều chương, số câu và thời gian mong muốn.
 - Chọn đáp án.
 - Nộp bài để server chấm điểm.
 - Xem đáp án đúng và giải thích sau khi nộp.
@@ -159,6 +161,9 @@ Learner có thể:
 | `sessions` | Phiên đăng nhập bằng token đã băm và thời hạn |
 | `courses` | Thông tin khóa học và trạng thái xuất bản |
 | `documents` | Metadata PDF và liên kết tới khóa học/R2 |
+| `chapters` | Chương thuộc khóa học dùng để phân loại ngân hàng câu hỏi |
+| `question_bank_items` | Câu hỏi nguồn dùng để sinh các đề luyện tập |
+| `question_bank_options` | Các lựa chọn và đáp án đúng của câu hỏi trong ngân hàng |
 | `course_quizzes` | Quiz thuộc khóa học |
 | `course_questions` | Câu hỏi của quiz |
 | `course_answer_options` | Bốn lựa chọn và cờ đáp án đúng |
@@ -197,15 +202,16 @@ Các bảng cũ của MVP được giữ lại trong schema để tránh xóa d�
 7. Learner đăng nhập lại được bằng mật khẩu mới.
 8. Admin tạo/sửa/xóa khóa học được.
 9. Admin upload/mở/xóa PDF theo khóa học được.
-10. Admin tạo quiz thủ công hoặc từ PDF, duyệt/chỉnh sửa/xuất bản; Learner làm quiz và nhận điểm đúng.
-11. Learner không truy cập được API quản trị.
-12. Build, TypeScript và test tự động đều pass.
+10. Admin tạo quiz thủ công hoặc từ PDF, phân chương, duyệt/chỉnh sửa/xuất bản; Learner làm quiz và nhận điểm đúng.
+11. Learner tự tạo đề theo chương, số câu, thời gian; chỉ dùng câu đã duyệt thuộc quiz Admin đã xuất bản.
+12. Learner không truy cập được API quản trị hoặc đề cá nhân của learner khác.
+13. Build, TypeScript và test tự động đều pass.
 
 ## 9. Ngoài phạm vi hiện tại
 
 - Learner tự đăng ký hoặc quên mật khẩu qua email.
 - Nhiều Admin hoặc cấp quản lý.
-- Chương, bài học nhiều tầng.
+- Bài học nhiều tầng bên trong chương.
 - Flashcard.
 - Video, audio hoặc tài liệu ngoài PDF.
 - OCR cho PDF scan chỉ chứa ảnh.

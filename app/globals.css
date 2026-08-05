@@ -416,3 +416,34 @@ button { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto!important; transition: none!important; }
 }
+.question-bank-panel {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(320px, 1.4fr) auto;
+  gap: 22px;
+  align-items: center;
+  margin: 22px 0;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--purple) 12%, var(--surface)), var(--surface));
+}
+
+.question-bank-panel h2 { margin: 6px 0; font-size: 1.35rem; }
+.question-bank-panel p { margin: 0; color: var(--muted); line-height: 1.55; }
+.chapter-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+.chapter-summary span { display: flex; flex-direction: column; min-width: 130px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface) 84%, transparent); }
+.chapter-summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
+.chapter-summary small { margin-top: 4px; color: var(--muted); }
+.chapter-picker { display: grid; gap: 8px; max-height: 280px; overflow: auto; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.chapter-picker legend { padding: 0 7px; font-weight: 700; }
+.chapter-picker legend small { margin-left: 6px; color: var(--muted); font-weight: 400; }
+.chapter-picker label { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--surface) 76%, transparent); cursor: pointer; }
+.chapter-picker label > span { display: flex; flex: 1; justify-content: space-between; gap: 12px; }
+.chapter-picker small { color: var(--muted); }
+.quiz-timer { position: sticky; top: 76px; z-index: 4; display: inline-flex; gap: 8px; align-items: center; margin-bottom: 14px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
+.quiz-timer.warning { color: #f97316; border-color: color-mix(in srgb, #f97316 45%, var(--line)); }
+
+@media (max-width: 960px) {
+  .question-bank-panel { grid-template-columns: 1fr; }
+  .question-bank-panel .primary { width: 100%; }
+}
