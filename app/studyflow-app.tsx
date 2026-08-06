@@ -8,7 +8,7 @@ import PracticeQuizModal from "./practice-quiz-modal";
 type Role = "admin" | "learner";
 type Theme = "dark" | "light";
 type View = "home" | "courses" | "learners" | "course";
-type Modal = "new-course" | "edit-course" | "upload" | "new-quiz" | "new-learner" | "edit-learner" | null;
+type Modal = "new-course" | "edit-course" | "upload" | "new-quiz" | "new-learner" | "edit-learner" | "learner-access" | null;
 
 type User = {
   id: string;
@@ -24,6 +24,7 @@ type Learner = {
   mustChangePassword: boolean;
   isActive: boolean;
   createdAt: string;
+  courseAccess: { courseId: number; enrolledAt: string; expiresAt: string | null }[];
 };
 type Question = {
   id: number;
@@ -54,7 +55,7 @@ type Quiz = {
   importWarningCount?: number | null;
   questions: Question[];
 };
-type DocumentItem = { id: string; courseId: number; name: string; size: number; createdAt: string };
+type DocumentItem = { id: string; courseId: number; name: string; size: number; createdAt: string; isVisibleToLearners: boolean };
 type Chapter = { id: number; courseId: number; title: string; position: number; questionCount: number };
 type Course = {
   id: number;
@@ -63,6 +64,7 @@ type Course = {
   description: string;
   color: string;
   status: "draft" | "published";
+  accessExpiresAt: string | null;
   documents: DocumentItem[];
   chapters: Chapter[];
   bankQuestionCount: number;
@@ -226,6 +228,13 @@ export default function StudyFlowApp() {
           };
       await mutate("/api/admin/users", modal === "new-learner" ? "POST" : "PATCH", body, modal === "new-learner" ? "Đã tạo tài khoản học viên." : "Đã cập nhật học viên.");
     }
+    if (modal === "learner-access" && editingLearner) {
+      const access = data.courses.filter((course) => form.get(`access-${course.id}`) === "on").map((course) => ({
+        courseId: course.id,
+        expiresAt: String(form.get(`expiry-${course.id}`) ?? "") || null,
+      }));
+      await mutate("/api/admin/course-access", "PUT", { userId: editingLearner.id, access }, "Đã cập nhật khóa học và thời hạn cho learner.");
+    }
     if (modal === "upload") {
       setBusy(true);
       try {
@@ -239,6 +248,7 @@ export default function StudyFlowApp() {
             name: file.name,
             contentType: file.type,
             base64: await fileToBase64(file),
+            isVisibleToLearners: form.get("isVisibleToLearners") === "on",
           }),
         });
         await refresh();
@@ -278,17 +288,17 @@ export default function StudyFlowApp() {
         {view === "courses" && (isAdmin
           ? <AdminCourses data={data} onCreate={() => setModal("new-course")} onOpen={openCourse} onEdit={(course) => { setEditingCourse(course); setModal("edit-course"); }} onDelete={async (course) => { if (confirm(`Xóa khóa học “${course.title}” và toàn bộ tài liệu, quiz?`)) await mutate("/api/admin/content", "DELETE", { entity: "course", id: course.id }, "Đã xóa khóa học."); }} />
           : <LearnerCourses courses={data.courses} onOpen={openCourse} />)}
-        {view === "learners" && isAdmin && <LearnerManager learners={data.learners} onCreate={() => setModal("new-learner")} onEdit={(learner) => { setEditingLearner(learner); setModal("edit-learner"); }} onDelete={async (learner) => { if (confirm(`Xóa tài khoản @${learner.username}?`)) await mutate("/api/admin/users", "DELETE", { userId: learner.id }, "Đã xóa tài khoản học viên."); }} />}
+        {view === "learners" && isAdmin && <LearnerManager learners={data.learners} onCreate={() => setModal("new-learner")} onAccess={(learner) => { setEditingLearner(learner); setModal("learner-access"); }} onEdit={(learner) => { setEditingLearner(learner); setModal("edit-learner"); }} onDelete={async (learner) => { if (confirm(`Xóa tài khoản @${learner.username}?`)) await mutate("/api/admin/users", "DELETE", { userId: learner.id }, "Đã xóa tài khoản học viên."); }} />}
         {view === "course" && selectedCourse && (editingQuiz
           ? <QuizEditor quiz={editingQuiz} chapters={selectedCourse.chapters} onBack={() => setEditingQuizId(null)} onRefresh={async () => { await refresh(); }} onOpenCopy={setEditingQuizId} onNotice={showNotice} />
           : activeQuiz
             ? <QuizPlayer quiz={activeQuiz} onBack={() => setActiveQuiz(null)} onComplete={async () => { await refresh(); }} />
-            : <CourseDetail course={selectedCourse} admin={isAdmin} onBack={() => setView("courses")} onQuiz={setActiveQuiz} onEditQuiz={setEditingQuizId} onGenerate={setImportDocument} onCreatePractice={() => setShowPracticeBuilder(true)} onUpload={() => setModal("upload")} onCreateQuiz={() => setModal("new-quiz")} onDeleteDocument={async (id) => { if (confirm("Xóa tài liệu này?")) await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu."); }} onDeleteQuiz={async (quiz) => { if (confirm(`Xóa quiz “${quiz.title}”?`)) await mutate("/api/admin/content", "DELETE", { entity: "quiz", id: quiz.id }, "Đã xóa quiz."); }} />)}
+            : <CourseDetail course={selectedCourse} admin={isAdmin} onBack={() => setView("courses")} onQuiz={setActiveQuiz} onEditQuiz={setEditingQuizId} onGenerate={setImportDocument} onCreatePractice={() => setShowPracticeBuilder(true)} onUpload={() => setModal("upload")} onCreateQuiz={() => setModal("new-quiz")} onToggleDocument={async (document) => { await mutate("/api/upload", "PATCH", { id: document.id, isVisibleToLearners: !document.isVisibleToLearners }, document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu."); }} onDeleteDocument={async (id) => { if (confirm("Xóa tài liệu này?")) await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu."); }} onDeleteQuiz={async (quiz) => { if (confirm(`Xóa quiz “${quiz.title}”?`)) await mutate("/api/admin/content", "DELETE", { entity: "quiz", id: quiz.id }, "Đã xóa quiz."); }} />)}
       </div>
     </main>
 
     {notice && <div className="toast" role="status">{notice}</div>}
-    {modal && <EditorModal type={modal} course={selectedCourse ?? editingCourse} learner={editingLearner} busy={busy} onClose={() => { setModal(null); setEditingCourse(null); setEditingLearner(null); }} onSubmit={submitModal} />}
+    {modal && <EditorModal type={modal} course={selectedCourse ?? editingCourse} courses={data.courses} learner={editingLearner} busy={busy} onClose={() => { setModal(null); setEditingCourse(null); setEditingLearner(null); }} onSubmit={submitModal} />}
     {importDocument && selectedCourse && <QuizImportModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} sourceDocument={importDocument} onClose={() => setImportDocument(null)} onComplete={async (quizId, message) => { await refresh(); setImportDocument(null); setEditingQuizId(quizId); showNotice(message); }} />}
     {showPracticeBuilder && selectedCourse && <PracticeQuizModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} chapters={selectedCourse.chapters} totalQuestions={selectedCourse.bankQuestionCount} onClose={() => setShowPracticeBuilder(false)} onComplete={async (quizId, message) => { const payload = await refresh(); const quiz = payload.courses.find((course) => course.id === selectedCourse.id)?.quizzes.find((item) => item.id === quizId); setShowPracticeBuilder(false); if (quiz) setActiveQuiz(quiz); showNotice(message); }} />}
   </div>;
@@ -361,7 +371,7 @@ function Stat({ value, label, icon }: { value: number; label: string; icon: stri
 
 function LearnerHome({ user, data, onCourse }: { user: User; data: AppData; onCourse: (course: Course) => void }) {
   const latest = data.quizHistory[0];
-  return <><PageHeading eyebrow="KHÔNG GIAN CỦA BẠN" title={`Chào ${user.displayName}, sẵn sàng học chưa?`} copy="Chọn một khóa học, mở tài liệu cần xem và làm quiz khi bạn muốn kiểm tra lại kiến thức." /><section className="learner-hero"><div><span className="eyebrow">HỌC GỌN · NHỚ SÂU</span><h2>Mỗi phiên học chỉ cần<br />một mục tiêu rõ ràng.</h2><p>{data.courses.length ? `${data.courses.length} khóa học đang mở cho bạn.` : "Admin chưa xuất bản khóa học nào."}</p>{data.courses[0] && <button className="primary" onClick={() => onCourse(data.courses[0])}>Vào khóa học đầu tiên →</button>}</div><div className="hero-metric"><span>{latest ? `${latest.score}/${latest.total}` : "—"}</span><small>{latest ? "Kết quả quiz gần nhất" : "Chưa có bài quiz"}</small></div></section><div className="learner-grid"><section><div className="section-head"><div><span className="eyebrow">KHÓA HỌC</span><h2>Tiếp tục học</h2></div></div>{data.courses.length ? <div className="course-stack">{data.courses.slice(0, 3).map((course) => <CourseRow key={course.id} course={course} onClick={() => onCourse(course)} />)}</div> : <Empty title="Chưa có khóa học" copy="Khóa học do Admin xuất bản sẽ xuất hiện tại đây." />}</section><section className="panel history-panel"><span className="eyebrow">KẾT QUẢ GẦN ĐÂY</span><h2>Lịch sử quiz</h2>{data.quizHistory.length ? data.quizHistory.slice(0, 5).map((item) => <div className="history-row" key={item.id}><span>{item.score}/{item.total}</span><div><strong>{item.title}</strong><small>{new Date(item.submittedAt).toLocaleDateString("vi-VN")}</small></div></div>) : <Empty title="Chưa làm quiz" copy="Kết quả đầu tiên sẽ được lưu ở đây." />}</section></div></>;
+  return <><PageHeading eyebrow="KHÔNG GIAN CỦA BẠN" title={`Chào ${user.displayName}, sẵn sàng học chưa?`} copy="Chọn một khóa học, mở tài liệu cần xem và làm quiz khi bạn muốn kiểm tra lại kiến thức." /><section className="learner-hero"><div><span className="eyebrow">HỌC GỌN · NHỚ SÂU</span><h2>Mỗi phiên học chỉ cần<br />một mục tiêu rõ ràng.</h2><p>{data.courses.length ? `${data.courses.length} khóa học đang còn quyền truy cập.` : "Bạn chưa được cấp khóa học hoặc quyền học đã hết hạn."}</p>{data.courses[0] && <button className="primary" onClick={() => onCourse(data.courses[0])}>Vào khóa học đầu tiên →</button>}</div><div className="hero-metric"><span>{latest ? `${latest.score}/${latest.total}` : "—"}</span><small>{latest ? "Kết quả quiz gần nhất" : "Chưa có bài quiz"}</small></div></section><div className="learner-grid"><section><div className="section-head"><div><span className="eyebrow">KHÓA HỌC</span><h2>Tiếp tục học</h2></div></div>{data.courses.length ? <div className="course-stack">{data.courses.slice(0, 3).map((course) => <CourseRow key={course.id} course={course} onClick={() => onCourse(course)} />)}</div> : <Empty title="Chưa có khóa học" copy="Liên hệ Admin để được cấp khóa học và thời hạn sử dụng." />}</section><section className="panel history-panel"><span className="eyebrow">KẾT QUẢ GẦN ĐÂY</span><h2>Lịch sử quiz</h2>{data.quizHistory.length ? data.quizHistory.slice(0, 5).map((item) => <div className="history-row" key={item.id}><span>{item.score}/{item.total}</span><div><strong>{item.title}</strong><small>{new Date(item.submittedAt).toLocaleDateString("vi-VN")}</small></div></div>) : <Empty title="Chưa làm quiz" copy="Kết quả đầu tiên sẽ được lưu ở đây." />}</section></div></>;
 }
 
 function CourseRow({ course, onClick }: { course: Course; onClick: () => void }) {
@@ -377,10 +387,10 @@ function AdminCourses({ data, onCreate, onOpen, onEdit, onDelete }: { data: AppD
 }
 
 function CourseCard({ course, onOpen, admin = false, actions }: { course: Course; onOpen: () => void; admin?: boolean; actions?: React.ReactNode }) {
-  return <article className="course-card"><div className="course-accent" style={{ background: course.color }}><span>{course.code}</span><b>{course.status === "published" ? "ĐANG MỞ" : "ĐÃ ẨN"}</b></div><div className="course-card-body"><span className="eyebrow">{course.documents.length} TÀI LIỆU · {course.quizzes.length} QUIZ</span><h2>{course.title}</h2><p>{course.description || "Chưa có mô tả cho khóa học này."}</p><button className="primary wide" onClick={onOpen}>{admin ? "Quản lý học liệu" : "Vào khóa học"} →</button>{actions && <div className="card-actions">{actions}</div>}</div></article>;
+  return <article className="course-card"><div className="course-accent" style={{ background: course.color }}><span>{course.code}</span><b>{course.status === "published" ? "ĐANG MỞ" : "ĐÃ ẨN"}</b></div><div className="course-card-body"><span className="eyebrow">{course.documents.length} TÀI LIỆU · {course.quizzes.length} QUIZ</span><h2>{course.title}</h2><p>{course.description || "Chưa có mô tả cho khóa học này."}</p>{!admin && <div className="course-access-expiry">⌁ {course.accessExpiresAt ? `Học đến ${new Date(course.accessExpiresAt).toLocaleDateString("vi-VN")}` : "Quyền học không thời hạn"}</div>}<button className="primary wide" onClick={onOpen}>{admin ? "Quản lý học liệu" : "Vào khóa học"} →</button>{actions && <div className="card-actions">{actions}</div>}</div></article>;
 }
 
-function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, onCreatePractice, onUpload, onCreateQuiz, onDeleteDocument, onDeleteQuiz }: {
+function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, onCreatePractice, onUpload, onCreateQuiz, onToggleDocument, onDeleteDocument, onDeleteQuiz }: {
   course: Course;
   admin: boolean;
   onBack: () => void;
@@ -390,6 +400,7 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
   onCreatePractice: () => void;
   onUpload: () => void;
   onCreateQuiz: () => void;
+  onToggleDocument: (document: DocumentItem) => void;
   onDeleteDocument: (id: string) => void;
   onDeleteQuiz: (quiz: Quiz) => void;
 }) {
@@ -408,8 +419,8 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
       <section className="panel">
         <div className="panel-head"><div><span className="eyebrow">THƯ VIỆN PDF</span><h2>Tài liệu khóa học</h2></div>{admin && <button className="secondary" onClick={onUpload}>⇧ Tải tài liệu</button>}</div>
         {course.documents.length ? <div className="document-list">{course.documents.map((document) => <div className="document-item" key={document.id}>
-          <span>PDF</span><div><strong>{document.name}</strong><small>{formatBytes(document.size)} · {document.createdAt}</small></div>
-          <div className="item-actions"><a href={`/api/documents?id=${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer">Xem</a>{admin && <button className="generate-button" onClick={() => onGenerate(document)}>✦ Tạo quiz</button>}</div>
+          <span>PDF</span><div><strong>{document.name}</strong><small>{formatBytes(document.size)} · {document.createdAt}{admin ? ` · ${document.isVisibleToLearners ? "Learner được xem" : "Chỉ Admin"}` : ""}</small></div>
+          <div className="item-actions"><a href={`/api/documents?id=${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer">Xem</a>{admin && <button className="generate-button" onClick={() => onGenerate(document)}>✦ Tạo quiz</button>}{admin && <button className={`visibility-button ${document.isVisibleToLearners ? "visible" : "hidden"}`} onClick={() => onToggleDocument(document)}>{document.isVisibleToLearners ? "◉ Đang hiện" : "⊘ Đã ẩn"}</button>}</div>
           {admin && <button className="icon-danger" onClick={() => onDeleteDocument(document.id)}>×</button>}
         </div>)}</div> : <Empty title="Chưa có tài liệu" copy={admin ? "Tải PDF đầu tiên lên khóa học này." : "Admin chưa tải tài liệu lên."} />}
       </section>
@@ -425,8 +436,8 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
   </>;
 }
 
-function LearnerManager({ learners, onCreate, onEdit, onDelete }: { learners: Learner[]; onCreate: () => void; onEdit: (learner: Learner) => void; onDelete: (learner: Learner) => void }) {
-  return <><PageHeading eyebrow="QUẢN LÝ TÀI KHOẢN" title="Học viên" copy="Admin nhập họ tên hiển thị và username. Hệ thống tự cấp mật khẩu tạm 1234567@; learner phải đổi mật khẩu ở lần đăng nhập đầu tiên." action={<button className="primary" onClick={onCreate}>＋ Tạo learner</button>} /><section className="panel learner-table"><div className="table-head"><span>HỌC VIÊN</span><span>TÀI KHOẢN</span><span>NGÀY TẠO</span><span>BẢO MẬT</span><span>TRẠNG THÁI</span><span></span></div>{learners.length ? learners.map((learner) => <div className="learner-row" key={learner.id}><span className="learner-name"><i>{learner.displayName.slice(0, 1).toUpperCase()}</i><strong>{learner.displayName}</strong></span><span>@{learner.username}</span><span>{new Date(learner.createdAt).toLocaleDateString("vi-VN")}</span><span><b className={learner.mustChangePassword ? "pending" : "ready"}>{learner.mustChangePassword ? "Chờ đổi mật khẩu" : "Đã bảo mật"}</b></span><span><b className={learner.isActive ? "ready" : "disabled"}>{learner.isActive ? "Hoạt động" : "Đã khóa"}</b></span><span className="row-actions"><button onClick={() => onEdit(learner)}>Sửa</button><button className="danger-link" onClick={() => onDelete(learner)}>Xóa</button></span></div>) : <Empty title="Chưa có learner" copy="Nhập họ tên và username để tạo học viên đầu tiên." />}</section></>;
+function LearnerManager({ learners, onCreate, onAccess, onEdit, onDelete }: { learners: Learner[]; onCreate: () => void; onAccess: (learner: Learner) => void; onEdit: (learner: Learner) => void; onDelete: (learner: Learner) => void }) {
+  return <><PageHeading eyebrow="QUẢN LÝ TÀI KHOẢN" title="Học viên" copy="Tạo tài khoản, sau đó cấp riêng từng khóa học và thời hạn sử dụng cho learner." action={<button className="primary" onClick={onCreate}>＋ Tạo learner</button>} /><section className="panel learner-table"><div className="table-head"><span>HỌC VIÊN</span><span>TÀI KHOẢN</span><span>NGÀY TẠO</span><span>BẢO MẬT</span><span>TRẠNG THÁI</span><span></span></div>{learners.length ? learners.map((learner) => <div className="learner-row" key={learner.id}><span className="learner-name"><i>{learner.displayName.slice(0, 1).toUpperCase()}</i><strong>{learner.displayName}</strong></span><span>@{learner.username}</span><span>{new Date(learner.createdAt).toLocaleDateString("vi-VN")}</span><span><b className={learner.mustChangePassword ? "pending" : "ready"}>{learner.mustChangePassword ? "Chờ đổi mật khẩu" : "Đã bảo mật"}</b></span><span><b className={learner.isActive ? "ready" : "disabled"}>{learner.isActive ? "Hoạt động" : "Đã khóa"}</b></span><span className="row-actions"><button className="access-link" onClick={() => onAccess(learner)}>Khóa học ({learner.courseAccess.length})</button><button onClick={() => onEdit(learner)}>Sửa</button><button className="danger-link" onClick={() => onDelete(learner)}>Xóa</button></span></div>) : <Empty title="Chưa có learner" copy="Nhập họ tên và username để tạo học viên đầu tiên." />}</section></>;
 }
 
 function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => void; onComplete: () => Promise<void> }) {
@@ -548,14 +559,15 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
   </div>;
 }
 
-function EditorModal({ type, course, learner, busy, onClose, onSubmit }: { type: Exclude<Modal, null>; course: Course | null; learner: Learner | null; busy: boolean; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  const title = { "new-course": "Tạo khóa học", "edit-course": "Sửa khóa học", upload: "Tải tài liệu PDF", "new-quiz": "Tạo quiz", "new-learner": "Tạo tài khoản learner", "edit-learner": "Sửa tài khoản learner" }[type];
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="modal" onSubmit={onSubmit}><div className="modal-head"><div><span className="eyebrow">STUDYFLOW ADMIN</span><h2>{title}</h2></div><button type="button" onClick={onClose}>×</button></div>
+function EditorModal({ type, course, courses, learner, busy, onClose, onSubmit }: { type: Exclude<Modal, null>; course: Course | null; courses: Course[]; learner: Learner | null; busy: boolean; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+  const title = { "new-course": "Tạo khóa học", "edit-course": "Sửa khóa học", upload: "Tải tài liệu PDF", "new-quiz": "Tạo quiz", "new-learner": "Tạo tài khoản learner", "edit-learner": "Sửa tài khoản learner", "learner-access": "Khóa học của learner" }[type];
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className={`modal ${type === "learner-access" ? "course-access-modal" : ""}`} onSubmit={onSubmit}><div className="modal-head"><div><span className="eyebrow">STUDYFLOW ADMIN</span><h2>{title}</h2></div><button type="button" onClick={onClose}>×</button></div>
     {(type === "new-course" || type === "edit-course") && <><div className="field-row"><label>Mã khóa học<input name="code" defaultValue={course?.code} placeholder="VD: TOAN12" required /></label><label>Màu nhận diện<input className="color-input" name="color" type="color" defaultValue={course?.color ?? "#8b5cf6"} /></label></div><label>Tên khóa học<input name="title" defaultValue={course?.title} placeholder="Ôn thi Toán 12" required /></label><label>Mô tả<textarea name="description" defaultValue={course?.description} placeholder="Nội dung chính của khóa học" /></label><label>Trạng thái<select name="status" defaultValue={course?.status ?? "published"}><option value="published">Đang mở cho learner</option><option value="draft">Tạm ẩn</option></select></label></>}
-    {type === "upload" && <><input type="hidden" name="courseId" value={course?.id ?? ""} /><div className="selected-course">Khóa học: <strong>{course?.title}</strong></div><label className="upload-zone"><input name="file" type="file" accept="application/pdf" required /><span>⇧</span><strong>Chọn tệp PDF</strong><small>Tối đa 20 MB</small></label></>}
+    {type === "upload" && <><input type="hidden" name="courseId" value={course?.id ?? ""} /><div className="selected-course">Khóa học: <strong>{course?.title}</strong></div><label className="upload-zone"><input name="file" type="file" accept="application/pdf" required /><span>⇧</span><strong>Chọn tệp PDF</strong><small>Tối đa 20 MB</small></label><label className="check-field document-visibility-check"><input name="isVisibleToLearners" type="checkbox" defaultChecked /> Cho learner xem tài liệu này sau khi tải lên<small>Bỏ chọn nếu PDF chỉ dùng để tạo ngân hàng câu hỏi.</small></label></>}
     {type === "new-quiz" && <><input type="hidden" name="courseId" value={course?.id ?? ""} /><div className="selected-course">Khóa học: <strong>{course?.title}</strong></div><label>Tên quiz<input name="title" placeholder="Quiz kiểm tra chương 1" required /></label><label>Câu hỏi<textarea name="prompt" placeholder="Nhập nội dung câu hỏi" required /></label><div className="option-fields">{["A", "B", "C", "D"].map((label) => <label key={label}>Đáp án {label}<input name={`option${label}`} required /></label>)}</div><label>Đáp án đúng<select name="answer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label><label>Giải thích<textarea name="explanation" placeholder="Giải thích sau khi learner nộp bài" /></label></>}
-    {type === "new-learner" && <><label>Họ và tên hiển thị<input name="displayName" placeholder="Nguyễn Văn An" minLength={2} maxLength={80} autoFocus required /></label><label>Tên đăng nhập<input name="username" placeholder="nguyenvanan" minLength={4} maxLength={32} required /></label><div className="selected-course">Mật khẩu tạm được cấp tự động: <strong>1234567@</strong><br />Learner sẽ phải đổi mật khẩu trong lần đăng nhập đầu tiên.</div></>}
+    {type === "new-learner" && <><label>Họ và tên hiển thị<input name="displayName" placeholder="Nguyễn Văn An" minLength={2} maxLength={80} autoFocus required /></label><label>Tên đăng nhập<input name="username" placeholder="nguyenvanan" minLength={4} maxLength={32} required /></label><div className="selected-course">Mật khẩu tạm được cấp tự động: <strong>1234567@</strong><br />Learner sẽ phải đổi mật khẩu trong lần đăng nhập đầu tiên. Tài khoản mới chưa có khóa học cho đến khi Admin cấp quyền.</div></>}
     {type === "edit-learner" && <><label>Họ và tên hiển thị<input name="displayName" defaultValue={learner?.displayName} placeholder="Nguyễn Văn An" required /></label><label>Tên đăng nhập<input name="username" defaultValue={learner?.username} placeholder="nguyenvanan" required /></label><label className="check-field"><input name="resetPassword" type="checkbox" /> Đặt lại mật khẩu về 1234567@ và buộc đổi ở lần đăng nhập kế tiếp</label><label className="check-field"><input name="isActive" type="checkbox" defaultChecked={learner?.isActive} /> Cho phép tài khoản đăng nhập</label></>}
+    {type === "learner-access" && <><div className="access-modal-intro"><span className="avatar">{learner?.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{learner?.displayName}</strong><small>@{learner?.username} · Chọn khóa học learner được phép sử dụng</small></div></div>{courses.length ? <div className="access-course-list">{courses.map((item) => { const access = learner?.courseAccess.find((entry) => entry.courseId === item.id); return <label className="access-course-option" key={item.id}><input name={`access-${item.id}`} type="checkbox" defaultChecked={Boolean(access)} /><i style={{ background: item.color }}>{item.code.slice(0, 2)}</i><span><strong>{item.title}</strong><small>{item.status === "published" ? "Đang mở" : "Khóa học đang ẩn"}</small></span><div><small>Hạn sử dụng</small><input name={`expiry-${item.id}`} type="date" defaultValue={access?.expiresAt?.slice(0, 10) ?? ""} aria-label={`Ngày hết hạn ${item.title}`} /><em>Để trống = không thời hạn</em></div></label>; })}</div> : <Empty title="Chưa có khóa học" copy="Hãy tạo khóa học trước khi phân quyền." />}</>}
     <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Hủy</button><button className="primary" disabled={busy}>{busy ? "Đang lưu..." : "Lưu thay đổi"}</button></div></form></div>;
 }
 

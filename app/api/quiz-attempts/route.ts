@@ -11,12 +11,15 @@ export async function POST(request: Request) {
       return Response.json({ error: "Bài làm không hợp lệ." }, { status: 400 });
     }
     const quiz = await db.prepare(`
-      SELECT q.id, q.status, q.kind, q.created_by AS createdBy, c.status AS courseStatus
+      SELECT q.id, q.status, q.kind, q.created_by AS createdBy, c.status AS courseStatus,
+             EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
+                     AND (e.expires_at IS NULL OR e.expires_at > ?)) AS hasAccess
       FROM course_quizzes q JOIN courses c ON c.id = q.course_id WHERE q.id = ?
-    `).bind(body.quizId).first<{ id: number; status: string; kind: string; createdBy: string | null; courseStatus: string }>();
+    `).bind(user.id, new Date().toISOString(), body.quizId).first<{ id: number; status: string; kind: string; createdBy: string | null; courseStatus: string; hasAccess: number }>();
     const learnerCannotAccess = user.role === "learner" && (
       quiz?.status !== "published"
       || quiz?.courseStatus !== "published"
+      || !quiz?.hasAccess
       || (quiz?.kind === "practice" && quiz.createdBy !== user.id)
     );
     if (!quiz || learnerCannotAccess) {

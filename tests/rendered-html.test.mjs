@@ -54,7 +54,7 @@ test("authentication and Admin-owned account lifecycle are server protected", as
 });
 
 test("course documents, question bank and quizzes use D1 and R2 through real routes", async () => {
-  const [bootstrap, content, upload, documents, quiz, imports, editor, practice, schema, hosting] = await Promise.all([
+  const [bootstrap, content, upload, documents, quiz, imports, editor, practice, access, schema, migration, hosting] = await Promise.all([
     readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/content/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/upload/route.ts", import.meta.url), "utf8"),
@@ -63,7 +63,9 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
     readFile(new URL("../app/api/admin/quiz-imports/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/quizzes/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/course-access/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0006_stormy_katie_power.sql", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
   assert.match(bootstrap, /course_quizzes/);
@@ -71,16 +73,34 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
   assert.match(upload, /application\/pdf/);
   assert.match(upload, /course_id/);
   assert.match(documents, /getDocumentBucket\(\)\.get/);
+  assert.match(documents, /isVisibleToLearners/);
+  assert.match(documents, /FROM enrollments/);
+  assert.match(upload, /is_visible_to_learners/);
   assert.match(quiz, /course_quiz_attempts/);
   assert.match(imports, /quiz_import_jobs/);
   assert.match(imports, /status = 'failed'/);
   assert.match(imports, /question_bank_items/);
   assert.match(practice, /ORDER BY RANDOM\(\) LIMIT/);
   assert.match(practice, /kind, created_by, duration_minutes/);
+  assert.match(practice, /JOIN enrollments/);
+  assert.match(quiz, /hasAccess/);
+  assert.match(access, /DELETE FROM enrollments WHERE user_id/);
+  assert.match(access, /expires_at/);
+  assert.match(bootstrap, /e\.expires_at/);
   assert.match(schema, /questionBankItems/);
   assert.match(schema, /chapterId/);
+  assert.match(schema, /isVisibleToLearners/);
+  assert.match(schema, /expiresAt/);
+  assert.match(migration, /INSERT OR IGNORE INTO `enrollments`/);
   assert.match(editor, /Quiz đã có bài làm/);
   assert.match(editor, /status = 'published'/);
   assert.match(hosting, /"d1": "DB"/);
   assert.match(hosting, /"r2": "DOCUMENTS"/);
+});
+
+test("quiz review supports dynamic answer choices without ineffective move controls", async () => {
+  const editor = await readFile(new URL("../app/quiz-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /Thêm câu trả lời/);
+  assert.match(editor, /Math\.min\(8, optionCount \+ 1\)/);
+  assert.doesNotMatch(editor, /↑ Lên|↓ Xuống/);
 });

@@ -60,6 +60,7 @@ export const documents = sqliteTable("documents", {
   name: text("name").notNull(),
   size: integer("size").notNull(),
   contentType: text("content_type").notNull(),
+  isVisibleToLearners: integer("is_visible_to_learners", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
 }, (table) => [index("idx_documents_course_id").on(table.courseId)]);
 
@@ -210,6 +211,7 @@ export const enrollments = sqliteTable("enrollments", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
   enrolledAt: text("enrolled_at").notNull(),
+  expiresAt: text("expires_at"),
 }, (table) => [primaryKey({ columns: [table.userId, table.courseId] })]);
 
 export const lessonProgress = sqliteTable("lesson_progress", {

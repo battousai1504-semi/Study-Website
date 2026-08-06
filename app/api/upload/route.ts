@@ -9,6 +9,7 @@ export async function POST(request: Request) {
       name?: string;
       contentType?: string;
       base64?: string;
+      isVisibleToLearners?: boolean;
     };
     const courseId = Number(body.courseId);
     if (!courseId) return Response.json({ error: "Vui lòng chọn khóa học." }, { status: 400 });
@@ -36,14 +37,33 @@ export async function POST(request: Request) {
       httpMetadata: { contentType: "application/pdf" },
     });
     await db.prepare(`
-      INSERT INTO documents (id, course_id, object_key, name, size, content_type, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).bind(id, courseId, objectKey, body.name.trim(), bytes.byteLength, body.contentType, createdAt).run();
+      INSERT INTO documents (id, course_id, object_key, name, size, content_type, is_visible_to_learners, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(id, courseId, objectKey, body.name.trim(), bytes.byteLength, body.contentType, body.isVisibleToLearners === false ? 0 : 1, createdAt).run();
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
     console.error(error);
     return Response.json({ error: "Không thể tải tài liệu lên." }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const { db } = await requireAdmin(request);
+    const body = await request.json() as { id?: string; isVisibleToLearners?: boolean };
+    if (!body.id || typeof body.isVisibleToLearners !== "boolean") {
+      return Response.json({ error: "Thiếu tài liệu hoặc trạng thái hiển thị." }, { status: 400 });
+    }
+    const updated = await db.prepare(`
+      UPDATE documents SET is_visible_to_learners = ? WHERE id = ? RETURNING id
+    `).bind(body.isVisibleToLearners ? 1 : 0, body.id).first();
+    if (!updated) return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
+    return Response.json({ ok: true });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể đổi trạng thái tài liệu." }, { status: 500 });
   }
 }
 

@@ -27,9 +27,12 @@ export async function POST(request: Request) {
     const durationMinutes = Math.max(0, Math.min(180, Math.floor(Number(body.durationMinutes) || 0)));
     const chapterIds = [...new Set((Array.isArray(body.chapterIds) ? body.chapterIds : [])
       .map(Number).filter((id) => Number.isInteger(id) && id > 0))].slice(0, 50);
-    const course = await db.prepare("SELECT id, title FROM courses WHERE id = ? AND status = 'published'")
-      .bind(courseId).first<{ id: number; title: string }>();
-    if (!course) return Response.json({ error: "Khóa học không tồn tại hoặc chưa được mở." }, { status: 404 });
+    const course = await db.prepare(`
+      SELECT c.id, c.title FROM courses c JOIN enrollments e ON e.course_id = c.id
+      WHERE c.id = ? AND c.status = 'published' AND e.user_id = ?
+        AND (e.expires_at IS NULL OR e.expires_at > ?)
+    `).bind(courseId, user.id, new Date().toISOString()).first<{ id: number; title: string }>();
+    if (!course) return Response.json({ error: "Bạn chưa được cấp quyền hoặc quyền học khóa này đã hết hạn." }, { status: 403 });
 
     if (chapterIds.length) {
       const placeholders = chapterIds.map(() => "?").join(",");

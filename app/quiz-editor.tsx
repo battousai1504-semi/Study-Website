@@ -47,10 +47,12 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [optionCounts, setOptionCounts] = useState<Record<number, number>>({});
   const activeSelectedId = selectedId && quiz.questions.some((question) => question.id === selectedId)
     ? selectedId
     : quiz.questions[0]?.id ?? null;
   const selected = quiz.questions.find((question) => question.id === activeSelectedId) ?? null;
+  const optionCount = selected ? optionCounts[selected.id] ?? selected.options.length : 0;
   const filtered = useMemo(() => quiz.questions.filter((question) => {
     const matchesFilter = filter === "all" || question.reviewStatus === "needs_review";
     const needle = search.trim().toLocaleLowerCase("vi");
@@ -81,7 +83,6 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
     event.preventDefault();
     if (!selected) return;
     const form = new FormData(event.currentTarget);
-    const optionCount = selected.options.length;
     await perform("PATCH", {
       quizId: quiz.id,
       action: "question",
@@ -124,9 +125,10 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
           {selected.warnings?.length ? <div className="question-warnings">{selected.warnings.map((warning) => <span key={warning}>! {warning}</span>)}</div> : null}
           <label>Chương<select name="chapterId" defaultValue={selected.chapterId ?? ""} disabled={quiz.attemptCount > 0}><option value="">Chưa phân chương</option>{chapters.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title} · {chapter.questionCount} câu</option>)}</select></label>
           <label>Nội dung câu hỏi<textarea name="prompt" defaultValue={selected.prompt} rows={5} required disabled={quiz.attemptCount > 0} /></label>
-          <div className="editor-option-list">{selected.options.map((option, index) => <label key={`${selected.id}-${index}`} className={selected.answer === index ? "correct" : ""}><input name="answer" type="radio" value={index} defaultChecked={selected.answer === index} required disabled={quiz.attemptCount > 0} /><span>{String.fromCharCode(65 + index)}</span><input name={`option-${index}`} defaultValue={option} required disabled={quiz.attemptCount > 0} /></label>)}</div>
+          <div className="editor-option-head"><strong>Các câu trả lời</strong><small>{optionCount}/8 lựa chọn</small></div>
+          <div className="editor-option-list">{Array.from({ length: optionCount }, (_, index) => <label key={`${selected.id}-${index}`} className={selected.answer === index ? "correct" : ""}><input name="answer" type="radio" value={index} defaultChecked={selected.answer === index} required disabled={quiz.attemptCount > 0} /><span>{String.fromCharCode(65 + index)}</span><input name={`option-${index}`} defaultValue={selected.options[index] ?? ""} placeholder={`Nhập đáp án ${String.fromCharCode(65 + index)}`} required disabled={quiz.attemptCount > 0} /></label>)}</div>
           <label>Giải thích sau khi nộp bài<textarea name="explanation" defaultValue={selected.explanation} rows={3} disabled={quiz.attemptCount > 0} placeholder="Không bắt buộc" /></label>
-          {!quiz.attemptCount && <div className="question-editor-actions"><div><button type="button" className="secondary" disabled={busy} onClick={() => perform("PATCH", { quizId: quiz.id, action: "move", questionId: selected.id, direction: -1 }, "Đã chuyển câu hỏi lên.")}>↑ Lên</button><button type="button" className="secondary" disabled={busy} onClick={() => perform("PATCH", { quizId: quiz.id, action: "move", questionId: selected.id, direction: 1 }, "Đã chuyển câu hỏi xuống.")}>↓ Xuống</button><button type="button" className="secondary" disabled={busy} onClick={() => perform("POST", { quizId: quiz.id, action: "duplicate-question", questionId: selected.id }, "Đã nhân bản câu hỏi.")}>Nhân bản</button><button type="button" className="danger-link" disabled={busy} onClick={() => { if (confirm("Xóa câu hỏi này?")) perform("DELETE", { quizId: quiz.id, questionId: selected.id }, "Đã xóa câu hỏi."); }}>Xóa</button></div><button className="primary" disabled={busy}>{busy ? "Đang lưu..." : "Lưu & xác nhận câu hỏi"}</button></div>}
+          {!quiz.attemptCount && <div className="question-editor-actions"><div><button type="button" className="secondary add-answer-option" disabled={busy || optionCount >= 8} onClick={() => setOptionCounts((current) => ({ ...current, [selected.id]: Math.min(8, optionCount + 1) }))}>＋ Thêm câu trả lời</button><button type="button" className="secondary" disabled={busy} onClick={() => perform("POST", { quizId: quiz.id, action: "duplicate-question", questionId: selected.id }, "Đã nhân bản câu hỏi.")}>Nhân bản</button><button type="button" className="danger-link" disabled={busy} onClick={() => { if (confirm("Xóa câu hỏi này?")) perform("DELETE", { quizId: quiz.id, questionId: selected.id }, "Đã xóa câu hỏi."); }}>Xóa</button></div><button className="primary" disabled={busy}>{busy ? "Đang lưu..." : "Lưu & xác nhận câu hỏi"}</button></div>}
         </form> : <div className="empty-state"><span>✦</span><strong>Quiz chưa có câu hỏi</strong><p>Thêm câu hỏi mới để bắt đầu.</p></div>}
       </section>
     </div>

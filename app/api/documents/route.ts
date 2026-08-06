@@ -7,11 +7,21 @@ export async function GET(request: Request) {
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return Response.json({ error: "Thiếu mã tài liệu." }, { status: 400 });
     const document = await db.prepare(`
-      SELECT d.object_key AS objectKey, d.name, d.content_type AS contentType, c.status
+      SELECT d.object_key AS objectKey, d.name, d.content_type AS contentType,
+             d.is_visible_to_learners AS isVisibleToLearners, d.course_id AS courseId, c.status
       FROM documents d JOIN courses c ON c.id = d.course_id WHERE d.id = ?
-    `).bind(id).first<{ objectKey: string; name: string; contentType: string; status: "draft" | "published" }>();
-    if (!document || (user.role === "learner" && document.status !== "published")) {
+    `).bind(id).first<{ objectKey: string; name: string; contentType: string; isVisibleToLearners: number; courseId: number; status: "draft" | "published" }>();
+    if (!document) {
       return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
+    }
+    if (user.role === "learner") {
+      const access = await db.prepare(`
+        SELECT 1 FROM enrollments
+        WHERE user_id = ? AND course_id = ? AND (expires_at IS NULL OR expires_at > ?)
+      `).bind(user.id, document.courseId, new Date().toISOString()).first();
+      if (document.status !== "published" || !document.isVisibleToLearners || !access) {
+        return Response.json({ error: "Bạn không có quyền xem tài liệu này." }, { status: 403 });
+      }
     }
     const object = await getDocumentBucket().get(document.objectKey);
     if (!object) return Response.json({ error: "Tệp tài liệu không còn tồn tại." }, { status: 404 });
