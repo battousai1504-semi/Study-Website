@@ -137,7 +137,7 @@ export const courseAnswerOptions = sqliteTable("course_answer_options", {
   content: text("content").notNull(),
   isCorrect: integer("is_correct", { mode: "boolean" }).notNull().default(false),
   position: integer("position").notNull().default(0),
-});
+}, (table) => [index("idx_course_answer_options_question_position").on(table.questionId, table.position)]);
 
 export const courseQuizAttempts = sqliteTable("course_quiz_attempts", {
   id: text("id").primaryKey(),
@@ -146,7 +146,10 @@ export const courseQuizAttempts = sqliteTable("course_quiz_attempts", {
   score: integer("score").notNull(),
   total: integer("total").notNull(),
   submittedAt: text("submitted_at").notNull(),
-}, (table) => [index("idx_course_attempts_user_id").on(table.userId, table.submittedAt)]);
+}, (table) => [
+  index("idx_course_attempts_user_id").on(table.userId, table.submittedAt),
+  index("idx_course_attempts_quiz_id").on(table.quizId),
+]);
 
 export const courseQuizResponses = sqliteTable("course_quiz_responses", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -154,7 +157,7 @@ export const courseQuizResponses = sqliteTable("course_quiz_responses", {
   questionId: integer("question_id").notNull().references(() => courseQuestions.id, { onDelete: "cascade" }),
   selectedOptionId: integer("selected_option_id").references(() => courseAnswerOptions.id),
   isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
-});
+}, (table) => [index("idx_course_quiz_responses_attempt_id").on(table.attemptId)]);
 
 export const quizImportJobs = sqliteTable("quiz_import_jobs", {
   id: text("id").primaryKey(),

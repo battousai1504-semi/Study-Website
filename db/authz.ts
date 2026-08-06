@@ -1,6 +1,5 @@
 import { hashSessionToken } from "./password";
 import { getDatabase, type D1DatabaseLike } from "./runtime";
-import { prepareDatabase } from "./setup";
 
 export type AppRole = "admin" | "learner";
 export type AppUser = {
@@ -33,15 +32,17 @@ export async function createSession(request: Request, db: D1DatabaseLike, userId
   const tokenHash = await hashSessionToken(token);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_SECONDS * 1000).toISOString();
-  await db.prepare(
-    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
-  ).bind(crypto.randomUUID(), userId, tokenHash, expiresAt, now.toISOString()).run();
+  await db.batch([
+    db.prepare(
+      "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind(crypto.randomUUID(), userId, tokenHash, expiresAt, now.toISOString()),
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now.toISOString()),
+  ]);
   return sessionCookie(request, token);
 }
 
 export async function destroySession(request: Request) {
   const db = getDatabase();
-  await prepareDatabase(db);
   const token = cookieValue(request, COOKIE_NAME);
   if (token) {
     await db.prepare("DELETE FROM sessions WHERE token_hash = ?")
@@ -52,7 +53,6 @@ export async function destroySession(request: Request) {
 
 export async function currentUser(request: Request): Promise<{ db: D1DatabaseLike; user: AppUser } | null> {
   const db = getDatabase();
-  await prepareDatabase(db);
   const token = cookieValue(request, COOKIE_NAME);
   if (!token) return null;
   const user = await db.prepare(`

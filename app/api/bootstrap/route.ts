@@ -24,34 +24,20 @@ type QuizRow = {
   creatorRole: "admin" | "learner" | null;
   durationMinutes: number;
   attemptCount: number;
+  questionCount: number;
   importStatus: "processing" | "review" | "failed" | null;
   importProgress: number | null;
   importWarningCount: number | null;
-};
-type QuestionRow = {
-  id: number;
-  quizId: number;
-  prompt: string;
-  explanation: string;
-  position: number;
-  sourcePage: number | null;
-  sourceNumber: number | null;
-  chapterId: number | null;
-  chapterTitle: string | null;
-  bankQuestionId: number | null;
-  confidence: number;
-  reviewStatus: "ready" | "needs_review";
-  warnings: string;
-  optionId: number | null;
-  option: string | null;
-  optionPosition: number | null;
-  isCorrect: number | null;
 };
 
 export async function GET(request: Request) {
   try {
     const { db, user } = await requireUser(request);
-    if (user.mustChangePassword) return Response.json({ user, courses: [], learners: [], quizHistory: [] });
+    const section = new URL(request.url).searchParams.get("section");
+    const includeCourses = !section || section === "courses";
+    const includeLearners = !section || section === "learners";
+    const includeHistory = !section || section === "history";
+    if (user.mustChangePassword) return Response.json({ user, ...(includeCourses ? { courses: [] } : {}), ...(includeLearners ? { learners: [] } : {}), ...(includeHistory ? { quizHistory: [] } : {}) });
 
     const now = new Date().toISOString();
     const courseQuery = user.role === "admin"
@@ -68,9 +54,9 @@ export async function GET(request: Request) {
          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                      AND (e.expires_at IS NULL OR e.expires_at > ?))`;
     const quizBindings = user.role === "admin" ? [] : [user.id, user.id, now];
-    const [courses, documents, chapters, quizzes, questions, learners, history, enrollments] = await Promise.all([
-      db.prepare(courseQuery).bind(...courseBindings).all<CourseRow>(),
-      db.prepare(`
+    const [courses, documents, chapters, quizzes, learners, history, enrollments] = await Promise.all([
+      includeCourses ? db.prepare(courseQuery).bind(...courseBindings).all<CourseRow>() : Promise.resolve({ results: [] as CourseRow[] }),
+      includeCourses ? db.prepare(`
         SELECT d.id, d.course_id AS courseId, d.name, d.size, d.created_at AS createdAt,
                d.is_visible_to_learners AS isVisibleToLearners
         FROM documents d JOIN courses c ON c.id = d.course_id
@@ -78,8 +64,8 @@ export async function GET(request: Request) {
           AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                       AND (e.expires_at IS NULL OR e.expires_at > ?))`}
         ORDER BY d.created_at DESC
-      `).bind(...(user.role === "admin" ? [] : [user.id, now])).all<DocumentRow>(),
-      db.prepare(`
+      `).bind(...(user.role === "admin" ? [] : [user.id, now])).all<DocumentRow>() : Promise.resolve({ results: [] as DocumentRow[] }),
+      includeCourses ? db.prepare(`
         SELECT ch.id, ch.course_id AS courseId, ch.title, ch.position,
                COUNT(b.id) AS questionCount
         FROM chapters ch
@@ -95,13 +81,14 @@ export async function GET(request: Request) {
                       AND (e.expires_at IS NULL OR e.expires_at > ?))`}
         GROUP BY ch.id, ch.course_id, ch.title, ch.position
         ORDER BY ch.course_id, ch.position, ch.id
-      `).bind(...(user.role === "admin" ? [] : [user.id, now])).all<ChapterRow>(),
-      db.prepare(`
+      `).bind(...(user.role === "admin" ? [] : [user.id, now])).all<ChapterRow>() : Promise.resolve({ results: [] as ChapterRow[] }),
+      includeCourses ? db.prepare(`
         SELECT q.id, q.course_id AS courseId, q.title, q.status, q.kind,
                q.created_by AS createdBy, q.duration_minutes AS durationMinutes,
                creator.username AS creatorUsername, creator.role AS creatorRole,
                q.source_document_id AS sourceDocumentId,
                (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
+               (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id) AS questionCount,
                j.status AS importStatus, j.progress AS importProgress,
                j.warning_count AS importWarningCount
         FROM course_quizzes q JOIN courses c ON c.id = q.course_id
@@ -109,24 +96,8 @@ export async function GET(request: Request) {
         LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
         ${quizVisibility}
         ORDER BY q.id DESC
-      `).bind(...quizBindings).all<QuizRow>(),
-      db.prepare(`
-        SELECT cq.id, cq.quiz_id AS quizId, cq.prompt, cq.explanation, cq.position,
-               cq.source_page AS sourcePage, cq.source_number AS sourceNumber,
-               cq.chapter_id AS chapterId, ch.title AS chapterTitle,
-               cq.bank_question_id AS bankQuestionId,
-               cq.confidence, cq.review_status AS reviewStatus, cq.warnings,
-               ao.id AS optionId, ao.content AS option, ao.position AS optionPosition,
-               ao.is_correct AS isCorrect
-        FROM course_questions cq
-        JOIN course_quizzes q ON q.id = cq.quiz_id
-        JOIN courses c ON c.id = q.course_id
-        LEFT JOIN chapters ch ON ch.id = cq.chapter_id
-        LEFT JOIN course_answer_options ao ON ao.question_id = cq.id
-        ${quizVisibility}
-        ORDER BY cq.position, cq.id, ao.position
-      `).bind(...quizBindings).all<QuestionRow>(),
-      user.role === "admin"
+      `).bind(...quizBindings).all<QuizRow>() : Promise.resolve({ results: [] as QuizRow[] }),
+      includeLearners && user.role === "admin"
         ? db.prepare(`
             SELECT id, username, display_name AS displayName,
                    must_change_password AS mustChangePassword, is_active AS isActive,
@@ -135,64 +106,18 @@ export async function GET(request: Request) {
             ORDER BY created_at DESC
           `).all<{ id: string; username: string; displayName: string; mustChangePassword: number; isActive: number; createdAt: string }>()
         : Promise.resolve({ results: [] }),
-      db.prepare(`
+      includeHistory ? db.prepare(`
         SELECT a.id, a.score, a.total, a.submitted_at AS submittedAt, q.title, q.course_id AS courseId
         FROM course_quiz_attempts a JOIN course_quizzes q ON q.id = a.quiz_id
         WHERE a.user_id = ? ORDER BY a.submitted_at DESC LIMIT 12
-      `).bind(user.id).all<{ id: string; score: number; total: number; submittedAt: string; title: string; courseId: number }>(),
-      user.role === "admin"
+      `).bind(user.id).all<{ id: string; score: number; total: number; submittedAt: string; title: string; courseId: number }>() : Promise.resolve({ results: [] }),
+      includeLearners && user.role === "admin"
         ? db.prepare(`
             SELECT user_id AS userId, course_id AS courseId, enrolled_at AS enrolledAt, expires_at AS expiresAt
             FROM enrollments ORDER BY enrolled_at DESC
           `).all<EnrollmentRow>()
-        : Promise.resolve({ results: [] }),
+        : Promise.resolve({ results: [] as EnrollmentRow[] }),
     ]);
-
-    const questionMap = new Map<number, {
-      id: number;
-      quizId: number;
-      prompt: string;
-      explanation: string;
-      position: number;
-      sourcePage: number | null;
-      sourceNumber: number | null;
-      chapterId: number | null;
-      chapterTitle: string | null;
-      bankQuestionId: number | null;
-      confidence: number;
-      reviewStatus: "ready" | "needs_review";
-      warnings: string[];
-      options: { id: number; content: string; position: number; isCorrect: boolean }[];
-    }>();
-    for (const row of questions.results) {
-      const question = questionMap.get(row.id) ?? {
-        id: row.id,
-        quizId: row.quizId,
-        prompt: row.prompt,
-        explanation: row.explanation,
-        position: row.position,
-        sourcePage: row.sourcePage,
-        sourceNumber: row.sourceNumber,
-        chapterId: row.chapterId,
-        chapterTitle: row.chapterTitle,
-        bankQuestionId: row.bankQuestionId,
-        confidence: row.confidence,
-        reviewStatus: row.reviewStatus,
-        warnings: (() => {
-          try { return JSON.parse(row.warnings) as string[]; } catch { return []; }
-        })(),
-        options: [],
-      };
-      if (row.optionId !== null && row.option !== null && row.optionPosition !== null) {
-        question.options.push({
-          id: row.optionId,
-          content: row.option,
-          position: row.optionPosition,
-          isCorrect: Boolean(row.isCorrect),
-        });
-      }
-      questionMap.set(row.id, question);
-    }
 
     const coursePayload = courses.results.map((course) => ({
       ...course,
@@ -208,41 +133,23 @@ export async function GET(request: Request) {
       quizzes: quizzes.results.filter((quiz) => quiz.courseId === course.id).map((quiz) => ({
         ...quiz,
         attemptCount: Number(quiz.attemptCount),
+        questionCount: Number(quiz.questionCount),
         importProgress: quiz.importProgress === null ? null : Number(quiz.importProgress),
         importWarningCount: quiz.importWarningCount === null ? null : Number(quiz.importWarningCount),
-        questions: [...questionMap.values()]
-          .filter((question) => question.quizId === quiz.id)
-          .sort((left, right) => left.position - right.position || left.id - right.id)
-          .map((question) => ({
-            id: question.id,
-            prompt: question.prompt,
-            explanation: question.explanation,
-            options: question.options.sort((a, b) => a.position - b.position).map((option) => option.content),
-            chapterId: question.chapterId,
-            chapterTitle: question.chapterTitle,
-            ...(user.role === "admin" ? {
-              answer: question.options.findIndex((option) => option.isCorrect),
-              sourcePage: question.sourcePage,
-              sourceNumber: question.sourceNumber,
-              confidence: question.confidence,
-              reviewStatus: question.reviewStatus,
-              warnings: question.warnings,
-              bankQuestionId: question.bankQuestionId,
-            } : {}),
-          })),
+        questions: [],
       })),
     }));
 
     return Response.json({
       user,
-      courses: coursePayload,
-      learners: learners.results.map((learner) => ({
+      ...(includeCourses ? { courses: coursePayload } : {}),
+      ...(includeLearners ? { learners: learners.results.map((learner) => ({
         ...learner,
         mustChangePassword: Boolean(learner.mustChangePassword),
         isActive: Boolean(learner.isActive),
         courseAccess: enrollments.results.filter((enrollment) => enrollment.userId === learner.id),
-      })),
-      quizHistory: history.results,
+      })) } : {}),
+      ...(includeHistory ? { quizHistory: history.results } : {}),
     });
   } catch (error) {
     if (error instanceof Response) return error;

@@ -65,7 +65,7 @@ export default function QuizImportModal({
         }),
       });
       jobId = started.jobId;
-      const batchSize = 15;
+      const batchSize = 40;
       for (let offset = 0; offset < parsed.questions.length; offset += batchSize) {
         const batch = parsed.questions.slice(offset, offset + batchSize);
         const complete = offset + batch.length >= parsed.questions.length;

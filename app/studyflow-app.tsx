@@ -52,6 +52,7 @@ type Quiz = {
   creatorRole?: Role | null;
   durationMinutes: number;
   attemptCount: number;
+  questionCount: number;
   importStatus?: "processing" | "review" | "failed" | null;
   importProgress?: number | null;
   importWarningCount?: number | null;
@@ -95,7 +96,7 @@ export default function StudyFlowApp() {
   const [view, setView] = useState<View>("home");
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
-  const [editingQuizId, setEditingQuizId] = useState<number | null>(null);
+  const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
   const [importDocument, setImportDocument] = useState<DocumentItem | null>(null);
   const [showPracticeBuilder, setShowPracticeBuilder] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
@@ -124,11 +125,33 @@ export default function StudyFlowApp() {
     localStorage.setItem("studyflow-theme", next);
   }
 
-  async function refresh() {
-    const payload = await api<{ user: User } & AppData>("/api/bootstrap");
+  async function refresh(section?: "courses" | "learners" | "history") {
+    const payload = await api<{ user: User } & Partial<AppData>>(`/api/bootstrap${section ? `?section=${section}` : ""}`);
     setUser(payload.user);
-    setData({ courses: payload.courses, learners: payload.learners, quizHistory: payload.quizHistory });
+    setData((current) => ({
+      courses: payload.courses ?? current.courses,
+      learners: payload.learners ?? current.learners,
+      quizHistory: payload.quizHistory ?? current.quizHistory,
+    }));
     return payload;
+  }
+
+  async function loadQuiz(quizId: number) {
+    const payload = await api<{ quiz: Quiz }>(`/api/quizzes?quizId=${quizId}`);
+    return payload.quiz;
+  }
+
+  async function openQuiz(quizId: number, mode: "play" | "edit") {
+    setBusy(true);
+    try {
+      const quiz = await loadQuiz(quizId);
+      if (mode === "edit") setEditingQuiz(quiz);
+      else setActiveQuiz(quiz);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Không thể tải quiz.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function logout() {
@@ -138,7 +161,7 @@ export default function StudyFlowApp() {
     setView("home");
     setSelectedCourseId(null);
     setActiveQuiz(null);
-    setEditingQuizId(null);
+    setEditingQuiz(null);
     setImportDocument(null);
     setShowPracticeBuilder(false);
   }
@@ -159,18 +182,16 @@ export default function StudyFlowApp() {
   }} />;
 
   const selectedCourse = data.courses.find((course) => course.id === selectedCourseId) ?? null;
-  const editingQuiz = selectedCourse?.quizzes.find((quiz) => quiz.id === editingQuizId) ?? null;
-
   function openCourse(course: Course) {
     setSelectedCourseId(course.id);
     setView("course");
     setActiveQuiz(null);
-    setEditingQuizId(null);
+    setEditingQuiz(null);
     setImportDocument(null);
     setShowPracticeBuilder(false);
   }
 
-  async function mutate(url: string, method: string, body: unknown, success: string) {
+  async function mutate(url: string, method: string, body: unknown, success: string, refreshSection?: "courses" | "learners" | "history") {
     setBusy(true);
     try {
       await api(url, {
@@ -178,7 +199,7 @@ export default function StudyFlowApp() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      await refresh();
+      if (refreshSection) await refresh(refreshSection);
       setModal(null);
       setEditingCourse(null);
       setEditingLearner(null);
@@ -205,7 +226,7 @@ export default function StudyFlowApp() {
         color: String(form.get("color")),
         status: String(form.get("status")),
       };
-      await mutate("/api/admin/content", modal === "new-course" ? "POST" : "PATCH", body, modal === "new-course" ? "Đã tạo khóa học." : "Đã cập nhật khóa học.");
+      await mutate("/api/admin/content", modal === "new-course" ? "POST" : "PATCH", body, modal === "new-course" ? "Đã tạo khóa học." : "Đã cập nhật khóa học.", "courses");
     }
     if (modal === "new-quiz") {
       await mutate("/api/admin/content", "POST", {
@@ -216,7 +237,7 @@ export default function StudyFlowApp() {
         options: ["A", "B", "C", "D"].map((label) => String(form.get(`option${label}`))),
         answer: Number(form.get("answer")),
         explanation: String(form.get("explanation")),
-      }, "Đã tạo quiz mới.");
+      }, "Đã tạo quiz mới.", "courses");
     }
     if (modal === "new-learner" || modal === "edit-learner") {
       const body = modal === "new-learner"
@@ -228,14 +249,14 @@ export default function StudyFlowApp() {
             resetPassword: form.get("resetPassword") === "on",
             isActive: form.get("isActive") === "on",
           };
-      await mutate("/api/admin/users", modal === "new-learner" ? "POST" : "PATCH", body, modal === "new-learner" ? "Đã tạo tài khoản học viên." : "Đã cập nhật học viên.");
+      await mutate("/api/admin/users", modal === "new-learner" ? "POST" : "PATCH", body, modal === "new-learner" ? "Đã tạo tài khoản học viên." : "Đã cập nhật học viên.", "learners");
     }
     if (modal === "learner-access" && editingLearner) {
       const access = data.courses.filter((course) => form.get(`access-${course.id}`) === "on").map((course) => ({
         courseId: course.id,
         expiresAt: String(form.get(`expiry-${course.id}`) ?? "") || null,
       }));
-      await mutate("/api/admin/course-access", "PUT", { userId: editingLearner.id, access }, "Đã cập nhật khóa học và thời hạn cho learner.");
+      await mutate("/api/admin/course-access", "PUT", { userId: editingLearner.id, access }, "Đã cập nhật khóa học và thời hạn cho learner.", "learners");
     }
     if (modal === "upload") {
       setBusy(true);
@@ -253,7 +274,7 @@ export default function StudyFlowApp() {
             isVisibleToLearners: form.get("isVisibleToLearners") === "on",
           }),
         });
-        await refresh();
+        await refresh("courses");
         setModal(null);
         showNotice("Đã tải tài liệu lên khóa học.");
       } catch (error) {
@@ -274,7 +295,7 @@ export default function StudyFlowApp() {
       <button className="brand" type="button" onClick={() => setView("home")}><span className="brand-mark">S</span><span>study<b>flow</b></span></button>
       <p className="workspace-label">{isAdmin ? "KHÔNG GIAN QUẢN TRỊ" : "KHÔNG GIAN HỌC TẬP"}</p>
       <nav aria-label="Điều hướng chính">
-        {nav.map(([id, icon, label]) => <button type="button" key={id} className={`nav-item ${view === id || (id === "courses" && view === "course") ? "active" : ""}`} onClick={() => { setView(id); setActiveQuiz(null); setEditingQuizId(null); setImportDocument(null); }}><span>{icon}</span>{label}</button>)}
+        {nav.map(([id, icon, label]) => <button type="button" key={id} className={`nav-item ${view === id || (id === "courses" && view === "course") ? "active" : ""}`} onClick={() => { setView(id); setActiveQuiz(null); setEditingQuiz(null); setImportDocument(null); }}><span>{icon}</span>{label}</button>)}
       </nav>
       <div className="sidebar-grow" />
       <div className="sidebar-note"><span>✦</span><p><strong>Tập trung vào điều cần học.</strong><br />Tài liệu và quiz, không có phần thừa.</p></div>
@@ -288,21 +309,21 @@ export default function StudyFlowApp() {
           ? <AdminHome data={data} onCourses={() => setView("courses")} onLearners={() => setView("learners")} onCreate={() => setModal("new-course")} />
           : <LearnerHome user={user} data={data} onCourse={openCourse} />)}
         {view === "courses" && (isAdmin
-          ? <AdminCourses data={data} onCreate={() => setModal("new-course")} onOpen={openCourse} onEdit={(course) => { setEditingCourse(course); setModal("edit-course"); }} onDelete={async (course) => { if (confirm(`Xóa khóa học “${course.title}” và toàn bộ tài liệu, quiz?`)) await mutate("/api/admin/content", "DELETE", { entity: "course", id: course.id }, "Đã xóa khóa học."); }} />
+          ? <AdminCourses data={data} onCreate={() => setModal("new-course")} onOpen={openCourse} onEdit={(course) => { setEditingCourse(course); setModal("edit-course"); }} onDelete={async (course) => { if (confirm(`Xóa khóa học “${course.title}” và toàn bộ tài liệu, quiz?`)) await mutate("/api/admin/content", "DELETE", { entity: "course", id: course.id }, "Đã xóa khóa học.", "courses"); }} />
           : <LearnerCourses courses={data.courses} onOpen={openCourse} />)}
-        {view === "learners" && isAdmin && <LearnerManager learners={data.learners} onCreate={() => setModal("new-learner")} onAccess={(learner) => { setEditingLearner(learner); setModal("learner-access"); }} onEdit={(learner) => { setEditingLearner(learner); setModal("edit-learner"); }} onDelete={async (learner) => { if (confirm(`Xóa tài khoản @${learner.username}?`)) await mutate("/api/admin/users", "DELETE", { userId: learner.id }, "Đã xóa tài khoản học viên."); }} />}
+        {view === "learners" && isAdmin && <LearnerManager learners={data.learners} onCreate={() => setModal("new-learner")} onAccess={(learner) => { setEditingLearner(learner); setModal("learner-access"); }} onEdit={(learner) => { setEditingLearner(learner); setModal("edit-learner"); }} onDelete={async (learner) => { if (confirm(`Xóa tài khoản @${learner.username}?`)) await mutate("/api/admin/users", "DELETE", { userId: learner.id }, "Đã xóa tài khoản học viên.", "learners"); }} />}
         {view === "course" && selectedCourse && (editingQuiz
-          ? <QuizEditor quiz={editingQuiz} chapters={selectedCourse.chapters} onBack={() => setEditingQuizId(null)} onRefresh={async () => { await refresh(); }} onOpenCopy={setEditingQuizId} onNotice={showNotice} />
+          ? <QuizEditor quiz={editingQuiz} chapters={selectedCourse.chapters} onBack={() => setEditingQuiz(null)} onRefresh={async () => { const [quiz] = await Promise.all([loadQuiz(editingQuiz.id), refresh("courses")]); setEditingQuiz(quiz); }} onOpenCopy={(quizId) => { void openQuiz(quizId, "edit"); }} onNotice={showNotice} />
           : activeQuiz
-            ? <QuizPlayer quiz={activeQuiz} onBack={() => setActiveQuiz(null)} onComplete={async () => { await refresh(); }} />
-            : <CourseDetail course={selectedCourse} admin={isAdmin} onBack={() => setView("courses")} onQuiz={setActiveQuiz} onEditQuiz={setEditingQuizId} onGenerate={setImportDocument} onCreatePractice={() => setShowPracticeBuilder(true)} onUpload={() => setModal("upload")} onCreateQuiz={() => setModal("new-quiz")} onToggleDocument={async (document) => { await mutate("/api/upload", "PATCH", { id: document.id, isVisibleToLearners: !document.isVisibleToLearners }, document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu."); }} onDeleteDocument={async (id) => { if (confirm("Xóa tài liệu này?")) await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu."); }} onDeleteQuiz={async (quiz) => { if (confirm(`Xóa quiz “${quiz.title}”?`)) await mutate("/api/admin/content", "DELETE", { entity: "quiz", id: quiz.id }, "Đã xóa quiz."); }} onDeletePracticeQuiz={async (quiz) => { if (confirm(`Xóa quiz cá nhân “${quiz.title}”?\n\nQuiz sẽ biến mất khỏi danh sách, nhưng lịch sử kết quả của bạn vẫn được giữ.`)) await mutate("/api/learner/practice-quizzes", "DELETE", { quizId: quiz.id }, "Đã xóa quiz cá nhân."); }} />)}
+            ? <QuizPlayer quiz={activeQuiz} onBack={() => setActiveQuiz(null)} onComplete={async () => { await refresh("history"); }} />
+            : <CourseDetail course={selectedCourse} admin={isAdmin} onBack={() => setView("courses")} onQuiz={(quiz) => { void openQuiz(quiz.id, "play"); }} onEditQuiz={(quizId) => { void openQuiz(quizId, "edit"); }} onGenerate={setImportDocument} onCreatePractice={() => setShowPracticeBuilder(true)} onUpload={() => setModal("upload")} onCreateQuiz={() => setModal("new-quiz")} onToggleDocument={async (document) => { await mutate("/api/upload", "PATCH", { id: document.id, isVisibleToLearners: !document.isVisibleToLearners }, document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu.", "courses"); }} onDeleteDocument={async (id) => { if (confirm("Xóa tài liệu này?")) await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu.", "courses"); }} onDeleteQuiz={async (quiz) => { if (confirm(`Xóa quiz “${quiz.title}”?`)) await mutate("/api/admin/content", "DELETE", { entity: "quiz", id: quiz.id }, "Đã xóa quiz.", "courses"); }} onDeletePracticeQuiz={async (quiz) => { if (confirm(`Xóa quiz cá nhân “${quiz.title}”?\n\nQuiz sẽ biến mất khỏi danh sách, nhưng lịch sử kết quả của bạn vẫn được giữ.`)) await mutate("/api/learner/practice-quizzes", "DELETE", { quizId: quiz.id }, "Đã xóa quiz cá nhân.", "courses"); }} />)}
       </div>
     </main>
 
     {notice && <div className="toast" role="status">{notice}</div>}
     {modal && <EditorModal type={modal} course={selectedCourse ?? editingCourse} courses={data.courses} learner={editingLearner} busy={busy} onClose={() => { setModal(null); setEditingCourse(null); setEditingLearner(null); }} onSubmit={submitModal} />}
-    {importDocument && selectedCourse && <QuizImportModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} sourceDocument={importDocument} onClose={() => setImportDocument(null)} onComplete={async (quizId, message) => { await refresh(); setImportDocument(null); setEditingQuizId(quizId); showNotice(message); }} />}
-    {showPracticeBuilder && selectedCourse && <PracticeQuizModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} chapters={selectedCourse.chapters} totalQuestions={selectedCourse.bankQuestionCount} onClose={() => setShowPracticeBuilder(false)} onComplete={async (quizId, message) => { const payload = await refresh(); const quiz = payload.courses.find((course) => course.id === selectedCourse.id)?.quizzes.find((item) => item.id === quizId); setShowPracticeBuilder(false); if (quiz) setActiveQuiz(quiz); showNotice(message); }} />}
+    {importDocument && selectedCourse && <QuizImportModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} sourceDocument={importDocument} onClose={() => setImportDocument(null)} onComplete={async (quizId, message) => { const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]); setImportDocument(null); setEditingQuiz(quiz); showNotice(message); }} />}
+    {showPracticeBuilder && selectedCourse && <PracticeQuizModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} chapters={selectedCourse.chapters} totalQuestions={selectedCourse.bankQuestionCount} onClose={() => setShowPracticeBuilder(false)} onComplete={async (quizId, message) => { const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]); setShowPracticeBuilder(false); setActiveQuiz(quiz); showNotice(message); }} />}
   </div>;
 }
 
@@ -430,7 +451,7 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
       <section className="panel">
         <div className="panel-head"><div><span className="eyebrow">KIỂM TRA KIẾN THỨC</span><h2>Quiz</h2></div>{admin && <button className="secondary" onClick={onCreateQuiz}>＋ Tạo thủ công</button>}</div>
         {course.quizzes.length ? <div className="quiz-list">{course.quizzes.map((quiz) => <div className="quiz-item" key={quiz.id}>
-          <span>{quiz.status === "published" ? "✓" : "··"}</span><div><strong>{quiz.title}</strong><small>{quiz.questions.length} câu hỏi · {quiz.kind === "practice" ? `Đề cá nhân${quiz.durationMinutes ? ` · ${quiz.durationMinutes} phút` : " · không giới hạn"}` : quiz.kind === "full" ? "Quiz đầy đủ" : "Quiz thủ công"}{!admin ? ` · ${quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}` : ""} · {quiz.importStatus === "failed" ? "Import lỗi" : quiz.status === "published" ? "Đang mở" : "Bản nháp"}{quiz.importWarningCount ? ` · ${quiz.importWarningCount} cần duyệt` : ""}</small></div>
+          <span>{quiz.status === "published" ? "✓" : "··"}</span><div><strong>{quiz.title}</strong><small>{quiz.questionCount} câu hỏi · {quiz.kind === "practice" ? `Đề cá nhân${quiz.durationMinutes ? ` · ${quiz.durationMinutes} phút` : " · không giới hạn"}` : quiz.kind === "full" ? "Quiz đầy đủ" : "Quiz thủ công"}{!admin ? ` · ${quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}` : ""} · {quiz.importStatus === "failed" ? "Import lỗi" : quiz.status === "published" ? "Đang mở" : "Bản nháp"}{quiz.importWarningCount ? ` · ${quiz.importWarningCount} cần duyệt` : ""}</small></div>
           {admin ? <button onClick={() => onEditQuiz(quiz.id)}>Chỉnh sửa →</button> : <button onClick={() => onQuiz(quiz)}>Làm bài →</button>}
           {admin && <button className="icon-danger" onClick={() => onDeleteQuiz(quiz)}>×</button>}
           {!admin && quiz.kind === "practice" && <button className="quiz-delete-button" type="button" onClick={() => onDeletePracticeQuiz(quiz)} aria-label={`Xóa quiz cá nhân ${quiz.title}`}>Xóa</button>}

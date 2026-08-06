@@ -69,32 +69,31 @@ export async function POST(request: Request) {
       VALUES (?, ?, 'published', 'practice', ?, ?, ?, ?) RETURNING id
     `).bind(courseId, title, user.id, durationMinutes, now, now).first<{ id: number }>();
 
-    for (const [position, bankQuestion] of bankQuestions.results.entries()) {
-      const question = await db.prepare(`
-        INSERT INTO course_questions (
-          quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
-          source_document_id, source_page, source_number, confidence, review_status, warnings
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 100, 'ready', '[]') RETURNING id
-      `).bind(
-        quiz!.id,
-        bankQuestion.prompt,
-        bankQuestion.explanation,
-        position,
-        bankQuestion.id,
-        bankQuestion.chapterId,
-        bankQuestion.sourceDocumentId,
-        bankQuestion.sourcePage,
-        bankQuestion.sourceNumber,
-      ).first<{ id: number }>();
-      const options = await db.prepare(`
-        SELECT content, is_correct AS isCorrect, position
-        FROM question_bank_options WHERE bank_question_id = ? ORDER BY position
-      `).bind(bankQuestion.id).all<{ content: string; isCorrect: number; position: number }>();
-      await db.batch(options.results.map((option) => db.prepare(`
-        INSERT INTO course_answer_options (question_id, content, is_correct, position)
-        VALUES (?, ?, ?, ?)
-      `).bind(question!.id, option.content, option.isCorrect, option.position)));
-    }
+    const selectedIds = bankQuestions.results.map((question) => question.id);
+    const positionCases = selectedIds.map(() => "WHEN ? THEN ?").join(" ");
+    const idPlaceholders = selectedIds.map(() => "?").join(",");
+    await db.prepare(`
+      INSERT INTO course_questions (
+        quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
+        source_document_id, source_page, source_number, confidence, review_status, warnings
+      )
+      SELECT ?, b.prompt, b.explanation,
+             CASE b.id ${positionCases} ELSE 0 END,
+             b.id, b.chapter_id, b.source_document_id, b.source_page, b.source_number,
+             100, 'ready', '[]'
+      FROM question_bank_items b WHERE b.id IN (${idPlaceholders})
+    `).bind(
+      quiz!.id,
+      ...selectedIds.flatMap((id, position) => [id, position]),
+      ...selectedIds,
+    ).run();
+    await db.prepare(`
+      INSERT INTO course_answer_options (question_id, content, is_correct, position)
+      SELECT cq.id, o.content, o.is_correct, o.position
+      FROM course_questions cq
+      JOIN question_bank_options o ON o.bank_question_id = cq.bank_question_id
+      WHERE cq.quiz_id = ?
+    `).bind(quiz!.id).run();
 
     return Response.json({ quizId: quiz!.id, questionCount: bankQuestions.results.length });
   } catch (error) {

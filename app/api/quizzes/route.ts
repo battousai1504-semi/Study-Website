@@ -1,0 +1,159 @@
+import { requireReadyUser } from "@/db/authz";
+
+type QuizRow = {
+  id: number;
+  courseId: number;
+  title: string;
+  status: "draft" | "published";
+  kind: "full" | "manual" | "practice";
+  creatorUsername: string | null;
+  creatorRole: "admin" | "learner" | null;
+  durationMinutes: number;
+  attemptCount: number;
+  importStatus: "processing" | "review" | "failed" | null;
+  importProgress: number | null;
+  importWarningCount: number | null;
+};
+
+type QuestionRow = {
+  id: number;
+  prompt: string;
+  explanation: string;
+  position: number;
+  sourcePage: number | null;
+  sourceNumber: number | null;
+  chapterId: number | null;
+  chapterTitle: string | null;
+  bankQuestionId: number | null;
+  confidence: number;
+  reviewStatus: "ready" | "needs_review";
+  warnings: string;
+  option: string | null;
+  optionPosition: number | null;
+  isCorrect: number | null;
+};
+
+export async function GET(request: Request) {
+  try {
+    const { db, user } = await requireReadyUser(request);
+    const quizId = Number(new URL(request.url).searchParams.get("quizId"));
+    if (!Number.isInteger(quizId) || quizId <= 0) {
+      return Response.json({ error: "Quiz không hợp lệ." }, { status: 400 });
+    }
+
+    const learnerVisibility = `
+      AND q.status = 'published' AND c.status = 'published' AND q.is_archived = 0
+      AND (q.kind != 'practice' OR q.created_by = ?)
+      AND EXISTS (
+        SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
+        AND (e.expires_at IS NULL OR e.expires_at > ?)
+      )
+    `;
+    const quiz = await db.prepare(`
+      SELECT q.id, q.course_id AS courseId, q.title, q.status, q.kind,
+             q.duration_minutes AS durationMinutes,
+             creator.username AS creatorUsername, creator.role AS creatorRole,
+             (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
+             j.status AS importStatus, j.progress AS importProgress,
+             j.warning_count AS importWarningCount
+      FROM course_quizzes q
+      JOIN courses c ON c.id = q.course_id
+      LEFT JOIN users creator ON creator.id = q.created_by
+      LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
+      WHERE q.id = ? ${user.role === "admin" ? "AND q.kind != 'practice' AND q.is_archived = 0" : learnerVisibility}
+    `).bind(
+      quizId,
+      ...(user.role === "admin" ? [] : [user.id, user.id, new Date().toISOString()]),
+    ).first<QuizRow>();
+    if (!quiz) return Response.json({ error: "Quiz không tồn tại hoặc bạn không có quyền truy cập." }, { status: 404 });
+
+    const rows = await db.prepare(`
+      SELECT cq.id, cq.prompt, cq.explanation, cq.position,
+             cq.source_page AS sourcePage, cq.source_number AS sourceNumber,
+             cq.chapter_id AS chapterId, ch.title AS chapterTitle,
+             cq.bank_question_id AS bankQuestionId, cq.confidence,
+             cq.review_status AS reviewStatus, cq.warnings,
+             ao.content AS option, ao.position AS optionPosition, ao.is_correct AS isCorrect
+      FROM course_questions cq
+      LEFT JOIN chapters ch ON ch.id = cq.chapter_id
+      LEFT JOIN course_answer_options ao ON ao.question_id = cq.id
+      WHERE cq.quiz_id = ?
+      ORDER BY cq.position, cq.id, ao.position
+    `).bind(quizId).all<QuestionRow>();
+
+    const questions = new Map<number, {
+      id: number;
+      prompt: string;
+      explanation: string;
+      position: number;
+      sourcePage: number | null;
+      sourceNumber: number | null;
+      chapterId: number | null;
+      chapterTitle: string | null;
+      bankQuestionId: number | null;
+      confidence: number;
+      reviewStatus: "ready" | "needs_review";
+      warnings: string[];
+      options: { content: string; position: number; isCorrect: boolean }[];
+    }>();
+    for (const row of rows.results) {
+      const question = questions.get(row.id) ?? {
+        id: row.id,
+        prompt: row.prompt,
+        explanation: row.explanation,
+        position: row.position,
+        sourcePage: row.sourcePage,
+        sourceNumber: row.sourceNumber,
+        chapterId: row.chapterId,
+        chapterTitle: row.chapterTitle,
+        bankQuestionId: row.bankQuestionId,
+        confidence: row.confidence,
+        reviewStatus: row.reviewStatus,
+        warnings: (() => { try { return JSON.parse(row.warnings) as string[]; } catch { return []; } })(),
+        options: [],
+      };
+      if (row.option !== null && row.optionPosition !== null) {
+        question.options.push({ content: row.option, position: row.optionPosition, isCorrect: Boolean(row.isCorrect) });
+      }
+      questions.set(row.id, question);
+    }
+
+    const payloadQuestions = [...questions.values()]
+      .sort((left, right) => left.position - right.position || left.id - right.id)
+      .map((question) => {
+        const options = question.options.sort((left, right) => left.position - right.position);
+        return {
+          id: question.id,
+          prompt: question.prompt,
+          explanation: question.explanation,
+          options: options.map((option) => option.content),
+          chapterId: question.chapterId,
+          chapterTitle: question.chapterTitle,
+          ...(user.role === "admin" ? {
+            answer: options.findIndex((option) => option.isCorrect),
+            sourcePage: question.sourcePage,
+            sourceNumber: question.sourceNumber,
+            confidence: question.confidence,
+            reviewStatus: question.reviewStatus,
+            warnings: question.warnings,
+            bankQuestionId: question.bankQuestionId,
+          } : {}),
+        };
+      });
+
+    return Response.json({
+      quiz: {
+        ...quiz,
+        attemptCount: Number(quiz.attemptCount),
+        questionCount: payloadQuestions.length,
+        importProgress: quiz.importProgress === null ? null : Number(quiz.importProgress),
+        importWarningCount: quiz.importWarningCount === null ? null : Number(quiz.importWarningCount),
+        questions: payloadQuestions,
+      },
+    });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể tải nội dung quiz." }, { status: 500 });
+  }
+}

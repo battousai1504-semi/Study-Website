@@ -1,7 +1,7 @@
 import { hashPassword } from "./password";
 import type { D1DatabaseLike } from "./runtime";
 
-const DEFAULT_ADMIN_USERNAME = "minhthu";
+export const DEFAULT_ADMIN_USERNAME = "minhthu";
 const DEFAULT_ADMIN_PASSWORD = "Thu@03112006";
 
 const schemaStatements = [
@@ -23,11 +23,14 @@ const schemaStatements = [
   `CREATE INDEX IF NOT EXISTS idx_documents_course_id ON documents(course_id)`,
   `CREATE INDEX IF NOT EXISTS idx_course_quizzes_course_id ON course_quizzes(course_id)`,
   `CREATE INDEX IF NOT EXISTS idx_course_questions_quiz_id ON course_questions(quiz_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_course_answer_options_question_position ON course_answer_options(question_id, position)`,
   `CREATE INDEX IF NOT EXISTS idx_chapters_course_id ON chapters(course_id, position)`,
   `CREATE INDEX IF NOT EXISTS idx_question_bank_course_chapter ON question_bank_items(course_id, chapter_id)`,
   `CREATE INDEX IF NOT EXISTS idx_question_bank_import_position ON question_bank_items(import_job_id, import_position)`,
   `CREATE INDEX IF NOT EXISTS idx_question_bank_options_question ON question_bank_options(bank_question_id)`,
   `CREATE INDEX IF NOT EXISTS idx_course_attempts_user_id ON course_quiz_attempts(user_id, submitted_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_course_attempts_quiz_id ON course_quiz_attempts(quiz_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_course_quiz_responses_attempt_id ON course_quiz_responses(attempt_id)`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_document_id ON quiz_import_jobs(document_id)`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_quiz_id ON quiz_import_jobs(quiz_id)`,
 ];
@@ -87,4 +90,28 @@ export async function prepareDatabase(db: D1DatabaseLike) {
   }
   await db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(new Date().toISOString()).run();
   await db.prepare("PRAGMA optimize").run();
+}
+
+export async function ensureDefaultAdmin(db: D1DatabaseLike) {
+  const admin = await db.prepare("SELECT id FROM users WHERE username = ?")
+    .bind(DEFAULT_ADMIN_USERNAME).first<{ id: string }>();
+  if (admin) return;
+
+  const now = new Date().toISOString();
+  const password = await hashPassword(DEFAULT_ADMIN_PASSWORD);
+  await db.prepare(`
+    INSERT OR IGNORE INTO users (
+      id, email, username, display_name, role, password_hash, password_salt,
+      must_change_password, is_active, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, 'admin', ?, ?, 0, 1, ?, ?)
+  `).bind(
+    crypto.randomUUID(),
+    "minhthu@studyflow.local",
+    DEFAULT_ADMIN_USERNAME,
+    "Minh Thu",
+    password.hash,
+    password.salt,
+    now,
+    now,
+  ).run();
 }

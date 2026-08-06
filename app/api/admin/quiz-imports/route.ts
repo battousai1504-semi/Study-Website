@@ -95,12 +95,30 @@ export async function PATCH(request: Request) {
       return Response.json({ error: "Mỗi đợt chỉ được lưu tối đa 40 câu và 1.500 câu mỗi quiz." }, { status: 400 });
     }
     if (questions.length) {
-      await db.prepare(`
-        DELETE FROM course_questions WHERE quiz_id = ? AND position >= ? AND position < ?
-      `).bind(job.quizId, offset, offset + questions.length).run();
-      await db.prepare(`
-        DELETE FROM question_bank_items WHERE import_job_id = ? AND import_position >= ? AND import_position < ?
-      `).bind(job.id, offset, offset + questions.length).run();
+      await db.batch([
+        db.prepare(`
+          DELETE FROM course_questions WHERE quiz_id = ? AND position >= ? AND position < ?
+        `).bind(job.quizId, offset, offset + questions.length),
+        db.prepare(`
+          DELETE FROM question_bank_items WHERE import_job_id = ? AND import_position >= ? AND import_position < ?
+        `).bind(job.id, offset, offset + questions.length),
+      ]);
+      const existingChapters = await db.prepare(
+        "SELECT id, title FROM chapters WHERE course_id = ?",
+      ).bind(job.courseId).all<{ id: number; title: string }>();
+      const chapterIds = new Map(existingChapters.results.map((chapter) => [chapter.title.toLocaleLowerCase("vi"), chapter.id]));
+      const normalized: {
+        prompt: string;
+        explanation: string;
+        options: { content: string; isCorrect: boolean }[];
+        chapterId: number;
+        sourcePage: number | null;
+        sourceNumber: number | null;
+        confidence: number;
+        reviewStatus: "ready" | "needs_review";
+        warnings: string;
+        position: number;
+      }[] = [];
 
       for (const [index, question] of questions.entries()) {
         const sourceLabel = Number(question.sourceNumber) || offset + index + 1;
@@ -143,20 +161,35 @@ export async function PATCH(request: Request) {
           options.forEach((option) => { option.isCorrect = false; });
         }
         const chapterTitle = String(question.chapterTitle ?? "Chưa phân chương").trim().slice(0, 180) || "Chưa phân chương";
-        let chapter = await db.prepare(`
-          SELECT id FROM chapters WHERE course_id = ? AND LOWER(title) = LOWER(?) LIMIT 1
-        `).bind(job.courseId, chapterTitle).first<{ id: number }>();
-        if (!chapter) {
-          chapter = await db.prepare(`
+        const chapterKey = chapterTitle.toLocaleLowerCase("vi");
+        let chapterId = chapterIds.get(chapterKey);
+        if (!chapterId) {
+          const chapter = await db.prepare(`
             INSERT INTO chapters (course_id, title, position)
             VALUES (?, ?, COALESCE((SELECT MAX(position) + 1 FROM chapters WHERE course_id = ?), 0))
             RETURNING id
           `).bind(job.courseId, chapterTitle, job.courseId).first<{ id: number }>();
+          chapterId = chapter!.id;
+          chapterIds.set(chapterKey, chapterId);
         }
         const confidence = invalidStructure ? 10 : Math.max(0, Math.min(100, Math.round(Number(question.confidence) || 0)));
         const reviewStatus = invalidStructure || correctCount !== 1 || warningSet.size || question.reviewStatus !== "ready" ? "needs_review" : "ready";
         const warnings = JSON.stringify([...warningSet].slice(0, 12));
-        const bankQuestion = await db.prepare(`
+        normalized.push({
+          prompt,
+          explanation: String(question.explanation ?? "").trim(),
+          options,
+          chapterId,
+          sourcePage: Number(question.sourcePage) || null,
+          sourceNumber: Number(question.sourceNumber) || null,
+          confidence,
+          reviewStatus,
+          warnings,
+          position: offset + index,
+        });
+      }
+
+      const bankResults = await db.batch(normalized.map((question) => db.prepare(`
           INSERT INTO question_bank_items (
             course_id, chapter_id, prompt, explanation, source_document_id, source_page,
             source_number, confidence, review_status, warnings, import_job_id, import_position,
@@ -164,48 +197,54 @@ export async function PATCH(request: Request) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
         `).bind(
           job.courseId,
-          chapter!.id,
-          prompt,
-          String(question.explanation ?? "").trim(),
+          question.chapterId,
+          question.prompt,
+          question.explanation,
           job.documentId,
-          Number(question.sourcePage) || null,
-          Number(question.sourceNumber) || null,
-          confidence,
-          reviewStatus,
-          warnings,
+          question.sourcePage,
+          question.sourceNumber,
+          question.confidence,
+          question.reviewStatus,
+          question.warnings,
           job.id,
-          offset + index,
+          question.position,
           now,
           now,
-        ).first<{ id: number }>();
-        await db.batch(options.map((option, optionIndex) => db.prepare(`
+        )));
+      const bankQuestionIds = bankResults.map((result) => Number((result as { results?: { id: number }[] }).results?.[0]?.id));
+      if (bankQuestionIds.some((id) => !id)) throw new Error("Không thể xác định câu hỏi vừa nhập.");
+
+      await db.batch(normalized.flatMap((question, questionIndex) => question.options.map((option, optionIndex) => db.prepare(`
           INSERT INTO question_bank_options (bank_question_id, content, is_correct, position)
           VALUES (?, ?, ?, ?)
-        `).bind(bankQuestion!.id, String(option.content).trim(), option.isCorrect ? 1 : 0, optionIndex)));
-        const inserted = await db.prepare(`
+        `).bind(bankQuestionIds[questionIndex], option.content, option.isCorrect ? 1 : 0, optionIndex))));
+
+      const courseQuestionResults = await db.batch(normalized.map((question, questionIndex) => db.prepare(`
           INSERT INTO course_questions (
             quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
             source_document_id, source_page, source_number, confidence, review_status, warnings
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
         `).bind(
           job.quizId,
-          prompt,
-          String(question.explanation ?? "").trim(),
-          offset + index,
-          bankQuestion!.id,
-          chapter!.id,
+          question.prompt,
+          question.explanation,
+          question.position,
+          bankQuestionIds[questionIndex],
+          question.chapterId,
           job.documentId,
-          Number(question.sourcePage) || null,
-          Number(question.sourceNumber) || null,
-          confidence,
-          reviewStatus,
-          warnings,
-        ).first<{ id: number }>();
-        await db.batch(options.map((option, optionIndex) => db.prepare(`
+          question.sourcePage,
+          question.sourceNumber,
+          question.confidence,
+          question.reviewStatus,
+          question.warnings,
+        )));
+      const courseQuestionIds = courseQuestionResults.map((result) => Number((result as { results?: { id: number }[] }).results?.[0]?.id));
+      if (courseQuestionIds.some((id) => !id)) throw new Error("Không thể xác định quiz vừa nhập.");
+
+      await db.batch(normalized.flatMap((question, questionIndex) => question.options.map((option, optionIndex) => db.prepare(`
           INSERT INTO course_answer_options (question_id, content, is_correct, position)
           VALUES (?, ?, ?, ?)
-        `).bind(inserted!.id, String(option.content).trim(), option.isCorrect ? 1 : 0, optionIndex)));
-      }
+        `).bind(courseQuestionIds[questionIndex], option.content, option.isCorrect ? 1 : 0, optionIndex))));
     }
 
     if (body.complete) {

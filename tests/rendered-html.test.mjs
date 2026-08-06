@@ -155,3 +155,34 @@ test("learners can only archive practice quizzes they created", async () => {
   assert.match(practice, /UPDATE course_quizzes SET is_archived = 1/);
   assert.doesNotMatch(practice, /DELETE FROM course_quizzes/);
 });
+
+test("performance hotfix keeps schema work out of requests and loads quiz details lazily", async () => {
+  const [authz, login, bootstrap, quizDetails, app, practice, attempts, imports, importModal] = await Promise.all([
+    readFile(new URL("../db/authz.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quizzes/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/quiz-imports/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/quiz-import-modal.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.doesNotMatch(authz, /prepareDatabase/);
+  assert.doesNotMatch(login, /prepareDatabase/);
+  assert.match(login, /ensureDefaultAdmin/);
+  assert.match(bootstrap, /section === "courses"/);
+  assert.match(bootstrap, /questionCount/);
+  assert.doesNotMatch(bootstrap, /LEFT JOIN course_answer_options/);
+  assert.match(quizDetails, /LEFT JOIN course_answer_options/);
+  assert.match(quizDetails, /requireReadyUser/);
+  assert.match(app, /\/api\/quizzes\?quizId=/);
+  assert.match(app, /refresh\("courses"\)/);
+  assert.match(practice, /INSERT INTO course_questions[\s\S]*SELECT \?, b\.prompt/);
+  assert.doesNotMatch(practice, /for \(const \[position, bankQuestion\]/);
+  assert.match(attempts, /await db\.batch\(\[/);
+  assert.doesNotMatch(attempts, /SELECT id FROM course_answer_options WHERE question_id/);
+  assert.match(imports, /bankResults = await db\.batch/);
+  assert.match(imports, /courseQuestionResults = await db\.batch/);
+  assert.match(importModal, /const batchSize = 40/);
+});
