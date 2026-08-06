@@ -171,9 +171,10 @@ function isSectionHeading(text: string) {
 }
 
 function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion | null {
-  if (!question?.prompt.trim() || question.options.length < 2) return null;
+  if (!question) return null;
   const warnings: string[] = [];
-  const boldCandidates = question.options
+  const originalOptions = question.options.map((option) => ({ ...option }));
+  const boldCandidates = originalOptions
     .map((option, index) => ({
       index,
       ratio: option.totalCharacters ? option.boldCharacters / option.totalCharacters : 0,
@@ -181,33 +182,45 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
     .filter((candidate) => candidate.ratio >= 0.62)
     .map((candidate) => candidate.index);
   const explicitIndex = question.explicitAnswer
-    ? question.options.findIndex((option) => option.label === question.explicitAnswer)
+    ? originalOptions.findIndex((option) => option.label === question.explicitAnswer)
     : -1;
   let correctIndex: number | null = explicitIndex >= 0 ? explicitIndex : null;
   if (correctIndex === null && boldCandidates.length === 1) correctIndex = boldCandidates[0];
 
-  if (question.options.length !== 4) warnings.push(`Nhận diện ${question.options.length} lựa chọn thay vì 4.`);
+  const prompt = cleanText(question.prompt);
+  if (!prompt) warnings.push("Chưa nhận diện được nội dung câu hỏi; Admin cần dò lại từ tài liệu.");
+  if (originalOptions.length < 2) warnings.push(`Chỉ nhận diện ${originalOptions.length} lựa chọn; Admin cần bổ sung đáp án.`);
+  else if (originalOptions.length !== 4) warnings.push(`Nhận diện ${originalOptions.length} lựa chọn thay vì 4.`);
+  if (originalOptions.some((option) => !cleanText(option.content))) warnings.push("Có lựa chọn chưa nhận diện được nội dung.");
   if (correctIndex === null) {
     warnings.push(boldCandidates.length > 1 ? "Có nhiều lựa chọn cùng được in đậm." : "Chưa xác định được đáp án đúng.");
   }
 
-  const confidence = correctIndex === null
+  const options = originalOptions.map((option, index) => ({
+    label: option.label,
+    content: cleanText(option.content) || `[Cần bổ sung đáp án ${option.label}]`,
+    isCorrect: index === correctIndex,
+  }));
+  while (options.length < 2) {
+    const label = String.fromCharCode(65 + options.length);
+    options.push({ label, content: `[Cần bổ sung đáp án ${label}]`, isCorrect: false });
+  }
+  const invalidStructure = !prompt || originalOptions.length < 2 || originalOptions.some((option) => !cleanText(option.content));
+  const confidence = invalidStructure
+    ? 0.1
+    : correctIndex === null
     ? (boldCandidates.length > 1 ? 0.35 : 0.5)
-    : question.options.length === 4 ? 0.99 : 0.9;
+    : originalOptions.length === 4 ? 0.99 : 0.9;
   return {
-    prompt: cleanText(question.prompt),
+    prompt: prompt || `[Cần bổ sung nội dung câu ${question.sourceNumber ?? "chưa rõ"}]`,
     explanation: "",
-    options: question.options.map((option, index) => ({
-      label: option.label,
-      content: cleanText(option.content),
-      isCorrect: index === correctIndex,
-    })),
+    options,
     correctIndex,
     sourcePage: question.sourcePage,
     sourceNumber: question.sourceNumber,
     chapterTitle: question.chapterTitle,
     confidence,
-    reviewStatus: confidence >= 0.9 ? "ready" : "needs_review",
+    reviewStatus: warnings.length || confidence < 0.9 ? "needs_review" : "ready",
     warnings,
   };
 }

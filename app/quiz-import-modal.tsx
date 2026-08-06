@@ -120,7 +120,7 @@ export default function QuizImportModal({
       <label>Tên quiz<input name="title" defaultValue={`Quiz từ ${sourceDocument.name.replace(/\.pdf$/i, "")}`} required disabled={busy} /></label>
       <div className="field-row page-range"><label>Từ trang<input name="startPage" type="number" min="1" defaultValue="1" disabled={busy} /></label><label>Đến trang<input name="endPage" type="number" min="1" placeholder="Đến cuối tài liệu" disabled={busy} /></label></div>
       <div className="selected-course">Quiz đầy đủ sẽ chứa toàn bộ câu hỏi nhận diện được trong phạm vi trang đã chọn. Learner có thể tự tạo đề ngắn hơn từ ngân hàng sau khi Admin xuất bản.</div>
-      <div className="import-note"><span>✦</span><p>Hệ thống nhận diện chương, câu hỏi và đáp án in đậm; lưu từng câu vào ngân hàng của khóa học rồi tạo một quiz đầy đủ ở trạng thái nháp để Admin duyệt.</p></div>
+      <div className="import-note"><span>✦</span><p>Hệ thống nhận diện chương, câu hỏi và đáp án in đậm. Câu thiếu cấu trúc vẫn được lưu với trang nguồn và đưa vào mục “Cần duyệt” để Admin bổ sung, không làm dừng cả đợt import.</p></div>
       {(busy || progress > 0) && <div className="import-progress" aria-live="polite"><div><span style={{ width: `${progress}%` }} /></div><strong>{progress}%</strong><small>{progressText}</small></div>}
       {error && <div className="form-error">{error}</div>}
       <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>Hủy</button><button className="primary" disabled={busy}>{busy ? "Đang tạo quiz..." : "Tạo quiz từ PDF"}</button></div>

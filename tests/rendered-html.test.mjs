@@ -80,6 +80,9 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
   assert.match(imports, /quiz_import_jobs/);
   assert.match(imports, /status = 'failed'/);
   assert.match(imports, /question_bank_items/);
+  assert.match(imports, /\[Cần bổ sung nội dung câu/);
+  assert.match(imports, /reviewStatus = invalidStructure/);
+  assert.doesNotMatch(imports, /không có cấu trúc hợp lệ/);
   assert.match(practice, /ORDER BY RANDOM\(\) LIMIT/);
   assert.match(practice, /kind, created_by, duration_minutes/);
   assert.match(practice, /JOIN enrollments/);
@@ -103,4 +106,15 @@ test("quiz review supports dynamic answer choices without ineffective move contr
   assert.match(editor, /Thêm câu trả lời/);
   assert.match(editor, /Math\.min\(8, optionCount \+ 1\)/);
   assert.doesNotMatch(editor, /↑ Lên|↓ Xuống/);
+});
+
+test("document visibility uses a persistent switch and quiz navigation preserves scroll", async () => {
+  const [app, styles] = await Promise.all([
+    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(app, /role="switch"/);
+  assert.match(app, /document-visibility-switch/);
+  assert.match(styles, /document-visibility-switch\.visible/);
+  assert.doesNotMatch(app, /window\.scrollTo/);
 });

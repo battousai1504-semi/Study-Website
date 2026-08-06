@@ -420,7 +420,7 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
         <div className="panel-head"><div><span className="eyebrow">THƯ VIỆN PDF</span><h2>Tài liệu khóa học</h2></div>{admin && <button className="secondary" onClick={onUpload}>⇧ Tải tài liệu</button>}</div>
         {course.documents.length ? <div className="document-list">{course.documents.map((document) => <div className="document-item" key={document.id}>
           <span>PDF</span><div><strong>{document.name}</strong><small>{formatBytes(document.size)} · {document.createdAt}{admin ? ` · ${document.isVisibleToLearners ? "Learner được xem" : "Chỉ Admin"}` : ""}</small></div>
-          <div className="item-actions"><a href={`/api/documents?id=${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer">Xem</a>{admin && <button className="generate-button" onClick={() => onGenerate(document)}>✦ Tạo quiz</button>}{admin && <button className={`visibility-button ${document.isVisibleToLearners ? "visible" : "hidden"}`} onClick={() => onToggleDocument(document)}>{document.isVisibleToLearners ? "◉ Đang hiện" : "⊘ Đã ẩn"}</button>}</div>
+          <div className="item-actions"><a href={`/api/documents?id=${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer">Xem</a>{admin && <button className="generate-button" onClick={() => onGenerate(document)}>✦ Tạo quiz</button>}{admin && <button type="button" className={`document-visibility-switch ${document.isVisibleToLearners ? "visible" : "hidden"}`} role="switch" aria-checked={document.isVisibleToLearners} aria-label={`${document.isVisibleToLearners ? "Ẩn" : "Hiện"} tài liệu ${document.name} với learner`} onClick={() => onToggleDocument(document)}><span aria-hidden="true"><i /></span><b>{document.isVisibleToLearners ? "Hiện" : "Ẩn"}</b></button>}</div>
           {admin && <button className="icon-danger" onClick={() => onDeleteDocument(document.id)}>×</button>}
         </div>)}</div> : <Empty title="Chưa có tài liệu" copy={admin ? "Tải PDF đầu tiên lên khóa học này." : "Admin chưa tải tài liệu lên."} />}
       </section>
@@ -488,7 +488,6 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
   }
   function moveTo(index: number) {
     setCurrentIndex(Math.min(Math.max(index, 0), Math.max(quiz.questions.length - 1, 0)));
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function requestSubmit() {
     const unanswered = quiz.questions.length - Object.keys(answersRef.current).length;

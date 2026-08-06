@@ -98,10 +98,44 @@ export async function PATCH(request: Request) {
       `).bind(job.id, offset, offset + questions.length).run();
 
       for (const [index, question] of questions.entries()) {
-        const prompt = String(question.prompt ?? "").trim();
-        const options = Array.isArray(question.options) ? question.options : [];
-        if (!prompt || options.length < 2 || options.length > 8 || options.some((option) => !String(option.content ?? "").trim())) {
-          return Response.json({ error: `Câu ${offset + index + 1} không có cấu trúc hợp lệ.` }, { status: 400 });
+        const sourceLabel = Number(question.sourceNumber) || offset + index + 1;
+        const warningSet = new Set((Array.isArray(question.warnings) ? question.warnings : [])
+          .map((warning) => String(warning).trim()).filter(Boolean).slice(0, 8));
+        let invalidStructure = false;
+        let prompt = String(question.prompt ?? "").trim();
+        if (!prompt) {
+          prompt = `[Cần bổ sung nội dung câu ${sourceLabel}]`;
+          warningSet.add("Chưa nhận diện được nội dung câu hỏi; Admin cần dò lại từ tài liệu.");
+          invalidStructure = true;
+        }
+        const rawOptions = Array.isArray(question.options) ? question.options : [];
+        if (rawOptions.length < 2) {
+          warningSet.add(`Chỉ nhận diện ${rawOptions.length} lựa chọn; Admin cần bổ sung đáp án.`);
+          invalidStructure = true;
+        }
+        if (rawOptions.length > 8) {
+          warningSet.add("Nhận diện quá 8 lựa chọn; hệ thống chỉ giữ 8 lựa chọn đầu tiên.");
+          invalidStructure = true;
+        }
+        const options = rawOptions.slice(0, 8).map((option, optionIndex) => {
+          const content = String(option.content ?? "").trim();
+          if (!content) {
+            warningSet.add(`Đáp án ${String.fromCharCode(65 + optionIndex)} chưa có nội dung.`);
+            invalidStructure = true;
+          }
+          return {
+            content: content || `[Cần bổ sung đáp án ${String.fromCharCode(65 + optionIndex)}]`,
+            isCorrect: Boolean(option.isCorrect),
+          };
+        });
+        while (options.length < 2) {
+          const optionIndex = options.length;
+          options.push({ content: `[Cần bổ sung đáp án ${String.fromCharCode(65 + optionIndex)}]`, isCorrect: false });
+        }
+        const correctCount = options.filter((option) => option.isCorrect).length;
+        if (correctCount !== 1) {
+          warningSet.add(correctCount > 1 ? "Có nhiều đáp án đang được đánh dấu đúng; Admin cần chọn lại." : "Chưa xác định được đáp án đúng.");
+          options.forEach((option) => { option.isCorrect = false; });
         }
         const chapterTitle = String(question.chapterTitle ?? "Chưa phân chương").trim().slice(0, 180) || "Chưa phân chương";
         let chapter = await db.prepare(`
@@ -114,9 +148,9 @@ export async function PATCH(request: Request) {
             RETURNING id
           `).bind(job.courseId, chapterTitle, job.courseId).first<{ id: number }>();
         }
-        const confidence = Math.max(0, Math.min(100, Math.round(Number(question.confidence) || 0)));
-        const reviewStatus = question.reviewStatus === "ready" ? "ready" : "needs_review";
-        const warnings = JSON.stringify(Array.isArray(question.warnings) ? question.warnings.slice(0, 8) : []);
+        const confidence = invalidStructure ? 10 : Math.max(0, Math.min(100, Math.round(Number(question.confidence) || 0)));
+        const reviewStatus = invalidStructure || correctCount !== 1 || warningSet.size || question.reviewStatus !== "ready" ? "needs_review" : "ready";
+        const warnings = JSON.stringify([...warningSet].slice(0, 12));
         const bankQuestion = await db.prepare(`
           INSERT INTO question_bank_items (
             course_id, chapter_id, prompt, explanation, source_document_id, source_page,

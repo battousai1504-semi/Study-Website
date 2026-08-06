@@ -33,6 +33,19 @@ test("PDF quiz parser flags ambiguous or incomplete questions for review", () =>
   assert.match(questions[0].warnings.join(" "), /nhiều lựa chọn/);
 });
 
+test("PDF quiz parser preserves structurally invalid questions for Admin review", () => {
+  const questions = parseQuizLineFixtures([
+    { text: "Câu 852:" , page: 1174 },
+    { text: "Nội dung bị ngắt hoặc không nhận diện được", page: 1174 },
+  ]);
+  assert.equal(questions.length, 1);
+  assert.equal(questions[0].sourceNumber, 852);
+  assert.equal(questions[0].sourcePage, 1174);
+  assert.equal(questions[0].reviewStatus, "needs_review");
+  assert.equal(questions[0].options.length, 2);
+  assert.match(questions[0].warnings.join(" "), /bổ sung đáp án/);
+});
+
 test("PDF quiz parser assigns questions to the nearest chapter heading", () => {
   const questions = parseQuizLineFixtures([
     { text: "CHƯƠNG II: Tư tưởng về đại đoàn kết" },
