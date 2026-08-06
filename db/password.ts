@@ -1,5 +1,8 @@
 const encoder = new TextEncoder();
-const ITERATIONS = 120_000;
+// Cloudflare Workers currently rejects PBKDF2 iteration counts above 100,000.
+// Keep this value within that runtime limit so password creation and login use
+// the same derivation parameters in local and hosted environments.
+const ITERATIONS = 100_000;
 
 function toBase64(bytes: Uint8Array) {
   let binary = "";

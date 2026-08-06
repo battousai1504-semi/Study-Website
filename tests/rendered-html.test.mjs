@@ -30,16 +30,19 @@ test("StudyFlow exposes the focused Admin and Learner experience", async () => {
 });
 
 test("authentication and Admin-owned account lifecycle are server protected", async () => {
-  const [login, password, users, authz, setup, schema] = await Promise.all([
+  const [login, changePassword, passwordCrypto, users, authz, setup, schema] = await Promise.all([
     readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/auth/change-password/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/password.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/users/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/authz.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/setup.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
   ]);
   assert.match(login, /verifyPassword/);
-  assert.match(password, /must_change_password = 0/);
+  assert.match(changePassword, /must_change_password = 0/);
+  assert.match(passwordCrypto, /const ITERATIONS = 100_000/);
+  assert.doesNotMatch(passwordCrypto, /const ITERATIONS = 120_000/);
   assert.match(users, /role, password_hash, password_salt/);
   assert.match(users, /DEFAULT_LEARNER_PASSWORD = "1234567@"/);
   assert.match(users, /displayName\.length < 2/);
