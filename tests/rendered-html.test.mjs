@@ -14,6 +14,9 @@ test("StudyFlow exposes the focused Admin and Learner experience", async () => {
   assert.match(app, /Learner không thể tự đăng ký/);
   assert.match(app, /Tài liệu khóa học/);
   assert.match(app, /QuizPlayer/);
+  assert.match(app, /Danh sách câu hỏi/);
+  assert.match(app, /Đánh dấu xem lại/);
+  assert.match(app, /Bạn vẫn muốn nộp bài/);
   assert.match(app, /NGÀY TẠO/);
   assert.match(app, /1234567@/);
   assert.match(app, /name="displayName"/);
@@ -21,6 +24,9 @@ test("StudyFlow exposes the focused Admin and Learner experience", async () => {
   assert.doesNotMatch(app, /FlashcardView|LegacyContentView|role-switch/);
   assert.match(layout, /data-theme="dark"/);
   assert.match(styles, /data-theme="dark"/);
+  assert.match(styles, /\.quiz-workspace/);
+  assert.match(styles, /\.quiz-question-grid/);
+  assert.match(styles, /\.quiz-choice\.selected/);
 });
 
 test("authentication and Admin-owned account lifecycle are server protected", async () => {

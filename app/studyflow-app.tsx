@@ -433,12 +433,14 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const answersRef = useRef<Record<number, number>>({});
   const submittedRef = useRef(false);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [flaggedQuestions, setFlaggedQuestions] = useState<Set<number>>(new Set());
   const [result, setResult] = useState<{ score: number; total: number; responses: { questionId: number; correctIndex: number; isCorrect: boolean }[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(Math.max(0, quiz.durationMinutes * 60));
-  const submit = useCallback(async (force = false) => {
-    if (submittedRef.current || (!force && Object.keys(answersRef.current).length !== quiz.questions.length)) return;
+  const submit = useCallback(async () => {
+    if (submittedRef.current) return;
     submittedRef.current = true;
     setBusy(true); setError("");
     try {
@@ -453,7 +455,7 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
     const timer = window.setInterval(() => setSecondsLeft((current) => {
       if (current <= 1) {
         window.clearInterval(timer);
-        queueMicrotask(() => void submit(true));
+        queueMicrotask(() => void submit());
         return 0;
       }
       return current - 1;
@@ -465,10 +467,85 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
     answersRef.current = next;
     setAnswers(next);
   }
-  if (result) return <><button className="back-button" onClick={onBack}>← Trở về khóa học</button><section className="quiz-result"><div className="result-score"><strong>{result.score}/{result.total}</strong><span>câu chính xác</span></div><div><span className="eyebrow">KẾT QUẢ QUIZ</span><h1>{result.score === result.total ? "Xuất sắc — bạn đã nắm rất chắc!" : "Hoàn thành rồi, xem lại phần còn nhầm nhé."}</h1><button className="secondary" onClick={() => { answersRef.current = {}; submittedRef.current = false; setAnswers({}); setSecondsLeft(Math.max(0, quiz.durationMinutes * 60)); setResult(null); }}>Làm lại quiz</button></div></section><div className="question-list">{quiz.questions.map((question, index) => { const response = result.responses.find((item) => item.questionId === question.id); return <article className={`question-card ${response?.isCorrect ? "correct" : "wrong"}`} key={question.id}><span className="eyebrow">CÂU {index + 1}</span><h2>{question.prompt}</h2><p>Bạn chọn: <strong>{question.options[answers[question.id]] ?? "Chưa trả lời"}</strong></p>{response && !response.isCorrect && <p>Đáp án đúng: <strong>{question.options[response.correctIndex]}</strong></p>}{question.explanation && <div className="explanation">{question.explanation}</div>}</article>; })}</div></>;
+  function toggleFlag(questionId: number) {
+    setFlaggedQuestions((current) => {
+      const next = new Set(current);
+      if (next.has(questionId)) next.delete(questionId);
+      else next.add(questionId);
+      return next;
+    });
+  }
+  function moveTo(index: number) {
+    setCurrentIndex(Math.min(Math.max(index, 0), Math.max(quiz.questions.length - 1, 0)));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function requestSubmit() {
+    const unanswered = quiz.questions.length - Object.keys(answersRef.current).length;
+    if (unanswered > 0 && !window.confirm(`Bạn còn ${unanswered} câu chưa trả lời. Bạn vẫn muốn nộp bài?`)) return;
+    void submit();
+  }
+  function restartQuiz() {
+    answersRef.current = {};
+    submittedRef.current = false;
+    setAnswers({});
+    setFlaggedQuestions(new Set());
+    setCurrentIndex(0);
+    setSecondsLeft(Math.max(0, quiz.durationMinutes * 60));
+    setResult(null);
+    setError("");
+  }
+  if (result) return <><button className="back-button" onClick={onBack}>← Trở về khóa học</button><section className="quiz-result"><div className="result-score"><strong>{result.score}/{result.total}</strong><span>câu chính xác</span></div><div><span className="eyebrow">KẾT QUẢ QUIZ</span><h1>{result.score === result.total ? "Xuất sắc — bạn đã nắm rất chắc!" : "Hoàn thành rồi, xem lại phần còn nhầm nhé."}</h1><p>Bạn đã trả lời đúng {result.score} trên tổng số {result.total} câu hỏi.</p><div className="result-actions"><button className="secondary" onClick={restartQuiz}>Làm lại quiz</button><button className="primary" onClick={onBack}>Về khóa học</button></div></div></section><div className="question-list quiz-review-list">{quiz.questions.map((question, index) => { const response = result.responses.find((item) => item.questionId === question.id); return <article className={`question-card ${response?.isCorrect ? "correct" : "wrong"}`} key={question.id}><span className="eyebrow">CÂU {index + 1}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span><h2>{question.prompt}</h2><p>Bạn chọn: <strong>{question.options[answers[question.id]] ?? "Chưa trả lời"}</strong></p>{response && !response.isCorrect && <p>Đáp án đúng: <strong>{question.options[response.correctIndex]}</strong></p>}{question.explanation && <div className="explanation"><strong>Giải thích</strong><br />{question.explanation}</div>}</article>; })}</div></>;
   const minutes = Math.floor(secondsLeft / 60);
   const seconds = secondsLeft % 60;
-  return <><button className="back-button" onClick={onBack}>← Trở về khóa học</button><PageHeading eyebrow={quiz.kind === "practice" ? "ĐỀ LUYỆN TẬP CÁ NHÂN" : "QUIZ"} title={quiz.title} copy={`${quiz.questions.length} câu hỏi · ${quiz.durationMinutes ? `${quiz.durationMinutes} phút` : "Không giới hạn thời gian"}.`} />{quiz.durationMinutes > 0 && <div className={`quiz-timer ${secondsLeft <= 300 ? "warning" : ""}`}>◷ Thời gian còn lại <strong>{minutes}:{String(seconds).padStart(2, "0")}</strong></div>}<div className="question-list">{quiz.questions.map((question, index) => <article className="question-card" key={question.id}><span className="eyebrow">CÂU {index + 1}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span><h2>{question.prompt}</h2><div className="answer-grid">{question.options.map((option, optionIndex) => <button key={option} className={answers[question.id] === optionIndex ? "selected" : ""} onClick={() => chooseAnswer(question.id, optionIndex)}><span>{String.fromCharCode(65 + optionIndex)}</span>{option}</button>)}</div></article>)}</div>{error && <div className="form-error">{error}</div>}<div className="quiz-submit"><span>Đã trả lời {Object.keys(answers).length}/{quiz.questions.length} câu</span><button className="primary" disabled={busy || !quiz.questions.length || Object.keys(answers).length !== quiz.questions.length} onClick={() => void submit()}>{busy ? "Đang chấm bài..." : "Nộp bài quiz →"}</button></div></>;
+  const currentQuestion = quiz.questions[currentIndex];
+  const answeredCount = Object.keys(answers).length;
+  const progress = quiz.questions.length ? Math.round((answeredCount / quiz.questions.length) * 100) : 0;
+  if (!currentQuestion) return <><button className="back-button" onClick={onBack}>← Trở về khóa học</button><Empty title="Quiz chưa có câu hỏi" copy="Admin cần bổ sung câu hỏi trước khi learner có thể làm bài." /></>;
+  return <div className="quiz-session">
+    <div className="quiz-session-topbar">
+      <button className="back-button" onClick={onBack}>← Trở về khóa học</button>
+      <span className="quiz-session-type">{quiz.kind === "practice" ? "Đề luyện tập cá nhân" : "Quiz khóa học"}</span>
+    </div>
+    <header className="quiz-session-header">
+      <div><span className="eyebrow">KHÔNG GIAN LÀM BÀI</span><h1>{quiz.title}</h1><p>{quiz.questions.length} câu hỏi · {quiz.durationMinutes ? `${quiz.durationMinutes} phút` : "Không giới hạn thời gian"}</p></div>
+      <div className="quiz-progress-summary"><span><strong>{answeredCount}/{quiz.questions.length}</strong> đã trả lời</span><div><i style={{ width: `${progress}%` }} /></div><small>{progress}% hoàn thành</small></div>
+    </header>
+    <div className="quiz-workspace">
+      <main className="quiz-question-panel">
+        <div className="quiz-question-meta">
+          <span>Câu {currentIndex + 1} / {quiz.questions.length}</span>
+          {currentQuestion.chapterTitle && <b>{currentQuestion.chapterTitle}</b>}
+        </div>
+        <h2>{currentQuestion.prompt}</h2>
+        <div className="quiz-choice-list" role="radiogroup" aria-label={`Đáp án cho câu ${currentIndex + 1}`}>
+          {currentQuestion.options.map((option, optionIndex) => {
+            const selected = answers[currentQuestion.id] === optionIndex;
+            return <button key={`${currentQuestion.id}-${optionIndex}`} type="button" role="radio" aria-checked={selected} className={`quiz-choice ${selected ? "selected" : ""}`} onClick={() => chooseAnswer(currentQuestion.id, optionIndex)}><span>{String.fromCharCode(65 + optionIndex)}</span><strong>{option}</strong><i aria-hidden="true">{selected ? "✓" : ""}</i></button>;
+          })}
+        </div>
+        <div className="quiz-question-controls">
+          <button className="secondary" type="button" disabled={currentIndex === 0} onClick={() => moveTo(currentIndex - 1)}>← Câu trước</button>
+          <button className={`quiz-flag-button ${flaggedQuestions.has(currentQuestion.id) ? "active" : ""}`} type="button" aria-pressed={flaggedQuestions.has(currentQuestion.id)} onClick={() => toggleFlag(currentQuestion.id)}>⚑ {flaggedQuestions.has(currentQuestion.id) ? "Đã đánh dấu" : "Đánh dấu xem lại"}</button>
+          {currentIndex < quiz.questions.length - 1 ? <button className="primary" type="button" onClick={() => moveTo(currentIndex + 1)}>Câu sau →</button> : <button className="primary" type="button" onClick={requestSubmit}>Xem lại & nộp</button>}
+        </div>
+      </main>
+      <aside className="quiz-side-panel" aria-label="Tiến độ làm bài">
+        <div className={`quiz-time-card ${quiz.durationMinutes && secondsLeft <= 300 ? "warning" : ""}`}><span>THỜI GIAN CÒN LẠI</span><strong>{quiz.durationMinutes ? `${minutes}:${String(seconds).padStart(2, "0")}` : "Không giới hạn"}</strong><small>{quiz.durationMinutes ? "Bài sẽ tự nộp khi hết giờ" : "Bạn có thể học theo nhịp độ riêng"}</small></div>
+        <div className="quiz-navigator-head"><div><strong>Danh sách câu hỏi</strong><small>Chọn số để chuyển nhanh</small></div><b>{answeredCount}/{quiz.questions.length}</b></div>
+        <div className="quiz-question-grid">
+          {quiz.questions.map((question, index) => {
+            const answered = answers[question.id] !== undefined;
+            const flagged = flaggedQuestions.has(question.id);
+            return <button key={question.id} type="button" aria-label={`Câu ${index + 1}${answered ? ", đã trả lời" : ", chưa trả lời"}${flagged ? ", đã đánh dấu" : ""}`} aria-current={index === currentIndex ? "step" : undefined} className={`${index === currentIndex ? "current" : ""} ${answered ? "answered" : ""} ${flagged ? "flagged" : ""}`} onClick={() => moveTo(index)}><span>{index + 1}</span>{flagged && <i>•</i>}</button>;
+          })}
+        </div>
+        <div className="quiz-legend"><span><i className="current" />Đang xem</span><span><i className="answered" />Đã trả lời</span><span><i className="flagged" />Đánh dấu</span></div>
+        {error && <div className="form-error">{error}</div>}
+        <button className="quiz-final-submit" type="button" disabled={busy} onClick={requestSubmit}>{busy ? "Đang chấm bài..." : "Nộp bài quiz"}</button>
+        <small className="quiz-submit-note">Bạn vẫn có thể nộp khi còn câu chưa trả lời.</small>
+      </aside>
+    </div>
+  </div>;
 }
 
 function EditorModal({ type, course, learner, busy, onClose, onSubmit }: { type: Exclude<Modal, null>; course: Course | null; learner: Learner | null; busy: boolean; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
