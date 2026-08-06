@@ -295,7 +295,7 @@ export default function StudyFlowApp() {
           ? <QuizEditor quiz={editingQuiz} chapters={selectedCourse.chapters} onBack={() => setEditingQuizId(null)} onRefresh={async () => { await refresh(); }} onOpenCopy={setEditingQuizId} onNotice={showNotice} />
           : activeQuiz
             ? <QuizPlayer quiz={activeQuiz} onBack={() => setActiveQuiz(null)} onComplete={async () => { await refresh(); }} />
-            : <CourseDetail course={selectedCourse} admin={isAdmin} onBack={() => setView("courses")} onQuiz={setActiveQuiz} onEditQuiz={setEditingQuizId} onGenerate={setImportDocument} onCreatePractice={() => setShowPracticeBuilder(true)} onUpload={() => setModal("upload")} onCreateQuiz={() => setModal("new-quiz")} onToggleDocument={async (document) => { await mutate("/api/upload", "PATCH", { id: document.id, isVisibleToLearners: !document.isVisibleToLearners }, document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu."); }} onDeleteDocument={async (id) => { if (confirm("Xóa tài liệu này?")) await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu."); }} onDeleteQuiz={async (quiz) => { if (confirm(`Xóa quiz “${quiz.title}”?`)) await mutate("/api/admin/content", "DELETE", { entity: "quiz", id: quiz.id }, "Đã xóa quiz."); }} />)}
+            : <CourseDetail course={selectedCourse} admin={isAdmin} onBack={() => setView("courses")} onQuiz={setActiveQuiz} onEditQuiz={setEditingQuizId} onGenerate={setImportDocument} onCreatePractice={() => setShowPracticeBuilder(true)} onUpload={() => setModal("upload")} onCreateQuiz={() => setModal("new-quiz")} onToggleDocument={async (document) => { await mutate("/api/upload", "PATCH", { id: document.id, isVisibleToLearners: !document.isVisibleToLearners }, document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu."); }} onDeleteDocument={async (id) => { if (confirm("Xóa tài liệu này?")) await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu."); }} onDeleteQuiz={async (quiz) => { if (confirm(`Xóa quiz “${quiz.title}”?`)) await mutate("/api/admin/content", "DELETE", { entity: "quiz", id: quiz.id }, "Đã xóa quiz."); }} onDeletePracticeQuiz={async (quiz) => { if (confirm(`Xóa quiz cá nhân “${quiz.title}”?\n\nQuiz sẽ biến mất khỏi danh sách, nhưng lịch sử kết quả của bạn vẫn được giữ.`)) await mutate("/api/learner/practice-quizzes", "DELETE", { quizId: quiz.id }, "Đã xóa quiz cá nhân."); }} />)}
       </div>
     </main>
 
@@ -392,7 +392,7 @@ function CourseCard({ course, onOpen, admin = false, actions }: { course: Course
   return <article className="course-card"><div className="course-accent" style={{ background: course.color }}><span>{course.code}</span><b>{course.status === "published" ? "ĐANG MỞ" : "ĐÃ ẨN"}</b></div><div className="course-card-body"><span className="eyebrow">{course.documents.length} TÀI LIỆU · {course.quizzes.length} QUIZ</span><h2>{course.title}</h2><p>{course.description || "Chưa có mô tả cho khóa học này."}</p>{!admin && <div className="course-access-expiry">⌁ {course.accessExpiresAt ? `Học đến ${new Date(course.accessExpiresAt).toLocaleDateString("vi-VN")}` : "Quyền học không thời hạn"}</div>}<button className="primary wide" onClick={onOpen}>{admin ? "Quản lý học liệu" : "Vào khóa học"} →</button>{actions && <div className="card-actions">{actions}</div>}</div></article>;
 }
 
-function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, onCreatePractice, onUpload, onCreateQuiz, onToggleDocument, onDeleteDocument, onDeleteQuiz }: {
+function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, onCreatePractice, onUpload, onCreateQuiz, onToggleDocument, onDeleteDocument, onDeleteQuiz, onDeletePracticeQuiz }: {
   course: Course;
   admin: boolean;
   onBack: () => void;
@@ -405,6 +405,7 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
   onToggleDocument: (document: DocumentItem) => void;
   onDeleteDocument: (id: string) => void;
   onDeleteQuiz: (quiz: Quiz) => void;
+  onDeletePracticeQuiz: (quiz: Quiz) => void;
 }) {
   return <>
     <button className="back-button" onClick={onBack}>← Quay lại danh sách khóa học</button>
@@ -432,6 +433,7 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
           <span>{quiz.status === "published" ? "✓" : "··"}</span><div><strong>{quiz.title}</strong><small>{quiz.questions.length} câu hỏi · {quiz.kind === "practice" ? `Đề cá nhân${quiz.durationMinutes ? ` · ${quiz.durationMinutes} phút` : " · không giới hạn"}` : quiz.kind === "full" ? "Quiz đầy đủ" : "Quiz thủ công"}{!admin ? ` · ${quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}` : ""} · {quiz.importStatus === "failed" ? "Import lỗi" : quiz.status === "published" ? "Đang mở" : "Bản nháp"}{quiz.importWarningCount ? ` · ${quiz.importWarningCount} cần duyệt` : ""}</small></div>
           {admin ? <button onClick={() => onEditQuiz(quiz.id)}>Chỉnh sửa →</button> : <button onClick={() => onQuiz(quiz)}>Làm bài →</button>}
           {admin && <button className="icon-danger" onClick={() => onDeleteQuiz(quiz)}>×</button>}
+          {!admin && quiz.kind === "practice" && <button className="quiz-delete-button" type="button" onClick={() => onDeletePracticeQuiz(quiz)} aria-label={`Xóa quiz cá nhân ${quiz.title}`}>Xóa</button>}
         </div>)}</div> : <Empty title="Chưa có quiz" copy={admin ? "Tạo quiz thủ công hoặc trích xuất trực tiếp từ PDF." : "Admin chưa tạo quiz cho khóa học này."} />}
       </section>
     </div>

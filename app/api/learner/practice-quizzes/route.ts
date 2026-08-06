@@ -103,3 +103,37 @@ export async function POST(request: Request) {
     return Response.json({ error: "Không thể tạo đề luyện tập." }, { status: 500 });
   }
 }
+
+export async function DELETE(request: Request) {
+  try {
+    const { db, user } = await requireReadyUser(request);
+    if (user.role !== "learner") {
+      return Response.json({ error: "Chỉ learner mới có thể xóa quiz cá nhân." }, { status: 403 });
+    }
+
+    const body = await request.json() as { quizId?: number };
+    const quizId = Number(body.quizId);
+    if (!Number.isInteger(quizId) || quizId <= 0) {
+      return Response.json({ error: "Quiz không hợp lệ." }, { status: 400 });
+    }
+
+    const ownedQuiz = await db.prepare(`
+      SELECT id FROM course_quizzes
+      WHERE id = ? AND kind = 'practice' AND created_by = ? AND is_archived = 0
+    `).bind(quizId, user.id).first<{ id: number }>();
+    if (!ownedQuiz) {
+      return Response.json({ error: "Không tìm thấy quiz cá nhân của bạn." }, { status: 404 });
+    }
+
+    await db.prepare(`
+      UPDATE course_quizzes SET is_archived = 1, updated_at = ?
+      WHERE id = ? AND kind = 'practice' AND created_by = ?
+    `).bind(new Date().toISOString(), quizId, user.id).run();
+
+    return Response.json({ success: true });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error(error);
+    return Response.json({ error: "Không thể xóa quiz cá nhân." }, { status: 500 });
+  }
+}

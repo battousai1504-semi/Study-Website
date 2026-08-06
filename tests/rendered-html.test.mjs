@@ -138,3 +138,17 @@ test("document visibility uses a persistent switch and quiz navigation preserves
   assert.match(styles, /document-visibility-switch\.visible/);
   assert.doesNotMatch(app, /window\.scrollTo/);
 });
+
+test("learners can only archive practice quizzes they created", async () => {
+  const [app, practice] = await Promise.all([
+    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(app, /onDeletePracticeQuiz/);
+  assert.match(app, /quiz\.kind === "practice"/);
+  assert.match(app, /quiz-delete-button/);
+  assert.match(practice, /export async function DELETE/);
+  assert.match(practice, /kind = 'practice' AND created_by = \?/);
+  assert.match(practice, /UPDATE course_quizzes SET is_archived = 1/);
+  assert.doesNotMatch(practice, /DELETE FROM course_quizzes/);
+});
