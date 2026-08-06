@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         AND EXISTS (
           SELECT 1 FROM course_questions cq
           JOIN course_quizzes q ON q.id = cq.quiz_id
-          WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice'
+          WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice' AND q.is_archived = 0
         )
       ORDER BY RANDOM() LIMIT ?
     `).bind(courseId, ...chapterIds, questionCount).all<BankQuestionRow>();

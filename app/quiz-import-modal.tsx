@@ -97,7 +97,7 @@ export default function QuizImportModal({
       setProgress(100);
       const warningCount = parsed.questions.filter((question) => question.reviewStatus === "needs_review").length;
       const chapterCount = new Set(parsed.questions.map((question) => question.chapterTitle)).size;
-      await onComplete(started.quizId, `Đã lưu ${parsed.questions.length} câu vào ngân hàng theo ${chapterCount} chương và tạo quiz đầy đủ${warningCount ? ` · ${warningCount} câu cần duyệt` : ""}.`);
+      await onComplete(started.quizId, `Đã cập nhật ${parsed.questions.length} câu trong ngân hàng theo ${chapterCount} chương và tạo quiz đầy đủ hiện hành${warningCount ? ` · ${warningCount} câu cần duyệt` : ""}.`);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Không thể tạo quiz từ PDF.";
       setError(message);
@@ -115,15 +115,15 @@ export default function QuizImportModal({
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (!busy && event.target === event.currentTarget) onClose(); }}>
     <form className="modal import-modal" onSubmit={submit}>
-      <div className="modal-head"><div><span className="eyebrow">PDF → NGÂN HÀNG CÂU HỎI</span><h2>Tạo quiz và phân chương</h2></div><button type="button" disabled={busy} onClick={onClose}>×</button></div>
+      <div className="modal-head"><div><span className="eyebrow">PDF → NGÂN HÀNG CÂU HỎI</span><h2>Tạo câu hỏi và quiz đầy đủ</h2></div><button type="button" disabled={busy} onClick={onClose}>×</button></div>
       <div className="selected-course">Khóa học: <strong>{courseTitle}</strong><br />Nguồn: <strong>{sourceDocument.name}</strong></div>
       <label>Tên quiz<input name="title" defaultValue={`Quiz từ ${sourceDocument.name.replace(/\.pdf$/i, "")}`} required disabled={busy} /></label>
       <div className="field-row page-range"><label>Từ trang<input name="startPage" type="number" min="1" defaultValue="1" disabled={busy} /></label><label>Đến trang<input name="endPage" type="number" min="1" placeholder="Đến cuối tài liệu" disabled={busy} /></label></div>
-      <div className="selected-course">Quiz đầy đủ sẽ chứa toàn bộ câu hỏi nhận diện được trong phạm vi trang đã chọn. Learner có thể tự tạo đề ngắn hơn từ ngân hàng sau khi Admin xuất bản.</div>
+      <div className="selected-course">Lần xử lý thành công mới sẽ thay thế bộ câu hỏi cũ của chính PDF này và tạo một quiz đầy đủ hiện hành. Learner có thể tự tạo đề ngắn hơn từ ngân hàng sau khi Admin xuất bản.</div>
       <div className="import-note"><span>✦</span><p>Hệ thống nhận diện chương, câu hỏi và đáp án in đậm. Câu thiếu cấu trúc vẫn được lưu với trang nguồn và đưa vào mục “Cần duyệt” để Admin bổ sung, không làm dừng cả đợt import.</p></div>
       {(busy || progress > 0) && <div className="import-progress" aria-live="polite"><div><span style={{ width: `${progress}%` }} /></div><strong>{progress}%</strong><small>{progressText}</small></div>}
       {error && <div className="form-error">{error}</div>}
-      <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>Hủy</button><button className="primary" disabled={busy}>{busy ? "Đang tạo quiz..." : "Tạo quiz từ PDF"}</button></div>
+      <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>Hủy</button><button className="primary" disabled={busy}>{busy ? "Đang tạo câu hỏi..." : "Tạo câu hỏi & quiz đầy đủ"}</button></div>
     </form>
   </div>;
 }

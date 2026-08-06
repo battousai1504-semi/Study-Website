@@ -81,6 +81,7 @@ export const courseQuizzes = sqliteTable("course_quizzes", {
   createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
   durationMinutes: integer("duration_minutes").notNull().default(0),
   sourceDocumentId: text("source_document_id").references(() => documents.id, { onDelete: "set null" }),
+  isArchived: integer("is_archived", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 }, (table) => [index("idx_course_quizzes_course_id").on(table.courseId)]);

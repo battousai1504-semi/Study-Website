@@ -54,7 +54,7 @@ test("authentication and Admin-owned account lifecycle are server protected", as
 });
 
 test("course documents, question bank and quizzes use D1 and R2 through real routes", async () => {
-  const [bootstrap, content, upload, documents, quiz, imports, editor, practice, access, schema, migration, hosting] = await Promise.all([
+  const [bootstrap, content, upload, documents, quiz, imports, editor, practice, access, schema, accessMigration, dedupeMigration, hosting] = await Promise.all([
     readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/content/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/upload/route.ts", import.meta.url), "utf8"),
@@ -66,6 +66,7 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
     readFile(new URL("../app/api/admin/course-access/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0006_stormy_katie_power.sql", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0007_daily_stone_men.sql", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
   assert.match(bootstrap, /course_quizzes/);
@@ -82,6 +83,9 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
   assert.match(imports, /question_bank_items/);
   assert.match(imports, /\[Cần bổ sung nội dung câu/);
   assert.match(imports, /reviewStatus = invalidStructure/);
+  assert.match(imports, /UPDATE course_questions SET bank_question_id = NULL/);
+  assert.match(imports, /DELETE FROM question_bank_items/);
+  assert.match(imports, /UPDATE course_quizzes SET is_archived = 1/);
   assert.doesNotMatch(imports, /không có cấu trúc hợp lệ/);
   assert.match(practice, /ORDER BY RANDOM\(\) LIMIT/);
   assert.match(practice, /kind, created_by, duration_minutes/);
@@ -90,15 +94,31 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
   assert.match(access, /DELETE FROM enrollments WHERE user_id/);
   assert.match(access, /expires_at/);
   assert.match(bootstrap, /e\.expires_at/);
+  assert.match(bootstrap, /q\.is_archived = 0/);
+  assert.match(bootstrap, /creator\.username AS creatorUsername/);
   assert.match(schema, /questionBankItems/);
   assert.match(schema, /chapterId/);
   assert.match(schema, /isVisibleToLearners/);
   assert.match(schema, /expiresAt/);
-  assert.match(migration, /INSERT OR IGNORE INTO `enrollments`/);
+  assert.match(schema, /isArchived/);
+  assert.match(accessMigration, /INSERT OR IGNORE INTO `enrollments`/);
+  assert.match(dedupeMigration, /DELETE FROM `question_bank_items`/);
+  assert.match(dedupeMigration, /SET `bank_question_id` = NULL/);
+  assert.match(dedupeMigration, /SET `is_archived` = 1/);
   assert.match(editor, /Quiz đã có bài làm/);
   assert.match(editor, /status = 'published'/);
   assert.match(hosting, /"d1": "DB"/);
   assert.match(hosting, /"r2": "DOCUMENTS"/);
+});
+
+test("learner quiz list identifies Admin and learner creators", async () => {
+  const [app, importer] = await Promise.all([
+    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/quiz-import-modal.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(app, /Quiz tạo bởi Admin/);
+  assert.match(app, /Quiz tạo bởi @\$\{quiz\.creatorUsername/);
+  assert.match(importer, /Tạo câu hỏi & quiz đầy đủ/);
 });
 
 test("quiz review supports dynamic answer choices without ineffective move controls", async () => {

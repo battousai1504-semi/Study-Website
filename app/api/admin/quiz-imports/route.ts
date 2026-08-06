@@ -32,9 +32,14 @@ export async function POST(request: Request) {
     if (!document) return Response.json({ error: "Không tìm thấy tài liệu trong khóa học này." }, { status: 404 });
 
     const now = new Date().toISOString();
+    await db.prepare(`
+      UPDATE quiz_import_jobs
+      SET status = 'failed', error_message = 'Đã được thay thế bởi lần import mới.', updated_at = ?
+      WHERE document_id = ? AND status = 'processing'
+    `).bind(now, document.id).run();
     const quiz = await db.prepare(`
-      INSERT INTO course_quizzes (course_id, title, status, kind, created_by, duration_minutes, source_document_id, created_at, updated_at)
-      VALUES (?, ?, 'draft', 'full', ?, 0, ?, ?, ?) RETURNING id
+      INSERT INTO course_quizzes (course_id, title, status, kind, created_by, duration_minutes, source_document_id, is_archived, created_at, updated_at)
+      VALUES (?, ?, 'draft', 'full', ?, 0, ?, 1, ?, ?) RETURNING id
     `).bind(courseId, title, user.id, document.id, now, now).first<{ id: number }>();
     const jobId = crypto.randomUUID();
     await db.prepare(`
@@ -201,6 +206,33 @@ export async function PATCH(request: Request) {
           VALUES (?, ?, ?, ?)
         `).bind(inserted!.id, String(option.content).trim(), option.isCorrect ? 1 : 0, optionIndex)));
       }
+    }
+
+    if (body.complete) {
+      await db.batch([
+        db.prepare(`
+          UPDATE course_questions SET bank_question_id = NULL
+          WHERE bank_question_id IN (
+            SELECT id FROM question_bank_items
+            WHERE source_document_id = ? AND import_job_id IN (
+              SELECT id FROM quiz_import_jobs WHERE document_id = ? AND id != ?
+            )
+          )
+        `).bind(job.documentId, job.documentId, job.id),
+        db.prepare(`
+          DELETE FROM question_bank_items
+          WHERE source_document_id = ? AND import_job_id IN (
+            SELECT id FROM quiz_import_jobs WHERE document_id = ? AND id != ?
+          )
+        `).bind(job.documentId, job.documentId, job.id),
+        db.prepare(`
+          UPDATE course_quizzes SET is_archived = 1, updated_at = ?
+          WHERE source_document_id = ? AND kind = 'full' AND id != ?
+        `).bind(now, job.documentId, job.quizId),
+        db.prepare(`
+          UPDATE course_quizzes SET is_archived = 0, updated_at = ? WHERE id = ?
+        `).bind(now, job.quizId),
+      ]);
     }
 
     const stats = await db.prepare(`

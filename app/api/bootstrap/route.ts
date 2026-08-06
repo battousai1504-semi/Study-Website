@@ -20,6 +20,8 @@ type QuizRow = {
   sourceDocumentId: string | null;
   kind: "full" | "manual" | "practice";
   createdBy: string | null;
+  creatorUsername: string | null;
+  creatorRole: "admin" | "learner" | null;
   durationMinutes: number;
   attemptCount: number;
   importStatus: "processing" | "review" | "failed" | null;
@@ -60,8 +62,8 @@ export async function GET(request: Request) {
          ORDER BY c.position, c.id`;
     const courseBindings = user.role === "admin" ? [] : [user.id, now];
     const quizVisibility = user.role === "admin"
-      ? "WHERE q.kind != 'practice'"
-      : `WHERE q.status = 'published' AND c.status = 'published'
+      ? "WHERE q.kind != 'practice' AND q.is_archived = 0"
+      : `WHERE q.status = 'published' AND c.status = 'published' AND q.is_archived = 0
          AND (q.kind != 'practice' OR q.created_by = ?)
          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                      AND (e.expires_at IS NULL OR e.expires_at > ?))`;
@@ -86,7 +88,7 @@ export async function GET(request: Request) {
           ${user.role === "admin" ? "" : `AND b.review_status = 'ready' AND EXISTS (
             SELECT 1 FROM course_questions cq
             JOIN course_quizzes q ON q.id = cq.quiz_id
-            WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice'
+            WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice' AND q.is_archived = 0
           )`}
         ${user.role === "admin" ? "" : `WHERE c.status = 'published'
           AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
@@ -97,11 +99,13 @@ export async function GET(request: Request) {
       db.prepare(`
         SELECT q.id, q.course_id AS courseId, q.title, q.status, q.kind,
                q.created_by AS createdBy, q.duration_minutes AS durationMinutes,
+               creator.username AS creatorUsername, creator.role AS creatorRole,
                q.source_document_id AS sourceDocumentId,
                (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
                j.status AS importStatus, j.progress AS importProgress,
                j.warning_count AS importWarningCount
         FROM course_quizzes q JOIN courses c ON c.id = q.course_id
+        LEFT JOIN users creator ON creator.id = q.created_by
         LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
         ${quizVisibility}
         ORDER BY q.id DESC

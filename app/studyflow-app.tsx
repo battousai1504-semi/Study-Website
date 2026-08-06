@@ -48,6 +48,8 @@ type Quiz = {
   status: "draft" | "published";
   sourceDocumentId?: string | null;
   kind: "full" | "manual" | "practice";
+  creatorUsername?: string | null;
+  creatorRole?: Role | null;
   durationMinutes: number;
   attemptCount: number;
   importStatus?: "processing" | "review" | "failed" | null;
@@ -420,14 +422,14 @@ function CourseDetail({ course, admin, onBack, onQuiz, onEditQuiz, onGenerate, o
         <div className="panel-head"><div><span className="eyebrow">THƯ VIỆN PDF</span><h2>Tài liệu khóa học</h2></div>{admin && <button className="secondary" onClick={onUpload}>⇧ Tải tài liệu</button>}</div>
         {course.documents.length ? <div className="document-list">{course.documents.map((document) => <div className="document-item" key={document.id}>
           <span>PDF</span><div><strong>{document.name}</strong><small>{formatBytes(document.size)} · {document.createdAt}{admin ? ` · ${document.isVisibleToLearners ? "Learner được xem" : "Chỉ Admin"}` : ""}</small></div>
-          <div className="item-actions"><a href={`/api/documents?id=${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer">Xem</a>{admin && <button className="generate-button" onClick={() => onGenerate(document)}>✦ Tạo quiz</button>}{admin && <button type="button" className={`document-visibility-switch ${document.isVisibleToLearners ? "visible" : "hidden"}`} role="switch" aria-checked={document.isVisibleToLearners} aria-label={`${document.isVisibleToLearners ? "Ẩn" : "Hiện"} tài liệu ${document.name} với learner`} onClick={() => onToggleDocument(document)}><span aria-hidden="true"><i /></span><b>{document.isVisibleToLearners ? "Hiện" : "Ẩn"}</b></button>}</div>
+          <div className="item-actions"><a href={`/api/documents?id=${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer">Xem</a>{admin && <button className="generate-button" onClick={() => onGenerate(document)}>✦ Tạo câu hỏi</button>}{admin && <button type="button" className={`document-visibility-switch ${document.isVisibleToLearners ? "visible" : "hidden"}`} role="switch" aria-checked={document.isVisibleToLearners} aria-label={`${document.isVisibleToLearners ? "Ẩn" : "Hiện"} tài liệu ${document.name} với learner`} onClick={() => onToggleDocument(document)}><span aria-hidden="true"><i /></span><b>{document.isVisibleToLearners ? "Hiện" : "Ẩn"}</b></button>}</div>
           {admin && <button className="icon-danger" onClick={() => onDeleteDocument(document.id)}>×</button>}
         </div>)}</div> : <Empty title="Chưa có tài liệu" copy={admin ? "Tải PDF đầu tiên lên khóa học này." : "Admin chưa tải tài liệu lên."} />}
       </section>
       <section className="panel">
         <div className="panel-head"><div><span className="eyebrow">KIỂM TRA KIẾN THỨC</span><h2>Quiz</h2></div>{admin && <button className="secondary" onClick={onCreateQuiz}>＋ Tạo thủ công</button>}</div>
         {course.quizzes.length ? <div className="quiz-list">{course.quizzes.map((quiz) => <div className="quiz-item" key={quiz.id}>
-          <span>{quiz.status === "published" ? "✓" : "··"}</span><div><strong>{quiz.title}</strong><small>{quiz.questions.length} câu hỏi · {quiz.kind === "practice" ? `Đề cá nhân${quiz.durationMinutes ? ` · ${quiz.durationMinutes} phút` : " · không giới hạn"}` : quiz.kind === "full" ? "Quiz đầy đủ" : "Quiz thủ công"} · {quiz.importStatus === "failed" ? "Import lỗi" : quiz.status === "published" ? "Đang mở" : "Bản nháp"}{quiz.importWarningCount ? ` · ${quiz.importWarningCount} cần duyệt` : ""}</small></div>
+          <span>{quiz.status === "published" ? "✓" : "··"}</span><div><strong>{quiz.title}</strong><small>{quiz.questions.length} câu hỏi · {quiz.kind === "practice" ? `Đề cá nhân${quiz.durationMinutes ? ` · ${quiz.durationMinutes} phút` : " · không giới hạn"}` : quiz.kind === "full" ? "Quiz đầy đủ" : "Quiz thủ công"}{!admin ? ` · ${quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}` : ""} · {quiz.importStatus === "failed" ? "Import lỗi" : quiz.status === "published" ? "Đang mở" : "Bản nháp"}{quiz.importWarningCount ? ` · ${quiz.importWarningCount} cần duyệt` : ""}</small></div>
           {admin ? <button onClick={() => onEditQuiz(quiz.id)}>Chỉnh sửa →</button> : <button onClick={() => onQuiz(quiz)}>Làm bài →</button>}
           {admin && <button className="icon-danger" onClick={() => onDeleteQuiz(quiz)}>×</button>}
         </div>)}</div> : <Empty title="Chưa có quiz" copy={admin ? "Tạo quiz thủ công hoặc trích xuất trực tiếp từ PDF." : "Admin chưa tạo quiz cho khóa học này."} />}
@@ -514,7 +516,7 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
   return <div className="quiz-session">
     <div className="quiz-session-topbar">
       <button className="back-button" onClick={onBack}>← Trở về khóa học</button>
-      <span className="quiz-session-type">{quiz.kind === "practice" ? "Đề luyện tập cá nhân" : "Quiz khóa học"}</span>
+      <span className="quiz-session-type">{quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}</span>
     </div>
     <header className="quiz-session-header">
       <div><span className="eyebrow">KHÔNG GIAN LÀM BÀI</span><h1>{quiz.title}</h1><p>{quiz.questions.length} câu hỏi · {quiz.durationMinutes ? `${quiz.durationMinutes} phút` : "Không giới hạn thời gian"}</p></div>
