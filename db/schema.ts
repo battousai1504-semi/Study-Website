@@ -159,6 +159,19 @@ export const courseQuizResponses = sqliteTable("course_quiz_responses", {
   isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
 }, (table) => [index("idx_course_quiz_responses_attempt_id").on(table.attemptId)]);
 
+export const courseQuizDrafts = sqliteTable("course_quiz_drafts", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  quizId: integer("quiz_id").notNull().references(() => courseQuizzes.id, { onDelete: "cascade" }),
+  answersJson: text("answers_json").notNull().default("{}"),
+  flaggedQuestionIdsJson: text("flagged_question_ids_json").notNull().default("[]"),
+  currentIndex: integer("current_index").notNull().default(0),
+  secondsLeft: integer("seconds_left"),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.quizId] }),
+  index("idx_course_quiz_drafts_user_updated").on(table.userId, table.updatedAt),
+]);
+
 export const quizImportJobs = sqliteTable("quiz_import_jobs", {
   id: text("id").primaryKey(),
   courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),

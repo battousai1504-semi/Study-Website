@@ -17,6 +17,7 @@ const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS course_answer_options (id INTEGER PRIMARY KEY AUTOINCREMENT, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS course_quiz_attempts (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, score INTEGER NOT NULL, total INTEGER NOT NULL, submitted_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS course_quiz_responses (id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT NOT NULL REFERENCES course_quiz_attempts(id) ON DELETE CASCADE, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, selected_option_id INTEGER REFERENCES course_answer_options(id), is_correct INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS course_quiz_drafts (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, answers_json TEXT NOT NULL DEFAULT '{}', flagged_question_ids_json TEXT NOT NULL DEFAULT '[]', current_index INTEGER NOT NULL DEFAULT 0, seconds_left INTEGER, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, quiz_id))`,
   `CREATE TABLE IF NOT EXISTS quiz_import_jobs (id TEXT PRIMARY KEY NOT NULL, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing','review','failed')), progress INTEGER NOT NULL DEFAULT 0, total_pages INTEGER NOT NULL DEFAULT 0, processed_pages INTEGER NOT NULL DEFAULT 0, detected_questions INTEGER NOT NULL DEFAULT 0, warning_count INTEGER NOT NULL DEFAULT 0, error_message TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS enrollments (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, enrolled_at TEXT NOT NULL, expires_at TEXT, PRIMARY KEY(user_id, course_id))`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_token_expires ON sessions(token_hash, expires_at)`,
@@ -31,6 +32,7 @@ const schemaStatements = [
   `CREATE INDEX IF NOT EXISTS idx_course_attempts_user_id ON course_quiz_attempts(user_id, submitted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_course_attempts_quiz_id ON course_quiz_attempts(quiz_id)`,
   `CREATE INDEX IF NOT EXISTS idx_course_quiz_responses_attempt_id ON course_quiz_responses(attempt_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_course_quiz_drafts_user_updated ON course_quiz_drafts(user_id, updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_document_id ON quiz_import_jobs(document_id)`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_quiz_id ON quiz_import_jobs(quiz_id)`,
 ];

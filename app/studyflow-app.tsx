@@ -7,7 +7,7 @@ import PracticeQuizModal from "./practice-quiz-modal";
 
 type Role = "admin" | "learner";
 type Theme = "dark" | "light";
-type View = "home" | "courses" | "learners" | "course";
+type View = "home" | "courses" | "learners" | "progress" | "course";
 type Modal = "new-course" | "edit-course" | "upload" | "new-quiz" | "new-learner" | "edit-learner" | "learner-access" | null;
 
 type User = {
@@ -75,6 +75,29 @@ type Course = {
 };
 type QuizHistory = { id: string; score: number; total: number; submittedAt: string; title: string; courseId: number };
 type AppData = { courses: Course[]; learners: Learner[]; quizHistory: QuizHistory[] };
+type QuizDraft = {
+  answers: Record<number, number>;
+  flaggedQuestionIds: number[];
+  currentIndex: number;
+  secondsLeft: number | null;
+  updatedAt: string;
+};
+type ProgressSummary = { attemptCount: number; correctAnswers: number; totalAnswers: number; accuracy: number };
+type LearnerProgress = {
+  role: "learner";
+  summary: ProgressSummary & { lastStudyAt: string | null; wrongQuestionCount: number };
+  history: { id: string; score: number; total: number; submittedAt: string; quizId: number; title: string; kind: string; courseId: number; courseTitle: string; color: string }[];
+  chapterStats: { courseId: number; courseTitle: string; color: string; chapterId: number; chapterTitle: string; answered: number; correct: number; accuracy: number }[];
+  wrongQuestions: { questionId: number; prompt: string; courseId: number; courseTitle: string; color: string; chapterTitle: string; wrongCount: number; lastAnsweredAt: string }[];
+  drafts: { quizId: number; quizTitle: string; courseId: number; courseTitle: string; answeredCount: number; updatedAt: string }[];
+};
+type AdminProgress = {
+  role: "admin";
+  summary: ProgressSummary & { learnerCount: number };
+  learnerStats: { id: string; username: string; displayName: string; attemptCount: number; correctAnswers: number; totalAnswers: number; accuracy: number; lastStudyAt: string | null }[];
+  chapterStats: { courseId: number; courseTitle: string; color: string; chapterId: number; chapterTitle: string; answered: number; correct: number; accuracy: number }[];
+};
+type ProgressData = LearnerProgress | AdminProgress;
 
 const emptyData: AppData = { courses: [], learners: [], quizHistory: [] };
 
@@ -96,6 +119,7 @@ export default function StudyFlowApp() {
   const [view, setView] = useState<View>("home");
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
+  const [activeDraft, setActiveDraft] = useState<QuizDraft | null>(null);
   const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
   const [importDocument, setImportDocument] = useState<DocumentItem | null>(null);
   const [showPracticeBuilder, setShowPracticeBuilder] = useState(false);
@@ -144,9 +168,17 @@ export default function StudyFlowApp() {
   async function openQuiz(quizId: number, mode: "play" | "edit") {
     setBusy(true);
     try {
-      const quiz = await loadQuiz(quizId);
+      const [quiz, draftPayload] = await Promise.all([
+        loadQuiz(quizId),
+        mode === "play" && user?.role === "learner"
+          ? api<{ draft: QuizDraft | null }>(`/api/quiz-drafts?quizId=${quizId}`)
+          : Promise.resolve({ draft: null }),
+      ]);
       if (mode === "edit") setEditingQuiz(quiz);
-      else setActiveQuiz(quiz);
+      else {
+        setActiveDraft(draftPayload.draft);
+        setActiveQuiz(quiz);
+      }
     } catch (error) {
       showNotice(error instanceof Error ? error.message : "Không thể tải quiz.");
     } finally {
@@ -161,6 +193,7 @@ export default function StudyFlowApp() {
     setView("home");
     setSelectedCourseId(null);
     setActiveQuiz(null);
+    setActiveDraft(null);
     setEditingQuiz(null);
     setImportDocument(null);
     setShowPracticeBuilder(false);
@@ -186,6 +219,7 @@ export default function StudyFlowApp() {
     setSelectedCourseId(course.id);
     setView("course");
     setActiveQuiz(null);
+    setActiveDraft(null);
     setEditingQuiz(null);
     setImportDocument(null);
     setShowPracticeBuilder(false);
@@ -287,15 +321,15 @@ export default function StudyFlowApp() {
 
   const isAdmin = user.role === "admin";
   const nav = isAdmin
-    ? [["home", "⌂", "Tổng quan"], ["courses", "▤", "Khóa học"], ["learners", "♙", "Học viên"]] as const
-    : [["home", "⌂", "Tổng quan"], ["courses", "▤", "Khóa học"]] as const;
+    ? [["home", "⌂", "Tổng quan"], ["courses", "▤", "Khóa học"], ["learners", "♙", "Học viên"], ["progress", "↗", "Báo cáo"]] as const
+    : [["home", "⌂", "Tổng quan"], ["courses", "▤", "Khóa học"], ["progress", "↗", "Tiến độ"]] as const;
 
   return <div className="app-shell">
     <aside className="sidebar">
       <button className="brand" type="button" onClick={() => setView("home")}><span className="brand-mark">S</span><span>study<b>flow</b></span></button>
       <p className="workspace-label">{isAdmin ? "KHÔNG GIAN QUẢN TRỊ" : "KHÔNG GIAN HỌC TẬP"}</p>
       <nav aria-label="Điều hướng chính">
-        {nav.map(([id, icon, label]) => <button type="button" key={id} className={`nav-item ${view === id || (id === "courses" && view === "course") ? "active" : ""}`} onClick={() => { setView(id); setActiveQuiz(null); setEditingQuiz(null); setImportDocument(null); }}><span>{icon}</span>{label}</button>)}
+        {nav.map(([id, icon, label]) => <button type="button" key={id} className={`nav-item ${view === id || (id === "courses" && view === "course") ? "active" : ""}`} onClick={() => { setView(id); setActiveQuiz(null); setActiveDraft(null); setEditingQuiz(null); setImportDocument(null); }}><span>{icon}</span>{label}</button>)}
       </nav>
       <div className="sidebar-grow" />
       <div className="sidebar-note"><span>✦</span><p><strong>Tập trung vào điều cần học.</strong><br />Tài liệu và quiz, không có phần thừa.</p></div>
@@ -312,10 +346,25 @@ export default function StudyFlowApp() {
           ? <AdminCourses data={data} onCreate={() => setModal("new-course")} onOpen={openCourse} onEdit={(course) => { setEditingCourse(course); setModal("edit-course"); }} onDelete={async (course) => { if (confirm(`Xóa khóa học “${course.title}” và toàn bộ tài liệu, quiz?`)) await mutate("/api/admin/content", "DELETE", { entity: "course", id: course.id }, "Đã xóa khóa học.", "courses"); }} />
           : <LearnerCourses courses={data.courses} onOpen={openCourse} />)}
         {view === "learners" && isAdmin && <LearnerManager learners={data.learners} onCreate={() => setModal("new-learner")} onAccess={(learner) => { setEditingLearner(learner); setModal("learner-access"); }} onEdit={(learner) => { setEditingLearner(learner); setModal("edit-learner"); }} onDelete={async (learner) => { if (confirm(`Xóa tài khoản @${learner.username}?`)) await mutate("/api/admin/users", "DELETE", { userId: learner.id }, "Đã xóa tài khoản học viên.", "learners"); }} />}
+        {view === "progress" && <ProgressDashboard role={user.role} courses={data.courses} onOpenQuiz={(quizId, courseId) => { setSelectedCourseId(courseId); setView("course"); void openQuiz(quizId, "play"); }} onRetryWrong={async (courseId) => {
+          setBusy(true);
+          try {
+            const payload = await api<{ quizId: number; questionCount: number }>("/api/learner/wrong-questions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId, questionCount: 40 }) });
+            await refresh("courses");
+            setSelectedCourseId(courseId);
+            setView("course");
+            await openQuiz(payload.quizId, "play");
+            showNotice(`Đã tạo quiz ôn lại ${payload.questionCount} câu sai.`);
+          } catch (error) {
+            showNotice(error instanceof Error ? error.message : "Không thể tạo quiz ôn câu sai.");
+          } finally {
+            setBusy(false);
+          }
+        }} />}
         {view === "course" && selectedCourse && (editingQuiz
           ? <QuizEditor quiz={editingQuiz} chapters={selectedCourse.chapters} onBack={() => setEditingQuiz(null)} onRefresh={async () => { const [quiz] = await Promise.all([loadQuiz(editingQuiz.id), refresh("courses")]); setEditingQuiz(quiz); }} onOpenCopy={(quizId) => { void openQuiz(quizId, "edit"); }} onNotice={showNotice} />
           : activeQuiz
-            ? <QuizPlayer quiz={activeQuiz} onBack={() => setActiveQuiz(null)} onComplete={async () => { await refresh("history"); }} />
+            ? <QuizPlayer quiz={activeQuiz} initialDraft={activeDraft} onBack={() => { setActiveQuiz(null); setActiveDraft(null); }} onComplete={async () => { setActiveDraft(null); await refresh("history"); }} />
             : <CourseDetail course={selectedCourse} admin={isAdmin} onBack={() => setView("courses")} onQuiz={(quiz) => { void openQuiz(quiz.id, "play"); }} onEditQuiz={(quizId) => { void openQuiz(quizId, "edit"); }} onGenerate={setImportDocument} onCreatePractice={() => setShowPracticeBuilder(true)} onUpload={() => setModal("upload")} onCreateQuiz={() => setModal("new-quiz")} onToggleDocument={async (document) => { await mutate("/api/upload", "PATCH", { id: document.id, isVisibleToLearners: !document.isVisibleToLearners }, document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu.", "courses"); }} onDeleteDocument={async (id) => { if (confirm("Xóa tài liệu này?")) await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu.", "courses"); }} onDeleteQuiz={async (quiz) => { if (confirm(`Xóa quiz “${quiz.title}”?`)) await mutate("/api/admin/content", "DELETE", { entity: "quiz", id: quiz.id }, "Đã xóa quiz.", "courses"); }} onDeletePracticeQuiz={async (quiz) => { if (confirm(`Xóa quiz cá nhân “${quiz.title}”?\n\nQuiz sẽ biến mất khỏi danh sách, nhưng lịch sử kết quả của bạn vẫn được giữ.`)) await mutate("/api/learner/practice-quizzes", "DELETE", { quizId: quiz.id }, "Đã xóa quiz cá nhân.", "courses"); }} />)}
       </div>
     </main>
@@ -323,7 +372,7 @@ export default function StudyFlowApp() {
     {notice && <div className="toast" role="status">{notice}</div>}
     {modal && <EditorModal type={modal} course={selectedCourse ?? editingCourse} courses={data.courses} learner={editingLearner} busy={busy} onClose={() => { setModal(null); setEditingCourse(null); setEditingLearner(null); }} onSubmit={submitModal} />}
     {importDocument && selectedCourse && <QuizImportModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} sourceDocument={importDocument} onClose={() => setImportDocument(null)} onComplete={async (quizId, message) => { const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]); setImportDocument(null); setEditingQuiz(quiz); showNotice(message); }} />}
-    {showPracticeBuilder && selectedCourse && <PracticeQuizModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} chapters={selectedCourse.chapters} totalQuestions={selectedCourse.bankQuestionCount} onClose={() => setShowPracticeBuilder(false)} onComplete={async (quizId, message) => { const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]); setShowPracticeBuilder(false); setActiveQuiz(quiz); showNotice(message); }} />}
+    {showPracticeBuilder && selectedCourse && <PracticeQuizModal courseId={selectedCourse.id} courseTitle={selectedCourse.title} chapters={selectedCourse.chapters} totalQuestions={selectedCourse.bankQuestionCount} onClose={() => setShowPracticeBuilder(false)} onComplete={async (quizId, message) => { const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]); setShowPracticeBuilder(false); setActiveDraft(null); setActiveQuiz(quiz); showNotice(message); }} />}
   </div>;
 }
 
@@ -405,6 +454,89 @@ function LearnerCourses({ courses, onOpen }: { courses: Course[]; onOpen: (cours
   return <><PageHeading eyebrow="THƯ VIỆN HỌC TẬP" title="Khóa học đang mở" copy="Tất cả tài liệu và quiz được sắp xếp theo từng khóa học." />{courses.length ? <div className="course-grid">{courses.map((course) => <CourseCard key={course.id} course={course} onOpen={() => onOpen(course)} />)}</div> : <Empty title="Chưa có khóa học" copy="Hãy quay lại sau khi Admin xuất bản nội dung." />}</>;
 }
 
+function ProgressDashboard({ role, courses, onOpenQuiz, onRetryWrong }: {
+  role: Role;
+  courses: Course[];
+  onOpenQuiz: (quizId: number, courseId: number) => void;
+  onRetryWrong: (courseId: number) => Promise<void>;
+}) {
+  const [progress, setProgress] = useState<ProgressData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retryingCourseId, setRetryingCourseId] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api<ProgressData>("/api/progress")
+      .then((payload) => { if (!cancelled) setProgress(payload); })
+      .catch((caught) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Không thể tải tiến độ."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [role]);
+  if (loading) return <section className="panel progress-loading"><span className="eyebrow">ĐANG TỔNG HỢP</span><h2>Đang tải tiến độ học tập...</h2></section>;
+  if (error || !progress) return <><PageHeading eyebrow="TIẾN ĐỘ HỌC TẬP" title="Chưa thể tải báo cáo" copy={error || "Vui lòng thử lại sau."} /><div className="form-error">{error}</div></>;
+
+  if (progress.role === "admin") {
+    return <>
+      <PageHeading eyebrow="BÁO CÁO HỌC TẬP" title="Toàn cảnh tiến độ learner" copy="Theo dõi mức độ tham gia, độ chính xác và những chương đang gây khó khăn cho học viên." />
+      <div className="progress-stat-grid">
+        <ProgressStat value={progress.summary.learnerCount} label="Learner" note="Tài khoản trong hệ thống" />
+        <ProgressStat value={progress.summary.attemptCount} label="Lượt làm quiz" note="Tất cả kết quả đã nộp" />
+        <ProgressStat value={`${progress.summary.accuracy}%`} label="Độ chính xác" note={`${progress.summary.correctAnswers}/${progress.summary.totalAnswers} câu`} />
+      </div>
+      <div className="progress-layout">
+        <section className="panel progress-section progress-wide">
+          <div className="progress-section-head"><div><span className="eyebrow">THEO DÕI LEARNER</span><h2>Kết quả từng học viên</h2></div><b>{progress.learnerStats.length} learner</b></div>
+          {progress.learnerStats.length ? <div className="progress-table">
+            <div className="progress-table-head"><span>Học viên</span><span>Lượt làm</span><span>Độ chính xác</span><span>Hoạt động gần nhất</span></div>
+            {progress.learnerStats.map((learner) => <div className="progress-table-row" key={learner.id}><span><strong>{learner.displayName}</strong><small>@{learner.username}</small></span><b>{learner.attemptCount}</b><span className="accuracy-cell"><i><em style={{ width: `${learner.accuracy}%` }} /></i><strong>{learner.accuracy}%</strong></span><span>{learner.lastStudyAt ? new Date(learner.lastStudyAt).toLocaleString("vi-VN") : "Chưa làm quiz"}</span></div>)}
+          </div> : <Empty title="Chưa có dữ liệu" copy="Báo cáo sẽ xuất hiện sau khi learner nộp quiz đầu tiên." />}
+        </section>
+        <ChapterProgressList chapters={progress.chapterStats} title="Hiệu quả theo chương" />
+      </div>
+    </>;
+  }
+
+  const wrongCourses = courses.map((course) => ({
+    ...course,
+    wrongCount: progress.wrongQuestions.filter((question) => question.courseId === course.id).length,
+  })).filter((course) => course.wrongCount > 0);
+  return <>
+    <PageHeading eyebrow="TIẾN ĐỘ CỦA BẠN" title="Học có định hướng, ôn đúng chỗ sai" copy="Xem toàn bộ lịch sử, nhận diện chương còn yếu và tiếp tục chính xác bài quiz đang làm dở." />
+    <div className="progress-stat-grid learner-progress-stats">
+      <ProgressStat value={progress.summary.attemptCount} label="Quiz đã làm" note={progress.summary.lastStudyAt ? `Gần nhất ${new Date(progress.summary.lastStudyAt).toLocaleDateString("vi-VN")}` : "Chưa có kết quả"} />
+      <ProgressStat value={`${progress.summary.accuracy}%`} label="Độ chính xác" note={`${progress.summary.correctAnswers}/${progress.summary.totalAnswers} câu trả lời`} />
+      <ProgressStat value={progress.summary.wrongQuestionCount} label="Câu cần ôn" note="Câu sai gần nhất chưa sửa được" tone="warning" />
+    </div>
+
+    {progress.drafts.length > 0 && <section className="panel progress-section draft-section">
+      <div className="progress-section-head"><div><span className="eyebrow">BÀI ĐANG LÀM DỞ</span><h2>Tiếp tục từ đúng vị trí đã dừng</h2></div><b>Tự động lưu</b></div>
+      <div className="draft-grid">{progress.drafts.map((draft) => <button key={draft.quizId} type="button" onClick={() => onOpenQuiz(draft.quizId, draft.courseId)}><span>↗</span><div><small>{draft.courseTitle}</small><strong>{draft.quizTitle}</strong><em>{draft.answeredCount} câu đã trả lời · lưu {new Date(draft.updatedAt).toLocaleString("vi-VN")}</em></div><b>Tiếp tục →</b></button>)}</div>
+    </section>}
+
+    <div className="progress-layout">
+      <ChapterProgressList chapters={progress.chapterStats} title="Kết quả theo từng chương" />
+      <section className="panel progress-section wrong-section">
+        <div className="progress-section-head"><div><span className="eyebrow">SỔ CÂU SAI</span><h2>Ôn lại phần còn nhầm</h2></div><b>{progress.wrongQuestions.length} câu</b></div>
+        {wrongCourses.length ? <div className="wrong-course-actions">{wrongCourses.map((course) => <article key={course.id}><i style={{ background: course.color }}>{course.code.slice(0, 2)}</i><span><strong>{course.title}</strong><small>{course.wrongCount} câu cần ôn lại</small></span><button type="button" disabled={retryingCourseId !== null} onClick={async () => { setRetryingCourseId(course.id); await onRetryWrong(course.id); setRetryingCourseId(null); }}>{retryingCourseId === course.id ? "Đang tạo..." : "Luyện câu sai →"}</button></article>)}</div> : <Empty title="Không còn câu sai" copy="Tuyệt vời! Những câu bạn từng làm sai gần nhất đều đã được trả lời đúng." />}
+        {progress.wrongQuestions.length > 0 && <div className="wrong-question-preview">{progress.wrongQuestions.slice(0, 6).map((question) => <div key={`${question.courseId}-${question.questionId}`}><span style={{ background: question.color }} /><p><small>{question.courseTitle} · {question.chapterTitle}</small><strong>{question.prompt}</strong><em>Đã sai {question.wrongCount} lần</em></p></div>)}</div>}
+      </section>
+    </div>
+
+    <section className="panel progress-section history-section">
+      <div className="progress-section-head"><div><span className="eyebrow">LỊCH SỬ QUIZ</span><h2>Các lần làm bài gần đây</h2></div><b>{progress.history.length} kết quả</b></div>
+      {progress.history.length ? <div className="history-timeline">{progress.history.map((attempt) => { const accuracy = attempt.total ? Math.round((attempt.score / attempt.total) * 100) : 0; return <article key={attempt.id}><i style={{ background: attempt.color }} /><div><small>{attempt.courseTitle}</small><strong>{attempt.title}</strong><em>{new Date(attempt.submittedAt).toLocaleString("vi-VN")}</em></div><span><strong>{attempt.score}/{attempt.total}</strong><small>{accuracy}% chính xác</small></span></article>; })}</div> : <Empty title="Chưa có lịch sử" copy="Kết quả quiz đầu tiên của bạn sẽ xuất hiện tại đây." />}
+    </section>
+  </>;
+}
+
+function ProgressStat({ value, label, note, tone = "default" }: { value: string | number; label: string; note: string; tone?: "default" | "warning" }) {
+  return <article className={`progress-stat ${tone}`}><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
+}
+
+function ChapterProgressList({ chapters, title }: { chapters: { courseId: number; courseTitle: string; color: string; chapterId: number; chapterTitle: string; answered: number; correct: number; accuracy: number }[]; title: string }) {
+  return <section className="panel progress-section chapter-progress-section"><div className="progress-section-head"><div><span className="eyebrow">THEO CHƯƠNG</span><h2>{title}</h2></div><b>{chapters.length} chương</b></div>{chapters.length ? <div className="chapter-progress-list">{chapters.map((chapter) => <article key={`${chapter.courseId}-${chapter.chapterId}`}><span style={{ background: chapter.color }} /><div><small>{chapter.courseTitle}</small><strong>{chapter.chapterTitle}</strong><i><em style={{ width: `${chapter.accuracy}%` }} /></i></div><b>{chapter.accuracy}%<small>{chapter.correct}/{chapter.answered} câu</small></b></article>)}</div> : <Empty title="Chưa có dữ liệu theo chương" copy="Hãy hoàn thành một quiz để bắt đầu theo dõi." />}</section>;
+}
+
 function AdminCourses({ data, onCreate, onOpen, onEdit, onDelete }: { data: AppData; onCreate: () => void; onOpen: (course: Course) => void; onEdit: (course: Course) => void; onDelete: (course: Course) => void }) {
   return <><PageHeading eyebrow="QUẢN LÝ HỌC LIỆU" title="Khóa học" copy="Mỗi khóa học chứa trực tiếp tài liệu PDF và quiz — đúng với cấu trúc gọn của giai đoạn đầu." action={<button className="primary" onClick={onCreate}>＋ Tạo khóa học</button>} />{data.courses.length ? <div className="course-grid admin-course-grid">{data.courses.map((course) => <CourseCard key={course.id} course={course} onOpen={() => onOpen(course)} admin actions={<><button onClick={() => onEdit(course)}>Sửa</button><button className="danger-link" onClick={() => onDelete(course)}>Xóa</button></>} />)}</div> : <Empty title="Chưa có khóa học" copy="Tạo khóa học đầu tiên, sau đó tải PDF và tạo quiz." />}</>;
 }
@@ -465,16 +597,43 @@ function LearnerManager({ learners, onCreate, onAccess, onEdit, onDelete }: { le
   return <><PageHeading eyebrow="QUẢN LÝ TÀI KHOẢN" title="Học viên" copy="Tạo tài khoản, sau đó cấp riêng từng khóa học và thời hạn sử dụng cho learner." action={<button className="primary" onClick={onCreate}>＋ Tạo learner</button>} /><section className="panel learner-table"><div className="table-head"><span>HỌC VIÊN</span><span>TÀI KHOẢN</span><span>NGÀY TẠO</span><span>BẢO MẬT</span><span>TRẠNG THÁI</span><span></span></div>{learners.length ? learners.map((learner) => <div className="learner-row" key={learner.id}><span className="learner-name"><i>{learner.displayName.slice(0, 1).toUpperCase()}</i><strong>{learner.displayName}</strong></span><span>@{learner.username}</span><span>{new Date(learner.createdAt).toLocaleDateString("vi-VN")}</span><span><b className={learner.mustChangePassword ? "pending" : "ready"}>{learner.mustChangePassword ? "Chờ đổi mật khẩu" : "Đã bảo mật"}</b></span><span><b className={learner.isActive ? "ready" : "disabled"}>{learner.isActive ? "Hoạt động" : "Đã khóa"}</b></span><span className="row-actions"><button className="access-link" onClick={() => onAccess(learner)}>Khóa học ({learner.courseAccess.length})</button><button onClick={() => onEdit(learner)}>Sửa</button><button className="danger-link" onClick={() => onDelete(learner)}>Xóa</button></span></div>) : <Empty title="Chưa có learner" copy="Nhập họ tên và username để tạo học viên đầu tiên." />}</section></>;
 }
 
-function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => void; onComplete: () => Promise<void> }) {
-  const [answers, setAnswers] = useState<Record<number, number>>({});
-  const answersRef = useRef<Record<number, number>>({});
+function QuizPlayer({ quiz, initialDraft, onBack, onComplete }: { quiz: Quiz; initialDraft: QuizDraft | null; onBack: () => void; onComplete: () => Promise<void> }) {
+  const initialAnswers = initialDraft?.answers ?? {};
+  const [answers, setAnswers] = useState<Record<number, number>>(initialAnswers);
+  const answersRef = useRef<Record<number, number>>(initialAnswers);
   const submittedRef = useRef(false);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [flaggedQuestions, setFlaggedQuestions] = useState<Set<number>>(new Set());
+  const initialIndex = Math.min(Math.max(initialDraft?.currentIndex ?? 0, 0), Math.max(quiz.questions.length - 1, 0));
+  const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const currentIndexRef = useRef(initialIndex);
+  const initialFlags = new Set(initialDraft?.flaggedQuestionIds ?? []);
+  const [flaggedQuestions, setFlaggedQuestions] = useState<Set<number>>(initialFlags);
+  const flaggedQuestionsRef = useRef(initialFlags);
   const [result, setResult] = useState<{ score: number; total: number; responses: { questionId: number; correctIndex: number; isCorrect: boolean }[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [secondsLeft, setSecondsLeft] = useState(Math.max(0, quiz.durationMinutes * 60));
+  const initialSeconds = quiz.durationMinutes ? Math.max(0, initialDraft?.secondsLeft ?? quiz.durationMinutes * 60) : 0;
+  const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
+  const secondsLeftRef = useRef(initialSeconds);
+  const persistDraft = useCallback(async () => {
+    if (submittedRef.current) return;
+    try {
+      await api("/api/quiz-drafts", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          quizId: quiz.id,
+          answers: answersRef.current,
+          flaggedQuestionIds: [...flaggedQuestionsRef.current],
+          currentIndex: currentIndexRef.current,
+          secondsLeft: quiz.durationMinutes ? secondsLeftRef.current : null,
+          clientUpdatedAt: new Date().toISOString(),
+        }),
+        keepalive: true,
+      });
+    } catch {
+      // Autosave retries on the next interaction or heartbeat.
+    }
+  }, [quiz.durationMinutes, quiz.id]);
   const submit = useCallback(async () => {
     if (submittedRef.current) return;
     submittedRef.current = true;
@@ -487,14 +646,27 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
     finally { setBusy(false); }
   }, [onComplete, quiz.id, quiz.questions]);
   useEffect(() => {
+    if (result || submittedRef.current) return;
+    const saveTimer = window.setTimeout(() => { void persistDraft(); }, 650);
+    return () => window.clearTimeout(saveTimer);
+  }, [answers, currentIndex, flaggedQuestions, persistDraft, result]);
+  useEffect(() => {
+    if (result) return;
+    const heartbeat = window.setInterval(() => { void persistDraft(); }, 10000);
+    return () => window.clearInterval(heartbeat);
+  }, [persistDraft, result]);
+  useEffect(() => {
     if (!quiz.durationMinutes || result) return;
     const timer = window.setInterval(() => setSecondsLeft((current) => {
       if (current <= 1) {
         window.clearInterval(timer);
+        secondsLeftRef.current = 0;
         queueMicrotask(() => void submit());
         return 0;
       }
-      return current - 1;
+      const next = current - 1;
+      secondsLeftRef.current = next;
+      return next;
     }), 1000);
     return () => window.clearInterval(timer);
   }, [quiz.durationMinutes, result, submit]);
@@ -508,11 +680,14 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
       const next = new Set(current);
       if (next.has(questionId)) next.delete(questionId);
       else next.add(questionId);
+      flaggedQuestionsRef.current = next;
       return next;
     });
   }
   function moveTo(index: number) {
-    setCurrentIndex(Math.min(Math.max(index, 0), Math.max(quiz.questions.length - 1, 0)));
+    const next = Math.min(Math.max(index, 0), Math.max(quiz.questions.length - 1, 0));
+    currentIndexRef.current = next;
+    setCurrentIndex(next);
   }
   function requestSubmit() {
     const unanswered = quiz.questions.length - Object.keys(answersRef.current).length;
@@ -523,11 +698,17 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
     answersRef.current = {};
     submittedRef.current = false;
     setAnswers({});
-    setFlaggedQuestions(new Set());
+    const emptyFlags = new Set<number>();
+    flaggedQuestionsRef.current = emptyFlags;
+    setFlaggedQuestions(emptyFlags);
+    currentIndexRef.current = 0;
     setCurrentIndex(0);
-    setSecondsLeft(Math.max(0, quiz.durationMinutes * 60));
+    const resetSeconds = Math.max(0, quiz.durationMinutes * 60);
+    secondsLeftRef.current = resetSeconds;
+    setSecondsLeft(resetSeconds);
     setResult(null);
     setError("");
+    void api("/api/quiz-drafts", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ quizId: quiz.id }) }).catch(() => undefined);
   }
   if (result) return <><button className="back-button" onClick={onBack}>← Trở về khóa học</button><section className="quiz-result"><div className="result-score"><strong>{result.score}/{result.total}</strong><span>câu chính xác</span></div><div><span className="eyebrow">KẾT QUẢ QUIZ</span><h1>{result.score === result.total ? "Xuất sắc — bạn đã nắm rất chắc!" : "Hoàn thành rồi, xem lại phần còn nhầm nhé."}</h1><p>Bạn đã trả lời đúng {result.score} trên tổng số {result.total} câu hỏi.</p><div className="result-actions"><button className="secondary" onClick={restartQuiz}>Làm lại quiz</button><button className="primary" onClick={onBack}>Về khóa học</button></div></div></section><div className="question-list quiz-review-list">{quiz.questions.map((question, index) => { const response = result.responses.find((item) => item.questionId === question.id); return <article className={`question-card ${response?.isCorrect ? "correct" : "wrong"}`} key={question.id}><span className="eyebrow">CÂU {index + 1}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span><h2>{question.prompt}</h2><p>Bạn chọn: <strong>{question.options[answers[question.id]] ?? "Chưa trả lời"}</strong></p>{response && !response.isCorrect && <p>Đáp án đúng: <strong>{question.options[response.correctIndex]}</strong></p>}{question.explanation && <div className="explanation"><strong>Giải thích</strong><br />{question.explanation}</div>}</article>; })}</div></>;
   const minutes = Math.floor(secondsLeft / 60);
@@ -538,7 +719,7 @@ function QuizPlayer({ quiz, onBack, onComplete }: { quiz: Quiz; onBack: () => vo
   if (!currentQuestion) return <><button className="back-button" onClick={onBack}>← Trở về khóa học</button><Empty title="Quiz chưa có câu hỏi" copy="Admin cần bổ sung câu hỏi trước khi learner có thể làm bài." /></>;
   return <div className="quiz-session">
     <div className="quiz-session-topbar">
-      <button className="back-button" onClick={onBack}>← Trở về khóa học</button>
+      <button className="back-button" onClick={() => { void persistDraft().finally(onBack); }}>← Lưu & trở về khóa học</button>
       <span className="quiz-session-type">{quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}</span>
     </div>
     <header className="quiz-session-header">

@@ -66,6 +66,12 @@ export async function POST(request: Request) {
         VALUES (?, ?, ?, ?)
       `).bind(attemptId, response.questionId, response.selectedOptionId, response.isCorrect ? 1 : 0)),
     ]);
+    try {
+      await db.prepare("DELETE FROM course_quiz_drafts WHERE user_id = ? AND quiz_id = ?")
+        .bind(user.id, body.quizId).run();
+    } catch (draftCleanupError) {
+      console.error("Unable to clear submitted quiz draft", draftCleanupError);
+    }
     return Response.json({ id: attemptId, score, total: questionIds.length, responses });
   } catch (error) {
     if (error instanceof Response) return error;

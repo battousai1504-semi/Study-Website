@@ -6,8 +6,11 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "prepare:local-db": "node scripts/prepare-local-db.mjs",
+    "predev": "npm run prepare:local-db",
     "dev": "vinext dev",
     "build": "vinext build",
+    "prestart": "npm run prepare:local-db",
     "start": "node scripts/start-local.mjs",
     "test": "npm run build && node --experimental-strip-types --test tests/rendered-html.test.mjs tests/pdf-parser.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",

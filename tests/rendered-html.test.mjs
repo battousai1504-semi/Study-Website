@@ -187,3 +187,43 @@ test("performance hotfix keeps schema work out of requests and loads quiz detail
   assert.match(imports, /courseQuestionResults = await db\.batch/);
   assert.match(importModal, /const batchSize = 40/);
 });
+
+test("v1.5 tracks progress, resumes drafts and creates focused wrong-answer quizzes", async () => {
+  const [app, styles, schema, setup, migration, drafts, progress, wrongQuestions, attempts, packageJson, localSetup, localSchema] = await Promise.all([
+    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/setup.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0009_gray_mach_iv.sql", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quiz-drafts/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/progress/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/learner/wrong-questions/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+    readFile(new URL("../scripts/prepare-local-db.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../scripts/local-schema.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(app, /ProgressDashboard/);
+  assert.match(app, /\/api\/progress/);
+  assert.match(app, /\/api\/quiz-drafts/);
+  assert.match(app, /\/api\/learner\/wrong-questions/);
+  assert.match(app, /clientUpdatedAt/);
+  assert.match(styles, /\.progress-stat-grid/);
+  assert.match(styles, /\.wrong-question-preview/);
+  assert.match(schema, /courseQuizDrafts/);
+  assert.match(setup, /CREATE TABLE IF NOT EXISTS course_quiz_drafts/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS `course_quiz_drafts`/);
+  assert.match(drafts, /ON CONFLICT\(user_id, quiz_id\) DO UPDATE/);
+  assert.match(drafts, /submitted_at >= \?/);
+  assert.match(progress, /ROW_NUMBER\(\) OVER/);
+  assert.match(progress, /wrongQuestionCount/);
+  assert.match(wrongQuestions, /Ôn câu sai/);
+  assert.match(wrongQuestions, /QUESTION_BATCH_SIZE = 40/);
+  assert.match(attempts, /DELETE FROM course_quiz_drafts/);
+  assert.match(attempts, /catch \(draftCleanupError\)/);
+  assert.ok(attempts.indexOf("DELETE FROM course_quiz_drafts") > attempts.indexOf("await db.batch(["));
+  assert.match(packageJson, /"predev": "npm run prepare:local-db"/);
+  assert.match(packageJson, /"prestart": "npm run prepare:local-db"/);
+  assert.match(localSetup, /d1[\s\S]*execute[\s\S]*--local/);
+  assert.match(localSchema, /CREATE TABLE IF NOT EXISTS course_quiz_drafts/);
+});
