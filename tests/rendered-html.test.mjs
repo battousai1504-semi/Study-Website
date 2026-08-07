@@ -142,7 +142,7 @@ test("document visibility uses a persistent switch and quiz navigation preserves
   assert.doesNotMatch(app, /window\.scrollTo/);
 });
 
-test("learners can only archive practice quizzes they created", async () => {
+test("learners archive their practice quizzes and failed empty quizzes are cleaned safely", async () => {
   const [app, practice] = await Promise.all([
     readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
@@ -153,7 +153,7 @@ test("learners can only archive practice quizzes they created", async () => {
   assert.match(practice, /export async function DELETE/);
   assert.match(practice, /kind = 'practice' AND created_by = \?/);
   assert.match(practice, /UPDATE course_quizzes SET is_archived = 1/);
-  assert.doesNotMatch(practice, /DELETE FROM course_quizzes/);
+  assert.match(practice, /DELETE FROM course_quizzes WHERE id = \? AND kind = 'practice' AND created_by = \?/);
 });
 
 test("performance hotfix keeps schema work out of requests and loads quiz details lazily", async () => {
@@ -178,8 +178,9 @@ test("performance hotfix keeps schema work out of requests and loads quiz detail
   assert.match(quizDetails, /requireReadyUser/);
   assert.match(app, /\/api\/quizzes\?quizId=/);
   assert.match(app, /refresh\("courses"\)/);
-  assert.match(practice, /INSERT INTO course_questions[\s\S]*SELECT \?, b\.prompt/);
-  assert.doesNotMatch(practice, /for \(const \[position, bankQuestion\]/);
+  assert.match(practice, /QUESTION_INSERT_BATCH_SIZE = 40/);
+  assert.match(practice, /await db\.batch\(questionBatch\.map/);
+  assert.doesNotMatch(practice, /positionCases|idPlaceholders|selectedIds\.flatMap/);
   assert.match(attempts, /await db\.batch\(\[/);
   assert.doesNotMatch(attempts, /SELECT id FROM course_answer_options WHERE question_id/);
   assert.match(imports, /bankResults = await db\.batch/);

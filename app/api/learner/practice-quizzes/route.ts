@@ -10,6 +10,8 @@ type BankQuestionRow = {
   sourceNumber: number | null;
 };
 
+const QUESTION_INSERT_BATCH_SIZE = 40;
+
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
@@ -33,6 +35,15 @@ export async function POST(request: Request) {
         AND (e.expires_at IS NULL OR e.expires_at > ?)
     `).bind(courseId, user.id, new Date().toISOString()).first<{ id: number; title: string }>();
     if (!course) return Response.json({ error: "Bạn chưa được cấp quyền hoặc quyền học khóa này đã hết hạn." }, { status: 403 });
+
+    // Remove incomplete practice quizzes left behind by an interrupted request.
+    await db.prepare(`
+      DELETE FROM course_quizzes
+      WHERE course_id = ? AND kind = 'practice' AND created_by = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM course_questions cq WHERE cq.quiz_id = course_quizzes.id
+        )
+    `).bind(courseId, user.id).run();
 
     if (chapterIds.length) {
       const placeholders = chapterIds.map(() => "?").join(",");
@@ -69,33 +80,47 @@ export async function POST(request: Request) {
       VALUES (?, ?, 'published', 'practice', ?, ?, ?, ?) RETURNING id
     `).bind(courseId, title, user.id, durationMinutes, now, now).first<{ id: number }>();
 
-    const selectedIds = bankQuestions.results.map((question) => question.id);
-    const positionCases = selectedIds.map(() => "WHEN ? THEN ?").join(" ");
-    const idPlaceholders = selectedIds.map(() => "?").join(",");
-    await db.prepare(`
-      INSERT INTO course_questions (
-        quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
-        source_document_id, source_page, source_number, confidence, review_status, warnings
-      )
-      SELECT ?, b.prompt, b.explanation,
-             CASE b.id ${positionCases} ELSE 0 END,
-             b.id, b.chapter_id, b.source_document_id, b.source_page, b.source_number,
-             100, 'ready', '[]'
-      FROM question_bank_items b WHERE b.id IN (${idPlaceholders})
-    `).bind(
-      quiz!.id,
-      ...selectedIds.flatMap((id, position) => [id, position]),
-      ...selectedIds,
-    ).run();
-    await db.prepare(`
-      INSERT INTO course_answer_options (question_id, content, is_correct, position)
-      SELECT cq.id, o.content, o.is_correct, o.position
-      FROM course_questions cq
-      JOIN question_bank_options o ON o.bank_question_id = cq.bank_question_id
-      WHERE cq.quiz_id = ?
-    `).bind(quiz!.id).run();
+    if (!quiz) throw new Error("Practice quiz could not be created.");
 
-    return Response.json({ quizId: quiz!.id, questionCount: bankQuestions.results.length });
+    try {
+      for (let offset = 0; offset < bankQuestions.results.length; offset += QUESTION_INSERT_BATCH_SIZE) {
+        const questionBatch = bankQuestions.results.slice(offset, offset + QUESTION_INSERT_BATCH_SIZE);
+        await db.batch(questionBatch.map((question, batchPosition) => db.prepare(`
+          INSERT INTO course_questions (
+            quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
+            source_document_id, source_page, source_number, confidence, review_status, warnings
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 100, 'ready', '[]')
+        `).bind(
+          quiz.id,
+          question.prompt,
+          question.explanation,
+          offset + batchPosition,
+          question.id,
+          question.chapterId,
+          question.sourceDocumentId,
+          question.sourcePage,
+          question.sourceNumber,
+        )));
+      }
+
+      await db.prepare(`
+        INSERT INTO course_answer_options (question_id, content, is_correct, position)
+        SELECT cq.id, o.content, o.is_correct, o.position
+        FROM course_questions cq
+        JOIN question_bank_options o ON o.bank_question_id = cq.bank_question_id
+        WHERE cq.quiz_id = ?
+      `).bind(quiz.id).run();
+    } catch (error) {
+      try {
+        await db.prepare("DELETE FROM course_quizzes WHERE id = ? AND kind = 'practice' AND created_by = ?")
+          .bind(quiz.id, user.id).run();
+      } catch (cleanupError) {
+        console.error("Unable to clean up incomplete practice quiz", cleanupError);
+      }
+      throw error;
+    }
+
+    return Response.json({ quizId: quiz.id, questionCount: bankQuestions.results.length });
   } catch (error) {
     if (error instanceof Response) return error;
     console.error(error);
