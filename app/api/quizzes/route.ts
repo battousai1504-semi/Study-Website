@@ -122,6 +122,7 @@ export async function GET(request: Request) {
       .sort((left, right) => left.position - right.position || left.id - right.id)
       .map((question) => {
         const options = question.options.sort((left, right) => left.position - right.position);
+        const correctIndices = options.map((opt, index) => opt.isCorrect ? index : -1).filter(i => i !== -1);
         return {
           id: question.id,
           prompt: question.prompt,
@@ -129,8 +130,9 @@ export async function GET(request: Request) {
           options: options.map((option) => option.content),
           chapterId: question.chapterId,
           chapterTitle: question.chapterTitle,
+          isMultipleSelect: correctIndices.length > 1,
           ...(user.role === "admin" ? {
-            answer: options.findIndex((option) => option.isCorrect),
+            answers: correctIndices,
             sourcePage: question.sourcePage,
             sourceNumber: question.sourceNumber,
             confidence: question.confidence,

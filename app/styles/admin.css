@@ -1,0 +1,23 @@
+.learner-table { overflow: hidden; padding: 0; }
+.table-head, .learner-row { display: grid; grid-template-columns: 1.15fr .8fr .7fr .9fr .65fr 1.25fr; align-items: center; gap: 12px; padding: 13px 20px; }
+.table-head { color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 7px; font-weight: 800; letter-spacing: .9px; }
+.learner-row { min-height: 66px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 9px; }
+.learner-row:last-child { border-bottom: 0; }
+.learner-name { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+.learner-name i { width: 34px; height: 34px; display: grid; place-items: center; color: #fff; border-radius: 10px; background: linear-gradient(135deg, #8e6be7, #4e3a84); font-style: normal; }
+.row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px 10px; }
+.row-actions .access-link { padding: 6px 8px; color: #fff; border-radius: 7px; background: var(--purple); }
+
+/* ── Admin Settings ─────────────────────────────────────── */
+.settings-layout { max-width: 560px; }
+.settings-panel { }
+.settings-info { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.settings-info .avatar { width: 46px; height: 46px; flex: 0 0 46px; font-size: 18px; }
+.settings-info > div { display: grid; gap: 3px; }
+.settings-info strong { font-size: 16px; }
+.settings-info small { color: var(--muted); }
+.settings-form label { display: grid; gap: 8px; margin-bottom: 16px; color: var(--muted); font-size: 14px; font-weight: 700; }
+.settings-form input { width: 100%; min-height: 52px; padding: 13px 15px; color: var(--ink); border: 1px solid var(--line); border-radius: 11px; background: var(--surface-2); font-size: 16px; }
+.settings-form input:focus { border-color: var(--purple); outline: none; }
+.settings-form label small { color: var(--muted); font-size: 12px; font-weight: 450; }
+.settings-actions { display: flex; justify-content: flex-end; padding-top: 8px; }

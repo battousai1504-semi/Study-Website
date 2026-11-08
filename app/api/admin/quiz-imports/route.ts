@@ -156,8 +156,8 @@ export async function PATCH(request: Request) {
           options.push({ content: `[Cần bổ sung đáp án ${String.fromCharCode(65 + optionIndex)}]`, isCorrect: false });
         }
         const correctCount = options.filter((option) => option.isCorrect).length;
-        if (correctCount !== 1) {
-          warningSet.add(correctCount > 1 ? "Có nhiều đáp án đang được đánh dấu đúng; Admin cần chọn lại." : "Chưa xác định được đáp án đúng.");
+        if (correctCount === 0) {
+          warningSet.add("Chưa xác định được đáp án đúng.");
           options.forEach((option) => { option.isCorrect = false; });
         }
         const chapterTitle = String(question.chapterTitle ?? "Chưa phân chương").trim().slice(0, 180) || "Chưa phân chương";
@@ -173,7 +173,7 @@ export async function PATCH(request: Request) {
           chapterIds.set(chapterKey, chapterId);
         }
         const confidence = invalidStructure ? 10 : Math.max(0, Math.min(100, Math.round(Number(question.confidence) || 0)));
-        const reviewStatus = invalidStructure || correctCount !== 1 || warningSet.size || question.reviewStatus !== "ready" ? "needs_review" : "ready";
+        const reviewStatus = invalidStructure || correctCount === 0 || warningSet.size || question.reviewStatus !== "ready" ? "needs_review" : "ready";
         const warnings = JSON.stringify([...warningSet].slice(0, 12));
         normalized.push({
           prompt,

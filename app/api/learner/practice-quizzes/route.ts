@@ -105,7 +105,7 @@ export async function POST(request: Request) {
 
       await db.prepare(`
         INSERT INTO course_answer_options (question_id, content, is_correct, position)
-        SELECT cq.id, o.content, o.is_correct, o.position
+        SELECT cq.id, o.content, o.is_correct, ROW_NUMBER() OVER (PARTITION BY cq.id ORDER BY RANDOM()) - 1
         FROM course_questions cq
         JOIN question_bank_options o ON o.bank_question_id = cq.bank_question_id
         WHERE cq.quiz_id = ?

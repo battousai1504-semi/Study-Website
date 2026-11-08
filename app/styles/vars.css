@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+:root {
+  --canvas: #f4f5f8;
+  --surface: #ffffff;
+  --surface-2: #f8f8fb;
+  --surface-3: #eeeff4;
+  --ink: #1d2030;
+  --muted: #74798b;
+  --line: #e2e4eb;
+  --purple: #7657e8;
+  --purple-strong: #5d3fd2;
+  --purple-soft: #eeeafd;
+  --green: #16a085;
+  --red: #d95f6b;
+  --orange: #ee8c51;
+  --shadow: 0 18px 45px rgba(31, 35, 54, .08);
+}
+
+:root[data-theme="dark"] {
+  --canvas: #0d0f16;
+  --surface: #151822;
+  --surface-2: #1b1f2b;
+  --surface-3: #242937;
+  --ink: #f1f2f7;
+  --muted: #979daf;
+  --line: #292e3c;
+  --purple: #9b7cf4;
+  --purple-strong: #b49bff;
+  --purple-soft: #29223f;
+  --green: #45c6a8;
+  --red: #f07983;
+  --orange: #f0a36f;
+  --shadow: 0 22px 55px rgba(0, 0, 0, .28);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { min-width: 320px; scroll-behavior: smooth; }
+body { margin: 0; color: var(--ink); background: var(--canvas); font-family: var(--font-geist-sans), "Segoe UI", sans-serif; }
+button, input, textarea, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid color-mix(in srgb, var(--purple) 35%, transparent); outline-offset: 2px; }
+button { color: inherit; }

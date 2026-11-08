@@ -5,7 +5,7 @@ import "./globals.css";
 const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://studyflow.example"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://studyflow.openai-site.example"),
   title: { default: "StudyFlow — Không gian học tập", template: "%s · StudyFlow" },
   description: "Khóa học, tài liệu và quiz trong một không gian học tập tập trung.",
   openGraph: {

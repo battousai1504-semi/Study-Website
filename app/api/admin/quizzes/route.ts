@@ -14,7 +14,12 @@ async function assertEditable(db: Awaited<ReturnType<typeof requireAdmin>>["db"]
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireAdmin(request);
-    const body = await request.json() as { quizId?: number; action?: "add" | "duplicate-question" | "duplicate-quiz"; questionId?: number };
+    const body = await request.json() as {
+      quizId?: number;
+      action?: "add" | "duplicate-question" | "duplicate-quiz" | "add-from-bank";
+      questionId?: number;
+      bankQuestionIds?: number[];
+    };
     const quizId = Number(body.quizId);
     if (!quizId || !body.action) return Response.json({ error: "Thiếu quiz hoặc thao tác." }, { status: 400 });
 
@@ -72,6 +77,65 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, questionId: inserted!.id });
     }
 
+    if (body.action === "add-from-bank") {
+      const bankQuestionIds = Array.isArray(body.bankQuestionIds)
+        ? body.bankQuestionIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+        : [];
+      if (!bankQuestionIds.length) return Response.json({ error: "Chưa chọn câu hỏi từ ngân hàng." }, { status: 400 });
+
+      const placeholders = bankQuestionIds.map(() => "?").join(",");
+      const bankItems = await db.prepare(`
+        SELECT id, prompt, explanation, chapter_id AS chapterId,
+               source_document_id AS sourceDocumentId, source_page AS sourcePage, source_number AS sourceNumber,
+               confidence, review_status AS reviewStatus, warnings
+        FROM question_bank_items
+        WHERE id IN (${placeholders})
+      `).bind(...bankQuestionIds).all<{
+        id: number; prompt: string; explanation: string; chapterId: number | null;
+        sourceDocumentId: string | null; sourcePage: number | null; sourceNumber: number | null;
+        confidence: number; reviewStatus: string; warnings: string;
+      }>();
+
+      if (!bankItems.results.length) {
+        return Response.json({ error: "Không tìm thấy câu hỏi tương ứng trong ngân hàng." }, { status: 404 });
+      }
+
+      const options = await db.prepare(`
+        SELECT bank_question_id AS bankQuestionId, content, is_correct AS isCorrect, position
+        FROM question_bank_options
+        WHERE bank_question_id IN (${placeholders})
+        ORDER BY bank_question_id, position
+      `).bind(...bankQuestionIds).all<{ bankQuestionId: number; content: string; isCorrect: number; position: number }>();
+
+      const maxPos = await db.prepare("SELECT COALESCE(MAX(position), -1) AS maxPos FROM course_questions WHERE quiz_id = ?")
+        .bind(quizId).first<{ maxPos: number }>();
+      let startPos = (maxPos?.maxPos ?? -1) + 1;
+
+      for (const item of bankItems.results) {
+        const inserted = await db.prepare(`
+          INSERT INTO course_questions (
+            quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
+            source_document_id, source_page, source_number, confidence, review_status, warnings
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+        `).bind(
+          quizId, item.prompt, item.explanation, startPos++, item.id, item.chapterId,
+          item.sourceDocumentId, item.sourcePage, item.sourceNumber, item.confidence,
+          item.reviewStatus, item.warnings
+        ).first<{ id: number }>();
+
+        const itemOptions = options.results.filter((opt) => opt.bankQuestionId === item.id);
+        if (itemOptions.length) {
+          await db.batch(itemOptions.map((opt) => db.prepare(`
+            INSERT INTO course_answer_options (question_id, content, is_correct, position)
+            VALUES (?, ?, ?, ?)
+          `).bind(inserted!.id, opt.content, opt.isCorrect, opt.position)));
+        }
+      }
+
+      await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId).run();
+      return Response.json({ ok: true, addedCount: bankItems.results.length });
+    }
+
     const questionId = Number(body.questionId);
     const source = await db.prepare(`
       SELECT id, prompt, explanation FROM course_questions WHERE id = ? AND quiz_id = ?
@@ -102,7 +166,7 @@ export async function PATCH(request: Request) {
     const { db } = await requireAdmin(request);
     const body = await request.json() as {
       quizId?: number;
-      action?: "question" | "meta" | "publish" | "unpublish" | "move";
+      action?: "question" | "meta" | "publish" | "unpublish" | "move" | "approve";
       questionId?: number;
       title?: string;
       prompt?: string;
@@ -125,7 +189,7 @@ export async function PATCH(request: Request) {
     if (body.action === "publish") {
       const stats = await db.prepare(`
         SELECT COUNT(*) AS total,
-          COALESCE(SUM(CASE WHEN option_count < 2 OR correct_count != 1 OR prompt = '' THEN 1 ELSE 0 END), 0) AS invalid
+          COALESCE(SUM(CASE WHEN option_count < 2 OR correct_count < 1 OR prompt = '' THEN 1 ELSE 0 END), 0) AS invalid
         FROM (
           SELECT q.id, TRIM(q.prompt) AS prompt, COUNT(ao.id) AS option_count,
                  SUM(CASE WHEN ao.is_correct = 1 THEN 1 ELSE 0 END) AS correct_count
@@ -134,7 +198,7 @@ export async function PATCH(request: Request) {
         )
       `).bind(quizId).first<{ total: number; invalid: number }>();
       if (!stats?.total || Number(stats.invalid) > 0) {
-        return Response.json({ error: "Quiz còn câu hỏi thiếu đáp án hoặc chưa chọn đúng một đáp án chính xác." }, { status: 400 });
+        return Response.json({ error: "Quiz còn câu hỏi thiếu đáp án hoặc chưa chọn ít nhất một đáp án chính xác." }, { status: 400 });
       }
       await db.prepare("UPDATE course_quizzes SET status = 'published', updated_at = ? WHERE id = ?").bind(now, quizId).run();
       return Response.json({ ok: true });
@@ -165,11 +229,41 @@ export async function PATCH(request: Request) {
       return Response.json({ ok: true });
     }
 
+    if (body.action === "approve") {
+      const q = await db.prepare("SELECT bank_question_id AS bankQuestionId FROM course_questions WHERE id = ? AND quiz_id = ?")
+        .bind(questionId, quizId).first<{ bankQuestionId: number | null }>();
+      if (!q) return Response.json({ error: "Không tìm thấy câu hỏi." }, { status: 404 });
+
+      await db.prepare(`
+        UPDATE course_questions
+        SET review_status = 'ready', warnings = '[]', confidence = 100
+        WHERE id = ? AND quiz_id = ?
+      `).bind(questionId, quizId).run();
+
+      if (q.bankQuestionId) {
+        await db.prepare(`
+          UPDATE question_bank_items
+          SET review_status = 'ready', warnings = '[]', confidence = 100, updated_at = ?
+          WHERE id = ?
+        `).bind(now, q.bankQuestionId).run();
+      }
+
+      await db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, quizId).run();
+      return Response.json({ ok: true });
+    }
+
     const prompt = String(body.prompt ?? "").trim();
     const options = Array.isArray(body.options) ? body.options.map((option) => String(option).trim()) : [];
-    const answer = Number(body.answer);
-    if (!prompt || options.length < 2 || options.length > 8 || options.some((option) => !option) || !Number.isInteger(answer) || answer < 0 || answer >= options.length) {
-      return Response.json({ error: "Câu hỏi phải có nội dung, 2–8 lựa chọn và đúng một đáp án chính xác." }, { status: 400 });
+    // Convert old `answer: number` format or new `answers: number[]` format
+    let answers: number[] = [];
+    if (Array.isArray((body as any).answers)) {
+      answers = (body as any).answers.map(Number);
+    } else if (typeof body.answer === "number") {
+      answers = [body.answer];
+    }
+    
+    if (!prompt || options.length < 2 || options.length > 8 || options.some((option) => !option) || answers.length === 0 || answers.some((a) => !Number.isInteger(a) || a < 0 || a >= options.length)) {
+      return Response.json({ error: "Câu hỏi phải có nội dung, 2–8 lựa chọn và ít nhất một đáp án chính xác." }, { status: 400 });
     }
     const exists = await db.prepare(`
       SELECT cq.id, cq.bank_question_id AS bankQuestionId, q.course_id AS courseId
@@ -204,7 +298,7 @@ export async function PATCH(request: Request) {
     }
     await db.batch(options.map((option, index) => db.prepare(`
       INSERT INTO question_bank_options (bank_question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
-    `).bind(bankQuestionId, option, index === answer ? 1 : 0, index)));
+    `).bind(bankQuestionId, option, answers.includes(index) ? 1 : 0, index)));
     await db.prepare(`
       UPDATE course_questions SET prompt = ?, explanation = ?, chapter_id = ?, confidence = 100, review_status = 'ready', warnings = '[]'
       WHERE id = ?
@@ -212,7 +306,7 @@ export async function PATCH(request: Request) {
     await db.prepare("DELETE FROM course_answer_options WHERE question_id = ?").bind(questionId).run();
     await db.batch(options.map((option, index) => db.prepare(`
       INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
-    `).bind(questionId, option, index === answer ? 1 : 0, index)));
+    `).bind(questionId, option, answers.includes(index) ? 1 : 0, index)));
     await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId).run();
     return Response.json({ ok: true });
   } catch (error) {

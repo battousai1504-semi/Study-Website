@@ -49,7 +49,7 @@ export async function GET(request: Request) {
     `).bind(user.id, quizId).first<DraftRow>();
     return Response.json({
       draft: draft ? {
-        answers: parseJson<Record<number, number>>(draft.answersJson, {}),
+        answers: parseJson<Record<number, number[]>>(draft.answersJson, {}),
         flaggedQuestionIds: parseJson<number[]>(draft.flaggedQuestionIdsJson, []),
         currentIndex: Number(draft.currentIndex),
         secondsLeft: draft.secondsLeft === null ? null : Number(draft.secondsLeft),
@@ -71,7 +71,7 @@ export async function PUT(request: Request) {
     }
     const body = await request.json() as {
       quizId?: number;
-      answers?: Record<string, number>;
+      answers?: Record<string, number[]>;
       flaggedQuestionIds?: number[];
       currentIndex?: number;
       secondsLeft?: number | null;
@@ -96,12 +96,13 @@ export async function PUT(request: Request) {
       WHERE cq.quiz_id = ? GROUP BY cq.id
     `).bind(quizId).all<{ id: number; optionCount: number }>();
     const optionCounts = new Map(questions.results.map((question) => [question.id, Number(question.optionCount)]));
-    const answers = Object.fromEntries(Object.entries(body.answers ?? {}).flatMap(([rawQuestionId, rawOptionIndex]) => {
+    const answers = Object.fromEntries(Object.entries(body.answers ?? {}).flatMap(([rawQuestionId, rawOptionIndices]) => {
       const questionId = Number(rawQuestionId);
-      const optionIndex = Number(rawOptionIndex);
+      const optionIndices = Array.isArray(rawOptionIndices) ? rawOptionIndices.map(Number) : [];
       const optionCount = optionCounts.get(questionId) ?? 0;
-      return Number.isInteger(questionId) && Number.isInteger(optionIndex) && optionIndex >= 0 && optionIndex < optionCount
-        ? [[questionId, optionIndex]]
+      const validIndices = optionIndices.filter(idx => Number.isInteger(idx) && idx >= 0 && idx < optionCount);
+      return Number.isInteger(questionId) && validIndices.length > 0
+        ? [[questionId, validIndices]]
         : [];
     }));
     const flaggedQuestionIds = [...new Set((body.flaggedQuestionIds ?? []).map(Number)

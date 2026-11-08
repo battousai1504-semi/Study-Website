@@ -14,7 +14,7 @@ test("PDF quiz parser joins wrapped questions and detects the bold answer", () =
   assert.equal(questions.length, 1);
   assert.equal(questions[0].sourceNumber, 12);
   assert.equal(questions[0].sourcePage, 9);
-  assert.equal(questions[0].correctIndex, 2);
+  assert.equal(questions[0].options[2].isCorrect, true);
   assert.equal(questions[0].options.length, 4);
   assert.equal(questions[0].reviewStatus, "ready");
   assert.deepEqual(questions[0].warnings, []);
@@ -27,10 +27,9 @@ test("PDF quiz parser flags ambiguous or incomplete questions for review", () =>
     { text: "B. Phương án hai", boldRatio: 1 },
     { text: "C. Phương án ba" },
   ]);
-  assert.equal(questions[0].correctIndex, null);
+  assert.equal(questions[0].options.filter(o => o.isCorrect).length, 2);
   assert.equal(questions[0].reviewStatus, "needs_review");
   assert.match(questions[0].warnings.join(" "), /3 lựa chọn/);
-  assert.match(questions[0].warnings.join(" "), /nhiều lựa chọn/);
 });
 
 test("PDF quiz parser preserves structurally invalid questions for Admin review", () => {

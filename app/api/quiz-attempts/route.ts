@@ -5,7 +5,7 @@ export async function POST(request: Request) {
     const { db, user } = await requireReadyUser(request);
     const body = await request.json() as {
       quizId?: number;
-      answers?: { questionId: number; optionIndex: number }[];
+      answers?: { questionId: number; optionIndices: number[] }[];
     };
     if (!body.quizId || !Array.isArray(body.answers)) {
       return Response.json({ error: "Bài làm không hợp lệ." }, { status: 400 });
@@ -36,24 +36,28 @@ export async function POST(request: Request) {
 
     const attemptId = crypto.randomUUID();
     let score = 0;
-    const responses: { questionId: number; selectedOptionId: number | null; isCorrect: boolean; correctIndex: number }[] = [];
-    const answers = new Map(body.answers.map((answer) => [Number(answer.questionId), Number(answer.optionIndex)]));
+    const responses: { questionId: number; selectedOptionIds: number[]; isCorrect: boolean; correctIndices: number[] }[] = [];
+    const answers = new Map(body.answers.map((answer) => [Number(answer.questionId), Array.isArray(answer.optionIndices) ? answer.optionIndices.map(Number) : []]));
     const questionIds = [...new Set(options.results.map((option) => option.questionId))];
     for (const questionId of questionIds) {
       const questionOptions = options.results.filter((option) => option.questionId === questionId);
-      const expected = questionOptions.find((option) => Boolean(option.isCorrect));
-      if (!expected) return Response.json({ error: "Quiz có câu hỏi chưa được thiết lập đáp án đúng." }, { status: 400 });
-      const selectedIndex = answers.get(questionId);
-      const selected = Number.isInteger(selectedIndex)
-        ? questionOptions.find((option) => option.optionIndex === selectedIndex) ?? null
-        : null;
-      const isCorrect = selected?.optionId === expected.optionId;
+      const expected = questionOptions.filter((option) => Boolean(option.isCorrect));
+      if (!expected.length) return Response.json({ error: "Quiz có câu hỏi chưa được thiết lập đáp án đúng." }, { status: 400 });
+      
+      const selectedIndices = answers.get(questionId) ?? [];
+      const selectedOptionIds = selectedIndices.map(idx => questionOptions.find(opt => opt.optionIndex === idx)?.optionId).filter((id): id is number => id !== undefined);
+      
+      const expectedOptionIds = expected.map(opt => opt.optionId);
+      // All or nothing matching
+      const isCorrect = selectedOptionIds.length === expectedOptionIds.length && 
+                        selectedOptionIds.every(id => expectedOptionIds.includes(id));
+      
       if (isCorrect) score++;
       responses.push({
         questionId,
-        selectedOptionId: selected?.optionId ?? null,
+        selectedOptionIds,
         isCorrect,
-        correctIndex: expected.optionIndex,
+        correctIndices: expected.map(opt => opt.optionIndex),
       });
     }
     await db.batch([
@@ -62,9 +66,9 @@ export async function POST(request: Request) {
         VALUES (?, ?, ?, ?, ?, ?)
       `).bind(attemptId, user.id, body.quizId, score, questionIds.length, new Date().toISOString()),
       ...responses.map((response) => db.prepare(`
-        INSERT INTO course_quiz_responses (attempt_id, question_id, selected_option_id, is_correct)
-        VALUES (?, ?, ?, ?)
-      `).bind(attemptId, response.questionId, response.selectedOptionId, response.isCorrect ? 1 : 0)),
+        INSERT INTO course_quiz_responses (attempt_id, question_id, selected_option_id, selected_options_json, is_correct)
+        VALUES (?, ?, ?, ?, ?)
+      `).bind(attemptId, response.questionId, response.selectedOptionIds[0] ?? null, JSON.stringify(response.selectedOptionIds), response.isCorrect ? 1 : 0)),
     ]);
     try {
       await db.prepare("DELETE FROM course_quiz_drafts WHERE user_id = ? AND quiz_id = ?")

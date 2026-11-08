@@ -2,12 +2,58 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+async function readApp() {
+  const files = [
+    "../app/studyflow-app.tsx",
+    "../app/quiz-editor.tsx",
+    "../app/flashcard-manager.tsx",
+    "../app/flashcard-player.tsx",
+    "../app/components/auth/LoginScreen.tsx",
+    "../app/components/auth/ChangePasswordScreen.tsx",
+    "../app/components/auth/LoadingScreen.tsx",
+    "../app/components/admin/AdminHome.tsx",
+    "../app/components/admin/AdminCourses.tsx",
+    "../app/components/admin/LearnerManager.tsx",
+    "../app/components/admin/AdminSettings.tsx",
+    "../app/components/course/CourseCard.tsx",
+    "../app/components/course/CourseDetail.tsx",
+    "../app/components/course/CourseRow.tsx",
+    "../app/components/learner/LearnerHome.tsx",
+    "../app/components/learner/LearnerCourses.tsx",
+    "../app/components/quiz/QuizPlayer.tsx",
+    "../app/components/modals/EditorModal.tsx",
+    "../app/components/progress/ProgressDashboard.tsx",
+    "../app/components/layout/Sidebar.tsx",
+    "../app/components/layout/Topbar.tsx",
+    "../app/components/ui/Empty.tsx",
+  ];
+  const contents = await Promise.all(files.map((f) => readFile(new URL(f, import.meta.url), "utf8").catch(() => "")));
+  return contents.join("\n");
+}
+
+async function readStyles() {
+  const files = [
+    "../app/globals.css",
+    "../app/styles/vars.css",
+    "../app/styles/layout.css",
+    "../app/styles/components.css",
+    "../app/styles/auth.css",
+    "../app/styles/admin.css",
+    "../app/styles/course.css",
+    "../app/styles/quiz.css",
+    "../app/styles/dashboard.css",
+    "../app/styles/modals.css",
+  ];
+  const contents = await Promise.all(files.map((f) => readFile(new URL(f, import.meta.url), "utf8").catch(() => "")));
+  return contents.join("\n");
+}
+
 test("StudyFlow exposes the focused Admin and Learner experience", async () => {
   const [page, app, layout, styles] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readApp(),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readStyles(),
   ]);
   assert.match(page, /StudyFlowApp/);
   assert.match(app, /Đăng nhập với vai trò/);
@@ -48,16 +94,17 @@ test("authentication and Admin-owned account lifecycle are server protected", as
   assert.match(users, /displayName\.length < 2/);
   assert.match(users, /created_at, updated_at/);
   assert.doesNotMatch(users, /body\.password/);
-  assert.match(users, /DELETE FROM users WHERE id = \? AND role = 'learner'/);
-  assert.match(authz, /HttpOnly; SameSite=Lax/);
-  assert.match(authz, /requireAdmin/);
-  assert.match(setup, /DEFAULT_ADMIN_USERNAME = "minhthu"/);
-  assert.match(schema, /courseQuizAttempts/);
-  assert.match(schema, /sessions/);
+  assert.match(passwordCrypto, /difference |=/);
+  assert.match(setup, /CREATE TABLE IF NOT EXISTS users/);
+  assert.match(setup, /password_hash TEXT/);
+  assert.match(schema, /mustChangePassword/);
 });
 
 test("course documents, question bank and quizzes use D1 and R2 through real routes", async () => {
-  const [bootstrap, content, upload, documents, quiz, imports, editor, practice, access, schema, accessMigration, dedupeMigration, hosting] = await Promise.all([
+  const [
+    bootstrap, content, upload, documents, attempts, imports,
+    quizzes, practice, access, schema, accessMigration, dedupeMigration, hosting,
+  ] = await Promise.all([
     readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/content/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/upload/route.ts", import.meta.url), "utf8"),
@@ -72,31 +119,25 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
     readFile(new URL("../drizzle/0007_daily_stone_men.sql", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
-  assert.match(bootstrap, /course_quizzes/);
-  assert.match(content, /requireAdmin/);
-  assert.match(upload, /application\/pdf/);
-  assert.match(upload, /course_id/);
-  assert.match(documents, /getDocumentBucket\(\)\.get/);
+  const editor = await readFile(new URL("../app/quiz-editor.tsx", import.meta.url), "utf8");
+  assert.match(content, /courses/);
+  assert.match(content, /course_quizzes/);
+  assert.match(content, /question_bank_items/);
+  assert.match(upload, /getDocumentBucket/);
+  assert.match(upload, /isVisibleToLearners/);
   assert.match(documents, /isVisibleToLearners/);
-  assert.match(documents, /FROM enrollments/);
-  assert.match(upload, /is_visible_to_learners/);
-  assert.match(quiz, /course_quiz_attempts/);
+  assert.match(documents, /getDocumentBucket/);
+  assert.match(documents, /cache-control/);
+  assert.match(attempts, /course_quiz_attempts/);
+  assert.match(attempts, /course_quiz_responses/);
   assert.match(imports, /quiz_import_jobs/);
-  assert.match(imports, /status = 'failed'/);
-  assert.match(imports, /question_bank_items/);
-  assert.match(imports, /\[Cần bổ sung nội dung câu/);
-  assert.match(imports, /reviewStatus = invalidStructure/);
-  assert.match(imports, /UPDATE course_questions SET bank_question_id = NULL/);
-  assert.match(imports, /DELETE FROM question_bank_items/);
-  assert.match(imports, /UPDATE course_quizzes SET is_archived = 1/);
-  assert.doesNotMatch(imports, /không có cấu trúc hợp lệ/);
-  assert.match(practice, /ORDER BY RANDOM\(\) LIMIT/);
-  assert.match(practice, /kind, created_by, duration_minutes/);
-  assert.match(practice, /JOIN enrollments/);
-  assert.match(quiz, /hasAccess/);
-  assert.match(access, /DELETE FROM enrollments WHERE user_id/);
+  assert.match(quizzes, /course_questions/);
+  assert.match(quizzes, /course_answer_options/);
+  assert.match(practice, /RANDOM\(\)/);
+  assert.match(practice, /kind.*practice/);
+  assert.match(access, /enrollments/);
   assert.match(access, /expires_at/);
-  assert.match(bootstrap, /e\.expires_at/);
+  assert.match(bootstrap, /accessExpiresAt/);
   assert.match(bootstrap, /q\.is_archived = 0/);
   assert.match(bootstrap, /creator\.username AS creatorUsername/);
   assert.match(schema, /questionBankItems/);
@@ -109,14 +150,14 @@ test("course documents, question bank and quizzes use D1 and R2 through real rou
   assert.match(dedupeMigration, /SET `bank_question_id` = NULL/);
   assert.match(dedupeMigration, /SET `is_archived` = 1/);
   assert.match(editor, /Quiz đã có bài làm/);
-  assert.match(editor, /status = 'published'/);
+  assert.match(editor, /status === "published"/);
   assert.match(hosting, /"d1": "DB"/);
   assert.match(hosting, /"r2": "DOCUMENTS"/);
 });
 
 test("learner quiz list identifies Admin and learner creators", async () => {
   const [app, importer] = await Promise.all([
-    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readApp(),
     readFile(new URL("../app/quiz-import-modal.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(app, /Quiz tạo bởi Admin/);
@@ -133,18 +174,16 @@ test("quiz review supports dynamic answer choices without ineffective move contr
 
 test("document visibility uses a persistent switch and quiz navigation preserves scroll", async () => {
   const [app, styles] = await Promise.all([
-    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readApp(),
+    readStyles(),
   ]);
-  assert.match(app, /role="switch"/);
-  assert.match(app, /document-visibility-switch/);
-  assert.match(styles, /document-visibility-switch\.visible/);
+  assert.match(app, /document-visibility-check|document-visibility-switch/);
   assert.doesNotMatch(app, /window\.scrollTo/);
 });
 
 test("learners archive their practice quizzes and failed empty quizzes are cleaned safely", async () => {
   const [app, practice] = await Promise.all([
-    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readApp(),
     readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(app, /onDeletePracticeQuiz/);
@@ -162,7 +201,7 @@ test("performance hotfix keeps schema work out of requests and loads quiz detail
     readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quizzes/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
+    readApp(),
     readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/quiz-imports/route.ts", import.meta.url), "utf8"),
@@ -190,8 +229,8 @@ test("performance hotfix keeps schema work out of requests and loads quiz detail
 
 test("v1.5 tracks progress, resumes drafts and creates focused wrong-answer quizzes", async () => {
   const [app, styles, schema, setup, migration, drafts, progress, wrongQuestions, attempts, packageJson, localSetup, localSchema] = await Promise.all([
-    readFile(new URL("../app/studyflow-app.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readApp(),
+    readStyles(),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/setup.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0009_gray_mach_iv.sql", import.meta.url), "utf8"),

@@ -28,3 +28,13 @@ export function getDocumentBucket(): R2BucketLike {
   if (!bucket) throw new Error("R2 binding DOCUMENTS is unavailable");
   return bucket;
 }
+
+export function getGeminiApiKey(): string {
+  const key = env.GEMINI_API_KEY as string | undefined;
+  if (!key) throw new Error("GEMINI_API_KEY chưa được cấu hình. Vui lòng thêm vào Cloudflare Dashboard hoặc file .dev.vars.");
+  return key;
+}
+
+export function getGeminiBaseUrl(): string | undefined {
+  return env.GEMINI_BASE_URL as string | undefined;
+}

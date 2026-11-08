@@ -8,7 +8,7 @@ export type ParsedQuizQuestion = {
   prompt: string;
   explanation: string;
   options: ParsedQuizOption[];
-  correctIndex: number | null;
+  correctIndices: number[];
   sourcePage: number;
   sourceNumber: number | null;
   chapterTitle: string;
@@ -40,6 +40,8 @@ type PdfPage = {
   commonObjs: { get(name: string): LoadedFont };
   getOperatorList(): Promise<unknown>;
   getTextContent(): Promise<{ items: TextItem[] }>;
+  getViewport(options: { scale: number }): { width: number; height: number };
+  render(options: { canvasContext: unknown; viewport: unknown }): { promise: Promise<void> };
 };
 
 type PdfDocument = {
@@ -148,6 +150,39 @@ async function extractLines(pdf: PdfDocument, options: Required<Pick<ParseQuizPd
       group.items.push({ ...item, x, y, bold: isBoldFont(fontCache.get(fontName)) });
     }
 
+    if (content.items.length < 15) {
+      try {
+        const { createWorker } = await import("tesseract.js");
+        const viewport = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement("canvas");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          await page.render({ canvasContext: ctx, viewport }).promise;
+          const worker = await createWorker("vie");
+          const { data: { text } } = await worker.recognize(canvas);
+          await worker.terminate();
+          
+          const ocrLines = text.split('\n').filter(l => l.trim().length > 0);
+          const pageHeight = Math.abs((page.view[3] ?? viewport.height) - (page.view[1] ?? 0));
+          let pseudoY = pageHeight - 50;
+          for (const lineText of ocrLines) {
+            pseudoY -= 20;
+            lines.push({
+              text: lineText,
+              page: pageNumber,
+              y: pseudoY,
+              boldCharacters: 0,
+              totalCharacters: lineText.length,
+            });
+          }
+        }
+      } catch (e) {
+        console.warn("OCR failed on page", pageNumber, e);
+      }
+    }
+
     const pageHeight = Math.abs((page.view[3] ?? 0) - (page.view[1] ?? 0));
     for (const group of groups.sort((left, right) => right.y - left.y)) {
       const joined = joinLine(group.items);
@@ -184,22 +219,27 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
   const explicitIndex = question.explicitAnswer
     ? originalOptions.findIndex((option) => option.label === question.explicitAnswer)
     : -1;
-  let correctIndex: number | null = explicitIndex >= 0 ? explicitIndex : null;
-  if (correctIndex === null && boldCandidates.length === 1) correctIndex = boldCandidates[0];
+  
+  let correctIndices: number[] = [];
+  if (explicitIndex >= 0) {
+    correctIndices = [explicitIndex];
+  } else if (boldCandidates.length > 0) {
+    correctIndices = boldCandidates;
+  }
 
   const prompt = cleanText(question.prompt);
   if (!prompt) warnings.push("Chưa nhận diện được nội dung câu hỏi; Admin cần dò lại từ tài liệu.");
   if (originalOptions.length < 2) warnings.push(`Chỉ nhận diện ${originalOptions.length} lựa chọn; Admin cần bổ sung đáp án.`);
   else if (originalOptions.length !== 4) warnings.push(`Nhận diện ${originalOptions.length} lựa chọn thay vì 4.`);
   if (originalOptions.some((option) => !cleanText(option.content))) warnings.push("Có lựa chọn chưa nhận diện được nội dung.");
-  if (correctIndex === null) {
-    warnings.push(boldCandidates.length > 1 ? "Có nhiều lựa chọn cùng được in đậm." : "Chưa xác định được đáp án đúng.");
+  if (correctIndices.length === 0) {
+    warnings.push("Chưa xác định được đáp án đúng.");
   }
 
   const options = originalOptions.map((option, index) => ({
     label: option.label,
     content: cleanText(option.content) || `[Cần bổ sung đáp án ${option.label}]`,
-    isCorrect: index === correctIndex,
+    isCorrect: correctIndices.includes(index),
   }));
   while (options.length < 2) {
     const label = String.fromCharCode(65 + options.length);
@@ -208,14 +248,14 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
   const invalidStructure = !prompt || originalOptions.length < 2 || originalOptions.some((option) => !cleanText(option.content));
   const confidence = invalidStructure
     ? 0.1
-    : correctIndex === null
-    ? (boldCandidates.length > 1 ? 0.35 : 0.5)
+    : correctIndices.length === 0
+    ? 0.5
     : originalOptions.length === 4 ? 0.99 : 0.9;
   return {
     prompt: prompt || `[Cần bổ sung nội dung câu ${question.sourceNumber ?? "chưa rõ"}]`,
     explanation: "",
     options,
-    correctIndex,
+    correctIndices,
     sourcePage: question.sourcePage,
     sourceNumber: question.sourceNumber,
     chapterTitle: question.chapterTitle,

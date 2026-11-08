@@ -1,0 +1,221 @@
+"use client";
+
+import { useState, useRef, useEffect } from "react";
+import type { Role, Theme } from "@/app/types";
+import ThemeButton from "@/app/components/ui/ThemeButton";
+
+export type TopbarNotification = {
+  id: string;
+  title: string;
+  message: string;
+  time?: string;
+  type: "quiz" | "warning" | "result" | "info";
+  unread?: boolean;
+  onClick?: () => void;
+};
+
+export default function Topbar({
+  role,
+  theme,
+  onTheme,
+  notifications = [],
+  onClearNotifications,
+}: {
+  role: Role;
+  theme: Theme;
+  onTheme: () => void;
+  notifications?: TopbarNotification[];
+  onClearNotifications?: () => void;
+}) {
+  const isAdmin = role === "admin";
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const unreadCount = notifications.filter(n => n.unread !== false).length;
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    if (open) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  return (
+    <header className="topbar" style={{ position: "relative" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <span className="status-dot" />
+        <span>Hệ thống đang hoạt động</span>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", marginLeft: "auto" }}>
+        {/* Notification Bell */}
+        <div style={{ position: "relative" }} ref={panelRef}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setOpen(!open)}
+            aria-label="Thông báo"
+            style={{
+              position: "relative",
+              padding: "6px 12px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "15px",
+              borderRadius: "8px",
+            }}
+          >
+            🔔
+            {unreadCount > 0 && (
+              <span
+                style={{
+                  position: "absolute",
+                  top: "-4px",
+                  right: "-4px",
+                  background: "#ef4444",
+                  color: "#fff",
+                  fontSize: "10px",
+                  fontWeight: 700,
+                  borderRadius: "999px",
+                  padding: "1px 6px",
+                  lineHeight: 1.2,
+                  boxShadow: "0 0 0 2px var(--surface-1, #1e1938)",
+                }}
+              >
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
+          </button>
+
+          {/* Notification Dropdown Panel */}
+          {open && (
+            <div
+              style={{
+                position: "absolute",
+                top: "calc(100% + 8px)",
+                right: 0,
+                width: "340px",
+                maxHeight: "440px",
+                background: "var(--surface-1, #1e1938)",
+                border: "1px solid var(--border)",
+                borderRadius: "12px",
+                boxShadow: "0 16px 40px rgba(0,0,0,0.35)",
+                zIndex: 1000,
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+                animation: "slideIn 0.15s ease-out",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "12px 16px",
+                  borderBottom: "1px solid var(--border)",
+                  background: "var(--surface-2, #261f47)",
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: "14px" }}>Thông báo</strong>
+                  <span style={{ fontSize: "12px", color: "var(--muted)", marginLeft: "6px" }}>
+                    ({unreadCount} mới)
+                  </span>
+                </div>
+                {notifications.length > 0 && onClearNotifications && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearNotifications();
+                      setOpen(false);
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "var(--purple-strong, #a78bfa)",
+                      fontSize: "12px",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    Đã đọc tất cả
+                  </button>
+                )}
+              </div>
+
+              <div style={{ overflowY: "auto", flex: 1, padding: "8px" }}>
+                {notifications.length === 0 ? (
+                  <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--muted)", fontSize: "13px" }}>
+                    <span>✦</span>
+                    <p style={{ marginTop: "6px" }}>Không có thông báo mới.</p>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    {notifications.map((n) => {
+                      const icon =
+                        n.type === "warning"
+                          ? "⚠️"
+                          : n.type === "quiz"
+                          ? "📝"
+                          : n.type === "result"
+                          ? "🏆"
+                          : "ℹ️";
+
+                      return (
+                        <div
+                          key={n.id}
+                          onClick={() => {
+                            if (n.onClick) {
+                              n.onClick();
+                              setOpen(false);
+                            }
+                          }}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: "8px",
+                            background: n.unread !== false ? "rgba(139, 92, 246, 0.08)" : "transparent",
+                            border: "1px solid",
+                            borderColor: n.unread !== false ? "rgba(139, 92, 246, 0.25)" : "transparent",
+                            cursor: n.onClick ? "pointer" : "default",
+                            transition: "background 0.15s ease",
+                            display: "flex",
+                            gap: "10px",
+                            alignItems: "flex-start",
+                          }}
+                        >
+                          <span style={{ fontSize: "16px", marginTop: "2px" }}>{icon}</span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                              <strong style={{ fontSize: "13px", color: "var(--ink)" }}>{n.title}</strong>
+                              {n.time && (
+                                <small style={{ fontSize: "10px", color: "var(--muted)", whiteSpace: "nowrap" }}>
+                                  {n.time}
+                                </small>
+                              )}
+                            </div>
+                            <p style={{ margin: "3px 0 0", fontSize: "12px", color: "var(--muted)", lineHeight: 1.4 }}>
+                              {n.message}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <ThemeButton theme={theme} onClick={onTheme} />
+        <span className="role-pill">{isAdmin ? "ADMIN" : "LEARNER"}</span>
+      </div>
+    </header>
+  );
+}
