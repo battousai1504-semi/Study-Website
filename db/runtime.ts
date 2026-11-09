@@ -38,3 +38,13 @@ export function getGeminiApiKey(): string {
 export function getGeminiBaseUrl(): string | undefined {
   return env.GEMINI_BASE_URL as string | undefined;
 }
+
+export function getGeminiImportModel(): string {
+  return (env.GEMINI_IMPORT_MODEL as string | undefined) || "gemini-flash-latest";
+}
+
+export function getGeminiSolveModels(): string[] {
+  const primary = (env.GEMINI_SOLVE_MODEL as string | undefined)?.trim() || "gemini-3.1-flash-lite";
+  const fallback = (env.GEMINI_SOLVE_FALLBACK_MODEL as string | undefined)?.trim() || "gemini-3.8-flash";
+  return [...new Set([primary, ...(fallback === "none" ? [] : [fallback])])];
+}

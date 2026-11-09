@@ -78,6 +78,13 @@
       "when": 1786673387416,
       "tag": "0010_abnormal_red_wolf",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1794213464551,
+      "tag": "0011_violet_vapor",
+      "breakpoints": true
     }
   ]
 }

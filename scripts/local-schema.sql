@@ -65,3 +65,24 @@ CREATE INDEX IF NOT EXISTS idx_course_flashcards_course_id ON course_flashcards(
 CREATE TABLE IF NOT EXISTS course_flashcard_reviews (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, flashcard_id INTEGER NOT NULL REFERENCES course_flashcards(id) ON DELETE CASCADE, difficulty TEXT NOT NULL CHECK(difficulty IN ('again','hard','good','easy')), next_review_at TEXT NOT NULL, last_reviewed_at TEXT NOT NULL, interval_days INTEGER NOT NULL DEFAULT 0, ease_factor INTEGER NOT NULL DEFAULT 250, PRIMARY KEY(user_id, flashcard_id));
 
 CREATE INDEX IF NOT EXISTS idx_course_flashcard_reviews_next ON course_flashcard_reviews(user_id, next_review_at);
+CREATE TABLE IF NOT EXISTS `quiz_import_ai_batches` (
+	`id` text PRIMARY KEY NOT NULL,
+	`document_id` text NOT NULL,
+	`course_id` integer NOT NULL,
+	`requested_by` text NOT NULL,
+	`status` text DEFAULT 'processing' NOT NULL,
+	`pages_json` text NOT NULL,
+	`model` text NOT NULL,
+	`result_json` text DEFAULT '{}' NOT NULL,
+	`error_message` text DEFAULT '' NOT NULL,
+	`input_tokens` integer DEFAULT 0 NOT NULL,
+	`output_tokens` integer DEFAULT 0 NOT NULL,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`course_id`) REFERENCES `courses`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`requested_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
+);
+
+CREATE INDEX IF NOT EXISTS `idx_quiz_import_ai_document` ON `quiz_import_ai_batches` (`document_id`);
+

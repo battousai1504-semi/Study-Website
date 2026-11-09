@@ -1,4 +1,5 @@
 import { requireUser } from "@/db/authz";
+import type { QuizHistory } from "@/app/types";
 
 type CourseRow = {
   id: number;
@@ -24,6 +25,7 @@ type QuizRow = {
   creatorRole: "admin" | "learner" | null;
   durationMinutes: number;
   attemptCount: number;
+  userAttemptCount: number;
   questionCount: number;
   importStatus: "processing" | "review" | "failed" | null;
   importProgress: number | null;
@@ -88,15 +90,16 @@ export async function GET(request: Request) {
                creator.username AS creatorUsername, creator.role AS creatorRole,
                q.source_document_id AS sourceDocumentId,
                (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
+               (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id = ?) AS userAttemptCount,
                (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id) AS questionCount,
                j.status AS importStatus, j.progress AS importProgress,
-               j.warning_count AS importWarningCount
+               (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id AND cq.review_status = 'needs_review') AS importWarningCount
         FROM course_quizzes q JOIN courses c ON c.id = q.course_id
         LEFT JOIN users creator ON creator.id = q.created_by
         LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
         ${quizVisibility}
         ORDER BY q.id DESC
-      `).bind(...quizBindings).all<QuizRow>() : Promise.resolve({ results: [] as QuizRow[] }),
+      `).bind(user.id, ...quizBindings).all<QuizRow>() : Promise.resolve({ results: [] as QuizRow[] }),
       includeLearners && user.role === "admin"
         ? db.prepare(`
             SELECT id, username, display_name AS displayName,
@@ -108,9 +111,12 @@ export async function GET(request: Request) {
         : Promise.resolve({ results: [] }),
       includeHistory ? db.prepare(`
         SELECT a.id, a.score, a.total, a.submitted_at AS submittedAt, q.title, q.course_id AS courseId
+               ${user.role === "admin" ? ", u.display_name AS learnerName, u.username AS learnerUsername" : ""}
         FROM course_quiz_attempts a JOIN course_quizzes q ON q.id = a.quiz_id
-        WHERE a.user_id = ? ORDER BY a.submitted_at DESC LIMIT 12
-      `).bind(user.id).all<{ id: string; score: number; total: number; submittedAt: string; title: string; courseId: number }>() : Promise.resolve({ results: [] }),
+        JOIN users u ON u.id = a.user_id
+        WHERE ${user.role === "admin" ? "u.role = 'learner'" : "a.user_id = ?"}
+        ORDER BY a.submitted_at DESC, a.id DESC LIMIT 12
+      `).bind(...(user.role === "admin" ? [] : [user.id])).all<QuizHistory>() : Promise.resolve({ results: [] }),
       includeLearners && user.role === "admin"
         ? db.prepare(`
             SELECT user_id AS userId, course_id AS courseId, enrolled_at AS enrolledAt, expires_at AS expiresAt
@@ -133,6 +139,7 @@ export async function GET(request: Request) {
       quizzes: quizzes.results.filter((quiz) => quiz.courseId === course.id).map((quiz) => ({
         ...quiz,
         attemptCount: Number(quiz.attemptCount),
+        userAttemptCount: Number(quiz.userAttemptCount),
         questionCount: Number(quiz.questionCount),
         importProgress: quiz.importProgress === null ? null : Number(quiz.importProgress),
         importWarningCount: quiz.importWarningCount === null ? null : Number(quiz.importWarningCount),

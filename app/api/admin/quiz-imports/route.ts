@@ -10,6 +10,7 @@ type ImportedQuestion = {
   confidence?: number;
   reviewStatus?: "ready" | "needs_review";
   warnings?: string[];
+  extractionSource?: "parser" | "ai";
 };
 
 export async function POST(request: Request) {
@@ -124,6 +125,7 @@ export async function PATCH(request: Request) {
         const sourceLabel = Number(question.sourceNumber) || offset + index + 1;
         const warningSet = new Set((Array.isArray(question.warnings) ? question.warnings : [])
           .map((warning) => String(warning).trim()).filter(Boolean).slice(0, 8));
+        if (question.extractionSource === "ai") warningSet.add("AI hỗ trợ trích xuất; Admin cần đối chiếu PDF trước khi duyệt.");
         let invalidStructure = false;
         let prompt = String(question.prompt ?? "").trim();
         if (!prompt) {

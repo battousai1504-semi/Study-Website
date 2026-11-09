@@ -15,7 +15,7 @@
 .editor-lock p { margin: 0; }
 .editor-lock strong { color: var(--ink); }
 .editor-error { margin-bottom: 14px; }
-.quiz-editor-layout { min-height: 650px; display: grid; grid-template-columns: 315px 1fr; gap: 14px; }
+.quiz-editor-layout { min-height: 650px; display: grid; grid-template-columns: 315px minmax(0, 1fr); gap: 14px; }
 .question-navigator, .question-editor-panel { border: 1px solid var(--line); border-radius: 15px; background: var(--surface); box-shadow: var(--shadow); }
 .question-navigator { display: flex; min-height: 0; flex-direction: column; overflow: hidden; }
 .navigator-tools { padding: 13px; border-bottom: 1px solid var(--line); }
@@ -25,12 +25,12 @@
 .navigator-tools button.active { color: var(--purple); background: var(--purple-soft); }
 .navigator-tools button.active.warning { color: var(--orange); background: color-mix(in srgb, var(--orange) 12%, transparent); }
 .question-index-list { max-height: 610px; overflow-y: auto; padding: 6px; }
-.question-index-list > button { width: 100%; display: grid; grid-template-columns: 28px 1fr 18px; align-items: center; gap: 8px; padding: 9px; color: var(--muted); border: 0; border-radius: 9px; background: transparent; text-align: left; cursor: pointer; }
-.question-index-list > button:hover { background: var(--surface-2); }
-.question-index-list > button.active { color: var(--ink); background: var(--purple-soft); }
-.question-index-list > button.warning > span, .question-index-list > button.warning > i { color: var(--orange); }
-.question-index-list > button > span { width: 28px; height: 28px; display: grid; place-items: center; color: var(--purple); border-radius: 8px; background: var(--surface-3); font-size: 11px; font-weight: 850; }
-.question-index-list > button > div { min-width: 0; display: grid; }
+.question-index-button { width: 100%; display: grid; grid-template-columns: 28px 1fr 18px; align-items: center; gap: 8px; padding: 9px; color: var(--muted); border: 0; border-radius: 9px; background: transparent; text-align: left; cursor: pointer; }
+.question-index-button:hover { background: var(--surface-2); }
+.question-index-button.active { color: var(--ink); background: var(--purple-soft); }
+.question-index-button.warning > span, .question-index-button.warning > i { color: var(--orange); }
+.question-index-button > span { width: 28px; height: 28px; display: grid; place-items: center; color: var(--purple); border-radius: 8px; background: var(--surface-3); font-size: 11px; font-weight: 850; }
+.question-index-button > div { min-width: 0; display: grid; }
 .question-index-list strong { overflow: hidden; color: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .question-index-list small { margin-top: 3px; color: var(--muted); font-size: 11px; }
 .question-index-list i { color: var(--green); font-size: 12px; font-style: normal; font-weight: 850; }
@@ -150,3 +150,29 @@
 .quiz-result > div:last-child > p { margin: -7px 0 16px; color: var(--muted); }
 .result-actions { display: flex; flex-wrap: wrap; gap: 9px; }
 .quiz-review-list { scroll-margin-top: 90px; }
+
+.question-index-row.selectable { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px; align-items: center; padding-left: 6px; }
+.question-index-row > input, .bulk-review-tools input { width: 18px; height: 18px; accent-color: var(--purple); cursor: pointer; }
+.bulk-review-tools { padding: 12px 13px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.bulk-review-tools > label { display: flex; gap: 8px; align-items: center; color: var(--ink); cursor: pointer; }
+.bulk-review-tools > span { color: var(--muted); }
+.bulk-review-tools .primary { padding: 8px 12px; min-height: 42px; font-size: 14px; }
+.bulk-review-rejected { color: var(--orange); max-height: 160px; overflow-y: auto; }
+.bulk-review-rejected ul { padding-left: 18px; margin-bottom: 0; }
+.bulk-review-rejected button { border: 0; background: transparent; color: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.question-index-button:disabled { cursor: wait; }
+.question-navigator, .question-editor-panel { min-width: 0; }
+.question-editor-panel select, .question-editor-panel input { min-width: 0; max-width: 100%; }
+/* Keep editor breakpoints after its base rules; layout.css is imported earlier. */
+@media (max-width: 1050px) { .quiz-editor-layout { grid-template-columns: 260px minmax(0, 1fr); } }
+@media (max-width: 780px) {
+  .quiz-editor-layout { grid-template-columns: minmax(0, 1fr); }
+  .question-index-list { max-height: 280px; }
+}
+@media (max-width: 560px) {
+  .editor-heading form { grid-template-columns: minmax(0, 1fr); }
+  .editor-heading form .eyebrow { grid-column: 1; }
+  .question-editor-panel { padding: 17px; }
+  .question-editor-meta, .editor-option-head { flex-wrap: wrap; gap: 10px; }
+  .question-editor-actions { align-items: stretch; flex-direction: column; }
+}

@@ -17,6 +17,7 @@ import LoginScreen from "@/app/components/auth/LoginScreen";
 import ChangePasswordScreen from "@/app/components/auth/ChangePasswordScreen";
 
 // Layout
+import NavigationShell from "@/app/components/layout/NavigationShell";
 import Sidebar from "@/app/components/layout/Sidebar";
 import Topbar, { type TopbarNotification } from "@/app/components/layout/Topbar";
 import ToastContainer, { type Toast } from "@/app/components/ui/ToastContainer";
@@ -278,38 +279,14 @@ export default function StudyFlowApp() {
     setShowPracticeBuilder(false);
   }
 
-  // ── Early return screens ──────────────────────────────────────────────────────
-  if (loading) return <LoadingScreen theme={theme} onTheme={toggleTheme} />;
-  if (!user) return (
-    <LoginScreen
-      theme={theme}
-      onTheme={toggleTheme}
-      onLogin={async (nextUser) => {
-        setUser(nextUser);
-        if (!nextUser.mustChangePassword) await refresh();
-      }}
-    />
-  );
-  if (user.mustChangePassword) return (
-    <ChangePasswordScreen
-      user={user}
-      theme={theme}
-      onTheme={toggleTheme}
-      onChanged={async () => {
-        await refresh();
-        showNotice("Mật khẩu đã được đổi. Chào mừng bạn đến StudyFlow!");
-      }}
-    />
-  );
-
-  const isAdmin = user.role === "admin";
+  const isAdmin = user?.role === "admin";
   const selectedCourse = data.courses.find((course) => course.id === selectedCourseId) ?? null;
 
   // Notification & Badge calculations
   const newQuizzes = useMemo(() => {
     return data.courses.flatMap((c) =>
       c.quizzes.map((q) => ({ ...q, courseTitle: c.title }))
-    ).filter((q) => q.status === "published" && q.attemptCount === 0 && q.kind !== "practice");
+    ).filter((q) => q.status === "published" && q.userAttemptCount === 0 && q.kind !== "practice");
   }, [data.courses]);
 
   const warningCount = useMemo(() => {
@@ -329,6 +306,7 @@ export default function StudyFlowApp() {
 
   const notifications = useMemo<TopbarNotification[]>(() => {
     const list: TopbarNotification[] = [];
+    if (!user) return list;
 
     if (isAdmin) {
       if (warningCount > 0) {
@@ -345,7 +323,7 @@ export default function StudyFlowApp() {
         list.push({
           id: `admin-hist-${h.id}`,
           title: "Lượt làm quiz mới",
-          message: `Học viên vừa hoàn thành "${h.title}" (${h.score}/${h.total} điểm).`,
+          message: `${h.learnerName || h.learnerUsername || "Học viên"} vừa hoàn thành "${h.title}" (${h.score}/${h.total} điểm).`,
           type: "info",
           time: new Date(h.submittedAt).toLocaleDateString("vi-VN"),
           unread: !readNotificationIds.has(`admin-hist-${h.id}`),
@@ -381,11 +359,35 @@ export default function StudyFlowApp() {
     }
 
     return list;
-  }, [isAdmin, warningCount, data.quizHistory, newQuizzes, readNotificationIds]);
+  }, [user, isAdmin, warningCount, data.quizHistory, newQuizzes, readNotificationIds]);
+
+  // Keep authentication screens below every hook so transitions preserve hook order.
+  if (loading) return <LoadingScreen theme={theme} onTheme={toggleTheme} />;
+  if (!user) return (
+    <LoginScreen
+      theme={theme}
+      onTheme={toggleTheme}
+      onLogin={async (nextUser) => {
+        setUser(nextUser);
+        if (!nextUser.mustChangePassword) await refresh();
+      }}
+    />
+  );
+  if (user.mustChangePassword) return (
+    <ChangePasswordScreen
+      user={user}
+      theme={theme}
+      onTheme={toggleTheme}
+      onChanged={async () => {
+        await refresh();
+        showNotice("Mật khẩu đã được đổi. Chào mừng bạn đến StudyFlow!");
+      }}
+    />
+  );
 
   // ── Main app shell ────────────────────────────────────────────────────────────
   return (
-    <div className="app-shell">
+    <NavigationShell>
       <Sidebar user={user} view={view} badges={sidebarBadges} onNav={navigate} onLogout={logout} />
       <main className="main">
         <Topbar
@@ -486,7 +488,10 @@ export default function StudyFlowApp() {
                     quiz={activeQuiz}
                     initialDraft={activeDraft}
                     onBack={() => { setActiveQuiz(null); setActiveDraft(null); }}
-                    onComplete={async () => { setActiveDraft(null); await refresh("history"); }}
+                    onComplete={async () => {
+                      setActiveDraft(null);
+                      await Promise.all([refresh("history"), refresh("courses")]);
+                    }}
                   />
                 : <CourseDetail
                     course={selectedCourse}
@@ -574,6 +579,6 @@ export default function StudyFlowApp() {
           }}
         />
       )}
-    </div>
+    </NavigationShell>
   );
 }

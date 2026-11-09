@@ -10,6 +10,7 @@ type QuizRow = {
   creatorRole: "admin" | "learner" | null;
   durationMinutes: number;
   attemptCount: number;
+  userAttemptCount: number;
   importStatus: "processing" | "review" | "failed" | null;
   importProgress: number | null;
   importWarningCount: number | null;
@@ -21,6 +22,7 @@ type QuestionRow = {
   explanation: string;
   position: number;
   sourcePage: number | null;
+  sourceDocumentId: string | null;
   sourceNumber: number | null;
   chapterId: number | null;
   chapterTitle: string | null;
@@ -54,14 +56,16 @@ export async function GET(request: Request) {
              q.duration_minutes AS durationMinutes,
              creator.username AS creatorUsername, creator.role AS creatorRole,
              (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
+             (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id = ?) AS userAttemptCount,
              j.status AS importStatus, j.progress AS importProgress,
-             j.warning_count AS importWarningCount
+             (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id AND cq.review_status = 'needs_review') AS importWarningCount
       FROM course_quizzes q
       JOIN courses c ON c.id = q.course_id
       LEFT JOIN users creator ON creator.id = q.created_by
       LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
       WHERE q.id = ? ${user.role === "admin" ? "AND q.kind != 'practice' AND q.is_archived = 0" : learnerVisibility}
     `).bind(
+      user.id,
       quizId,
       ...(user.role === "admin" ? [] : [user.id, user.id, new Date().toISOString()]),
     ).first<QuizRow>();
@@ -69,6 +73,7 @@ export async function GET(request: Request) {
 
     const rows = await db.prepare(`
       SELECT cq.id, cq.prompt, cq.explanation, cq.position,
+             cq.source_document_id AS sourceDocumentId,
              cq.source_page AS sourcePage, cq.source_number AS sourceNumber,
              cq.chapter_id AS chapterId, ch.title AS chapterTitle,
              cq.bank_question_id AS bankQuestionId, cq.confidence,
@@ -87,6 +92,7 @@ export async function GET(request: Request) {
       explanation: string;
       position: number;
       sourcePage: number | null;
+      sourceDocumentId: string | null;
       sourceNumber: number | null;
       chapterId: number | null;
       chapterTitle: string | null;
@@ -103,6 +109,7 @@ export async function GET(request: Request) {
         explanation: row.explanation,
         position: row.position,
         sourcePage: row.sourcePage,
+        sourceDocumentId: row.sourceDocumentId,
         sourceNumber: row.sourceNumber,
         chapterId: row.chapterId,
         chapterTitle: row.chapterTitle,
@@ -134,6 +141,7 @@ export async function GET(request: Request) {
           ...(user.role === "admin" ? {
             answers: correctIndices,
             sourcePage: question.sourcePage,
+            sourceDocumentId: question.sourceDocumentId,
             sourceNumber: question.sourceNumber,
             confidence: question.confidence,
             reviewStatus: question.reviewStatus,
@@ -147,6 +155,7 @@ export async function GET(request: Request) {
       quiz: {
         ...quiz,
         attemptCount: Number(quiz.attemptCount),
+        userAttemptCount: Number(quiz.userAttemptCount),
         questionCount: payloadQuestions.length,
         importProgress: quiz.importProgress === null ? null : Number(quiz.importProgress),
         importWarningCount: quiz.importWarningCount === null ? null : Number(quiz.importWarningCount),

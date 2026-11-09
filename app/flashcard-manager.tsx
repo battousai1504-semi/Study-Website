@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo, DragEvent } from "react";
 import { extractText } from "unpdf";
+import { reorderVisibleCards } from "@/app/lib/flashcard-order";
 
 type Flashcard = {
   id: number;
@@ -46,8 +47,9 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
   const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft">("all");
 
   // Drag and Drop state
-  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [draggedId, setDraggedId] = useState<number | null>(null);
+  const [dragOverId, setDragOverId] = useState<number | null>(null);
+  const reorderPending = useRef(false);
 
   async function loadCards() {
     try {
@@ -165,63 +167,41 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
   }
 
   // Drag and drop reordering
-  function handleDragStart(e: DragEvent<HTMLDivElement>, index: number) {
-    setDraggedIndex(index);
+  function handleDragStart(e: DragEvent<HTMLDivElement>, cardId: number) {
+    if (busy) { e.preventDefault(); return; }
+    setDraggedId(cardId);
     e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(cardId));
   }
 
-  function handleDragOver(e: DragEvent<HTMLDivElement>, index: number) {
+  function handleDragOver(e: DragEvent<HTMLDivElement>, cardId: number) {
+    if (busy) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    if (dragOverIndex !== index) {
-      setDragOverIndex(index);
+    if (dragOverId !== cardId) {
+      setDragOverId(cardId);
     }
   }
 
-  async function handleDrop(e: DragEvent<HTMLDivElement>, targetIndex: number) {
+  async function handleDrop(e: DragEvent<HTMLDivElement>, targetId: number) {
     e.preventDefault();
-    if (draggedIndex === null || draggedIndex === targetIndex) {
-      setDraggedIndex(null);
-      setDragOverIndex(null);
-      return;
-    }
-
-    const reordered = [...flashcards];
-    const [moved] = reordered.splice(draggedIndex, 1);
-    reordered.splice(targetIndex, 0, moved);
-
-    setFlashcards(reordered);
-    setDraggedIndex(null);
-    setDragOverIndex(null);
-
-    try {
-      await request("/api/admin/flashcards", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          action: "reorder",
-          reorderedIds: reordered.map(c => c.id),
-        })
-      });
-      onNotice("Đã lưu thứ tự thẻ mới.");
-    } catch (err) {
-      setError("Không thể lưu thứ tự thẻ mới.");
-      loadCards();
-    }
+    const movedId = draggedId;
+    handleDragEnd();
+    if (movedId !== null) await persistCardOrder(movedId, targetId);
   }
 
   function handleDragEnd() {
-    setDraggedIndex(null);
-    setDragOverIndex(null);
+    setDraggedId(null);
+    setDragOverId(null);
   }
 
-  async function moveCard(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= flashcards.length) return;
-
-    const reordered = [...flashcards];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(targetIndex, 0, moved);
+  async function persistCardOrder(movedId: number, targetId: number) {
+    if (busy || reorderPending.current) return;
+    const reordered = reorderVisibleCards(flashcards, filteredCards.map((card) => card.id), movedId, targetId);
+    if (reordered === flashcards) return;
+    reorderPending.current = true;
+    setBusy(true);
+    setError("");
     setFlashcards(reordered);
 
     try {
@@ -234,10 +214,19 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
         })
       });
       onNotice("Đã lưu thứ tự thẻ.");
-    } catch (err) {
+    } catch {
       setError("Không thể lưu thứ tự thẻ.");
-      loadCards();
+      setFlashcards(flashcards);
+    } finally {
+      reorderPending.current = false;
+      setBusy(false);
     }
+  }
+
+  async function moveCard(cardId: number, direction: -1 | 1) {
+    const index = filteredCards.findIndex((card) => card.id === cardId);
+    const target = filteredCards[index + direction];
+    if (index >= 0 && target) await persistCardOrder(cardId, target.id);
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -466,16 +455,16 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
         }}
       >
         {filteredCards.map((fc, index) => {
-          const isDragging = draggedIndex === index;
-          const isOver = dragOverIndex === index;
+          const isDragging = draggedId === fc.id;
+          const isOver = dragOverId === fc.id;
 
           return (
             <div
               key={fc.id}
-              draggable
-              onDragStart={(e) => handleDragStart(e, index)}
-              onDragOver={(e) => handleDragOver(e, index)}
-              onDrop={(e) => handleDrop(e, index)}
+              draggable={!busy}
+              onDragStart={(e) => handleDragStart(e, fc.id)}
+              onDragOver={(e) => handleDragOver(e, fc.id)}
+              onDrop={(e) => handleDrop(e, fc.id)}
               onDragEnd={handleDragEnd}
               className="flashcard-item"
               style={{
@@ -503,7 +492,7 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
                     style={{ padding: '2px 6px', fontSize: '0.75rem' }}
                     disabled={busy || index === 0}
                     title="Chuyển lên trước"
-                    onClick={() => moveCard(index, -1)}
+                    onClick={() => moveCard(fc.id, -1)}
                   >
                     ↑
                   </button>
@@ -511,9 +500,9 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
                     type="button"
                     className="secondary"
                     style={{ padding: '2px 6px', fontSize: '0.75rem' }}
-                    disabled={busy || index === flashcards.length - 1}
+                    disabled={busy || index === filteredCards.length - 1}
                     title="Chuyển xuống sau"
-                    onClick={() => moveCard(index, 1)}
+                    onClick={() => moveCard(fc.id, 1)}
                   >
                     ↓
                   </button>
@@ -534,6 +523,7 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => handleToggleStatus(fc)}
                   style={{
                     background: 'none',

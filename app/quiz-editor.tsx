@@ -10,6 +10,7 @@ type Question = {
   answer?: number;
   answers?: number[];
   sourcePage?: number | null;
+  sourceDocumentId?: string | null;
   sourceNumber?: number | null;
   confidence?: number;
   reviewStatus?: "ready" | "needs_review";
@@ -69,6 +70,11 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
   const [optionCounts, setOptionCounts] = useState<Record<number, number>>({});
   const [aiAnswers, setAiAnswers] = useState<Record<number, number[]>>({});
   const [aiExplanation, setAiExplanation] = useState<Record<number, string>>({});
+  const [solvingId, setSolvingId] = useState<number | null>(null);
+  const [aiError, setAiError] = useState("");
+  const [dirtyQuestionIds, setDirtyQuestionIds] = useState<Set<number>>(new Set());
+  const [reviewSelection, setReviewSelection] = useState<Set<number>>(new Set());
+  const [reviewRejected, setReviewRejected] = useState<{ id: number; sourceNumber: number | null; reason: string }[]>([]);
 
   // Question bank picker state
   const [showBankModal, setShowBankModal] = useState(false);
@@ -92,6 +98,41 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
   }), [filter, quiz.questions, search]);
   
   const warningCount = quiz.questions.filter((question) => question.reviewStatus === "needs_review").length;
+  const selectedReviewIds = quiz.questions.filter((q) => q.reviewStatus === "needs_review" && reviewSelection.has(q.id)).map((q) => q.id);
+  const visibleReviewIds = filtered.filter((q) => q.reviewStatus === "needs_review").map((q) => q.id);
+  const visibleSelectedCount = visibleReviewIds.filter((id) => reviewSelection.has(id)).length;
+  const allVisibleSelected = visibleReviewIds.length > 0 && visibleSelectedCount === visibleReviewIds.length;
+  const activeRejected = reviewRejected.filter((item) => quiz.questions.some((q) => q.id === item.id && q.reviewStatus === "needs_review"));
+
+  function toggleAllVisible() {
+    setReviewSelection((previous) => {
+      const next = new Set(previous);
+      for (const id of visibleReviewIds) { if (allVisibleSelected) next.delete(id); else next.add(id); }
+      return next;
+    });
+  }
+
+  async function approveSelected() {
+    if (busy || !selectedReviewIds.length) return;
+    const dirty = quiz.questions.find((q) => dirtyQuestionIds.has(q.id));
+    if (dirty) {
+      setSelectedId(dirty.id);
+      setError("Câu đang mở có thay đổi chưa lưu. Hãy Lưu & xác nhận câu hỏi trước khi duyệt hàng loạt."); return;
+    }
+    setBusy(true); setError(""); setReviewRejected([]);
+    try {
+      const result = await request<{ approvedIds: number[]; rejected: typeof reviewRejected }>("/api/admin/quizzes", {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ quizId: quiz.id, action: "approve-many", questionIds: selectedReviewIds }),
+      });
+      setReviewSelection(new Set(result.rejected.map((q) => q.id)));
+      setReviewRejected(result.rejected);
+      await onRefresh();
+      onNotice(`Đã duyệt ${result.approvedIds.length} câu.${result.rejected.length ? ` Còn ${result.rejected.length} câu cần sửa trước khi duyệt.` : ""}`);
+      if (result.rejected.length) setSelectedId(result.rejected[0].id);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Không thể duyệt các câu đã chọn."); }
+    finally { setBusy(false); }
+  }
 
   async function perform(method: string, body: unknown, success: string) {
     setBusy(true); setError("");
@@ -113,30 +154,35 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
   }
 
   async function solveWithAI(e: React.MouseEvent<HTMLButtonElement>) {
-    if (!selected) return;
+    if (!selected || busy) return;
     const formEl = e.currentTarget.closest("form");
     if (!formEl) {
       setError("Không tìm thấy form dữ liệu.");
       return;
     }
-    setBusy(true); setError("");
+    const form = new FormData(formEl);
+    const prompt = String(form.get("prompt") ?? "").trim();
+    const options = Array.from({ length: optionCount }, (_, index) => String(form.get(`option-${index}`) ?? "").trim());
+    if (!prompt || options.length < 2 || options.some((option) => !option)) {
+      setAiError("Hãy nhập nội dung câu hỏi và ít nhất 2 lựa chọn đầy đủ trước khi giải."); return;
+    }
+    setBusy(true); setSolvingId(selected.id); setError(""); setAiError("");
     try {
-      const form = new FormData(formEl);
-      const options = Array.from({ length: optionCount }, (_, index) => String(form.get(`option-${index}`) || selected.options[index] || ""));
-      const payload = await request<{ correctIndices: number[]; explanation: string }>("/api/admin/ai/solve-question", {
+      const payload = await request<{ correctIndices: number[]; explanation: string; fallbackUsed?: boolean }>("/api/admin/ai/solve-question", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt: form.get("prompt"), options }),
+        signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ prompt, options }),
       });
       
       setAiAnswers(prev => ({ ...prev, [selected.id]: payload.correctIndices }));
       setAiExplanation(prev => ({ ...prev, [selected.id]: payload.explanation }));
-      onNotice("✨ AI đã giải xong. Kiểm tra đáp án và nhấn Lưu để xác nhận.");
+      setDirtyQuestionIds((previous) => new Set([...previous, selected.id]));
+      onNotice(`AI đã giải xong${payload.fallbackUsed ? " bằng model dự phòng" : ""}. Kiểm tra đáp án và nhấn Lưu để xác nhận.`);
     } catch (caught) {
       const msg = caught instanceof Error ? caught.message : "Lỗi kết nối AI. Vui lòng thử lại.";
-      setError(msg);
-      alert(msg);
-    } finally { setBusy(false); }
+      setAiError(msg);
+    } finally { setBusy(false); setSolvingId(null); }
   }
 
   async function saveQuestion(event: FormEvent<HTMLFormElement>) {
@@ -156,6 +202,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
 
     // Sau khi lưu thành công, tự động nhảy sang câu cần duyệt tiếp theo
     if (success) {
+      setDirtyQuestionIds((previous) => { const next = new Set(previous); next.delete(selected.id); return next; });
       const currentIndex = quiz.questions.findIndex(q => q.id === selected.id);
       const nextReview = quiz.questions.find(
         (q, i) => i > currentIndex && q.reviewStatus === "needs_review" && q.id !== selected.id
@@ -169,6 +216,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
   }
 
   async function approveQuestion(questionId: number) {
+    if (dirtyQuestionIds.has(questionId)) { setError("Câu này có thay đổi chưa lưu. Hãy dùng Lưu & xác nhận câu hỏi."); return; }
     const success = await perform("PATCH", {
       quizId: quiz.id,
       action: "approve",
@@ -253,7 +301,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
 
   return (
     <>
-      <button className="back-button" onClick={onBack}>← Trở về khóa học</button>
+      <button className="back-button" disabled={busy} onClick={onBack}>← Trở về khóa học</button>
       <section className="editor-heading">
         <form onSubmit={saveTitle}>
           <span className="eyebrow">TRÌNH DUYỆT QUIZ</span>
@@ -267,7 +315,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
               Ẩn quiz
             </button>
           ) : (
-            <button className="primary" disabled={busy || !quiz.questions.length} onClick={() => perform("PATCH", { quizId: quiz.id, action: "publish" }, "Quiz đã được xuất bản cho learner.")}>
+            <button className="primary" disabled={busy || !quiz.questions.length || warningCount > 0} title={warningCount ? "Duyệt hết câu hỏi trước khi xuất bản" : undefined} onClick={() => perform("PATCH", { quizId: quiz.id, action: "publish" }, "Quiz đã được xuất bản cho learner.")}>
               Xuất bản quiz
             </button>
           )}
@@ -302,14 +350,31 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
             </div>
           </div>
 
+          {!quiz.attemptCount && <div className="bulk-review-tools">
+            <label><input type="checkbox" aria-label="Chọn tất cả câu cần duyệt đang hiển thị"
+              ref={(node) => { if (node) node.indeterminate = visibleSelectedCount > 0 && !allVisibleSelected; }}
+              checked={allVisibleSelected} disabled={busy || !visibleReviewIds.length} onChange={toggleAllVisible} />
+              Chọn tất cả đang hiển thị ({visibleReviewIds.length})</label>
+            <span>Đã chọn {selectedReviewIds.length} câu{selectedReviewIds.length > visibleSelectedCount ? ` · ${selectedReviewIds.length - visibleSelectedCount} câu ngoài bộ lọc` : ""}</span>
+            <button className="primary" disabled={busy || !selectedReviewIds.length} onClick={approveSelected}>Duyệt {selectedReviewIds.length} câu đã chọn</button>
+            {!!selectedReviewIds.length && <button className="text-button" disabled={busy} onClick={() => { setReviewSelection(new Set()); setReviewRejected([]); }}>Bỏ chọn tất cả</button>}
+            {!!activeRejected.length && <div className="bulk-review-rejected" role="status"><strong>Các câu chưa đủ điều kiện duyệt:</strong>
+              <ul>{activeRejected.map((q) => <li key={q.id}><button type="button" disabled={busy} onClick={() => { setSelectedId(q.id); setAiError(""); }}>Câu {q.sourceNumber ?? quiz.questions.findIndex((item) => item.id === q.id) + 1}: {q.reason}</button></li>)}</ul>
+            </div>}
+          </div>}
+
           <div className="question-index-list">
             {filtered.map((question) => {
               const position = quiz.questions.findIndex((item) => item.id === question.id) + 1;
               return (
+                <div key={question.id} className={`question-index-row ${!quiz.attemptCount ? "selectable" : ""}`}>
+                  {!quiz.attemptCount && <input type="checkbox" aria-label={`Chọn câu ${position} để duyệt`}
+                    checked={question.reviewStatus === "needs_review" && reviewSelection.has(question.id)} disabled={busy || question.reviewStatus !== "needs_review"}
+                    onChange={(event) => { const checked = event.target.checked; setReviewSelection((previous) => { const next = new Set(previous); if (checked) next.add(question.id); else next.delete(question.id); return next; }); }} />}
                 <button
-                  key={question.id}
-                  className={`${selected?.id === question.id ? "active" : ""} ${question.reviewStatus === "needs_review" ? "warning" : ""}`}
-                  onClick={() => setSelectedId(question.id)}
+                  className={`question-index-button ${selected?.id === question.id ? "active" : ""} ${question.reviewStatus === "needs_review" ? "warning" : ""}`}
+                  disabled={busy}
+                  onClick={() => { setSelectedId(question.id); setAiError(""); }}
                 >
                   <span>{position}</span>
                   <div>
@@ -317,7 +382,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
                     <small>{question.sourcePage ? `Trang ${question.sourcePage}` : "Câu thủ công"}</small>
                   </div>
                   <i>{question.reviewStatus === "needs_review" ? "!" : "✓"}</i>
-                </button>
+                </button></div>
               );
             })}
           </div>
@@ -336,7 +401,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
 
         <section className="question-editor-panel">
           {selected ? (
-            <form key={selected.id} onSubmit={saveQuestion}>
+            <form key={selected.id} onSubmit={saveQuestion} onChange={() => setDirtyQuestionIds((previous) => new Set([...previous, selected.id]))}>
               <div className="question-editor-meta">
                 <div>
                   <span className="eyebrow">CÂU {selectedIndex + 1} / {quiz.questions.length}</span>
@@ -379,6 +444,8 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
                 </div>
               ) : null}
 
+              {selected.sourceDocumentId && <p><a href={`/api/documents?id=${encodeURIComponent(selected.sourceDocumentId)}#page=${selected.sourcePage ?? 1}`} target="_blank" rel="noreferrer">Đối chiếu PDF tại trang nguồn ↗</a></p>}
+
               {selected.reviewStatus === "needs_review" && !quiz.attemptCount && (
                 <div style={{ padding: '0.75rem', background: 'rgba(234, 179, 8, 0.1)', border: '1px solid rgba(234, 179, 8, 0.3)', borderRadius: '6px', marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '0.9rem', color: '#eab308' }}>⚠️ Câu này đang được đánh dấu cần xem lại. Bạn có thể kiểm tra nội dung hoặc duyệt nhanh nếu đã chính xác.</span>
@@ -395,7 +462,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
 
               <label>
                 Chương
-                <select name="chapterId" defaultValue={selected.chapterId ?? ""} disabled={quiz.attemptCount > 0}>
+                <select name="chapterId" defaultValue={selected.chapterId ?? ""} disabled={busy || quiz.attemptCount > 0}>
                   <option value="">Chưa phân chương</option>
                   {chapters.map((chapter) => (
                     <option key={chapter.id} value={chapter.id}>{chapter.title} · {chapter.questionCount} câu</option>
@@ -405,7 +472,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
 
               <label>
                 Nội dung câu hỏi
-                <textarea name="prompt" defaultValue={selected.prompt} rows={5} required disabled={quiz.attemptCount > 0} />
+                <textarea name="prompt" defaultValue={selected.prompt} rows={5} required disabled={busy || quiz.attemptCount > 0} />
               </label>
 
               <div className="editor-option-head">
@@ -431,7 +498,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
                             else return { ...prev, [selected.id]: curr.filter(i => i !== index) };
                           });
                         }}
-                        disabled={quiz.attemptCount > 0}
+                        disabled={busy || quiz.attemptCount > 0}
                       />
                       <span>{String.fromCharCode(65 + index)}</span>
                       <input
@@ -439,7 +506,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
                         defaultValue={selected.options[index] ?? ""}
                         placeholder={`Nhập đáp án ${String.fromCharCode(65 + index)}`}
                         required
-                        disabled={quiz.attemptCount > 0}
+                        disabled={busy || quiz.attemptCount > 0}
                       />
                     </label>
                   );
@@ -453,7 +520,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
                   value={effectiveExplanation}
                   onChange={e => setAiExplanation(prev => ({ ...prev, [selected.id]: e.target.value }))}
                   rows={3}
-                  disabled={quiz.attemptCount > 0}
+                  disabled={busy || quiz.attemptCount > 0}
                   placeholder="Không bắt buộc"
                 />
               </label>
@@ -478,7 +545,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
                       Nhân bản
                     </button>
                     <button type="button" className="ai-solve-btn" disabled={busy} onClick={solveWithAI}>
-                      ✨ Giải bằng AI
+                      {solvingId === selected.id ? "AI đang giải…" : "✨ Giải bằng AI"}
                     </button>
                     <button
                       type="button"
@@ -496,6 +563,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
                   </button>
                 </div>
               )}
+              {aiError && <p className="form-error" role="alert">{aiError}</p>}
             </form>
           ) : (
             <div className="empty-state">

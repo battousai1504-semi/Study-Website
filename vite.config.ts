@@ -2,6 +2,7 @@ import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
+import { configureLocalRuntime } from "./scripts/local-runtime.mjs";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "3b81f9ef-e9be-4ca0-ac52-1cdc1fb6f69b";
@@ -13,7 +14,6 @@ const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 
 const localBindingConfig = {
   main: "./worker/index.ts",
-  compatibility_flags: ["nodejs_compat"],
   d1_databases: d1
     ? [
         {
@@ -34,6 +34,7 @@ const localBindingConfig = {
 };
 
 export default defineConfig(async () => {
+  configureLocalRuntime();
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
   process.env.WRANGLER_WRITE_LOGS ??= "false";
@@ -52,7 +53,9 @@ export default defineConfig(async () => {
       sites(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
-        config: localBindingConfig,
+        ...(process.env.STUDYFLOW_WORKER_CONFIG
+          ? { configPath: process.env.STUDYFLOW_WORKER_CONFIG }
+          : { configPath: "wrangler.jsonc", config: localBindingConfig }),
       }),
     ],
   };

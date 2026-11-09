@@ -46,6 +46,7 @@ export default function CourseDetail({
           <span className="eyebrow">{admin ? "CHẾ ĐỘ QUẢN TRỊ" : "KHÓA HỌC CỦA BẠN"}</span>
           <h1>{course.title}</h1>
           <p>{course.description || "Tài liệu và quiz của khóa học được tập hợp tại đây."}</p>
+          {!admin && <button className="primary course-practice" disabled={!course.bankQuestionCount} onClick={onCreatePractice}>Tạo đề luyện tập →</button>}
         </div>
         <div className="banner-counts">
           <span><strong>{course.documents.length}</strong>Tài liệu</span>
@@ -54,34 +55,14 @@ export default function CourseDetail({
         </div>
       </section>
 
-      <section className="question-bank-panel">
-        <div>
-          <span className="eyebrow">NGÂN HÀNG CÂU HỎI</span>
-          <h2>{course.bankQuestionCount} câu đã được phân loại</h2>
-          <p>
-            {admin
-              ? "Câu hỏi nhập từ PDF được lưu theo chương và đồng bộ khi bạn duyệt quiz đầy đủ."
-              : "Tự chọn chương, số câu và thời gian để tạo một đề luyện tập riêng."}
-          </p>
-        </div>
-        <div className="chapter-summary">
-          {course.chapters.slice(0, 6).map((chapter) => (
-            <span key={chapter.id}>
-              <strong>{chapter.title}</strong>
-              <small>{chapter.questionCount} câu</small>
-            </span>
-          ))}
-        </div>
-        {!admin && (
-          <button className="primary" disabled={!course.bankQuestionCount} onClick={onCreatePractice}>
-            ✦ Tạo đề luyện tập
-          </button>
-        )}
-      </section>
-
+      <nav className="course-sections" aria-label="Nội dung khóa học">
+        <a href="#course-documents">Tài liệu <span>{course.documents.length}</span></a>
+        <a href="#course-quizzes">Quiz <span>{course.quizzes.length}</span></a>
+        <a href="#course-flashcards">Flashcard</a>
+      </nav>
       <div className="course-content-grid">
         {/* PDF Library */}
-        <section className="panel">
+        <section id="course-documents" className="panel">
           <div className="panel-head">
             <div>
               <span className="eyebrow">THƯ VIỆN PDF</span>
@@ -135,7 +116,7 @@ export default function CourseDetail({
         </section>
 
         {/* Quiz section */}
-        <section className="panel">
+        <section id="course-quizzes" className="panel">
           <div className="panel-head">
             <div>
               <span className="eyebrow">KIỂM TRA KIẾN THỨC</span>
@@ -151,8 +132,8 @@ export default function CourseDetail({
                   <div>
                     <strong>
                       {quiz.title}
-                      {!admin && quiz.status === "published" && quiz.attemptCount === 0 && quiz.kind !== "practice" && (
-                        <span style={{ marginLeft: "8px", background: "#ef4444", color: "#fff", fontSize: "10px", fontWeight: 700, padding: "2px 6px", borderRadius: "4px" }}>
+                      {!admin && quiz.status === "published" && quiz.userAttemptCount === 0 && quiz.kind !== "practice" && (
+                        <span className="new-badge">
                           MỚI
                         </span>
                       )}
@@ -196,15 +177,15 @@ export default function CourseDetail({
         </section>
 
         {/* Flashcards section */}
-        <section className="panel">
+        <section id="course-flashcards" className="panel flashcard-course-panel">
           <div className="panel-head">
             <div>
               <span className="eyebrow">SPACED REPETITION</span>
-              <h2>Flashcards (Thẻ ghi nhớ)</h2>
+              <h2>Thẻ ghi nhớ</h2>
             </div>
           </div>
-          <div style={{ padding: '1rem 0' }}>
-            <p style={{ marginBottom: '1rem', color: 'var(--text-light)' }}>
+          <div className="flashcard-course-body">
+            <p >
               {admin ? "Quản lý và tạo bộ flashcard cho khóa học này bằng AI hoặc tải lên từ file." : "Ôn tập kiến thức mỗi ngày với thẻ ghi nhớ thông minh."}
             </p>
             {admin ? (
@@ -215,6 +196,34 @@ export default function CourseDetail({
           </div>
         </section>
       </div>
+      <details className="question-bank-details">
+        <summary>Ngân hàng câu hỏi theo chương <span>{course.bankQuestionCount} câu · {course.chapters.length} chương</span></summary>
+      <section className="question-bank-panel">
+        <div>
+          <span className="eyebrow">NGÂN HÀNG CÂU HỎI</span>
+          <h2>{course.bankQuestionCount} câu đã được phân loại</h2>
+          <p>
+            {admin
+              ? "Câu hỏi nhập từ PDF được lưu theo chương và đồng bộ khi bạn duyệt quiz đầy đủ."
+              : "Tự chọn chương, số câu và thời gian để tạo một đề luyện tập riêng."}
+          </p>
+        </div>
+        <div className="chapter-summary">
+          {course.chapters.slice(0, 6).map((chapter) => (
+            <span key={chapter.id}>
+              <strong>{chapter.title}</strong>
+              <small>{chapter.questionCount} câu</small>
+            </span>
+          ))}
+        </div>
+        {!admin && (
+          <button className="primary" disabled={!course.bankQuestionCount} onClick={onCreatePractice}>
+            ✦ Tạo đề luyện tập
+          </button>
+        )}
+      </section>
+
+      </details>
     </>
   );
 }

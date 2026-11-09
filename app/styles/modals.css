@@ -80,3 +80,25 @@
 .chapter-count small { font-size: 11px!important; }
 .quiz-timer { position: sticky; top: 76px; z-index: 4; display: inline-flex; gap: 8px; align-items: center; margin-bottom: 14px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
 .quiz-timer.warning { color: #f97316; border-color: color-mix(in srgb, #f97316 45%, var(--line)); }
+
+.import-review-modal { width: min(1120px, 100%); }
+.import-copy { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.import-summary { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 20px 0; font-size: 14px; }
+.import-summary strong { color: var(--ink); font-size: 20px; }
+.import-ai-panel { padding: 16px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font-size: 14px; line-height: 1.6; }
+.modal .import-ai-choice { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.modal .import-ai-choice input { width: 20px; min-height: 20px; height: 20px; margin: 0; }
+.import-ai-panel small { display: block; margin-top: 12px; }
+.import-preview { padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.import-preview-nav { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 16px; }
+.import-preview-nav > div { display: flex; gap: 8px; }
+.import-preview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr); gap: 24px; margin-top: 16px; }
+.import-preview-grid article { min-width: 0; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.import-preview-grid h3 { font-size: 18px; }
+.import-preview-grid ol { padding-left: 24px; }
+.import-preview-grid li { margin-bottom: 8px; }
+.source-correct { font-weight: 700; color: var(--green); }
+.import-source-label { font-size: 14px; color: var(--muted); }
+.import-preview-grid iframe { width: 100%; min-height: 440px; height: 100%; border: 1px solid var(--line); border-radius: 8px; }
+.import-warning-list { padding-left: 22px; color: var(--orange); font-size: 14px; line-height: 1.6; }
+@media (max-width: 760px) { .import-preview-grid { grid-template-columns: 1fr; } .import-preview-grid iframe { min-height: 360px; } }

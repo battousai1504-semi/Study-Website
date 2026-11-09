@@ -16,7 +16,7 @@ export default function CourseCard({
 }) {
   return (
     <article className="course-card">
-      <div className="course-accent" style={{ background: course.color }}>
+      <div className="course-accent" style={{ "--course-color": course.color } as React.CSSProperties}>
         <span>{course.code}</span>
         <b>{course.status === "published" ? "ĐANG MỞ" : "ĐÃ ẨN"}</b>
       </div>

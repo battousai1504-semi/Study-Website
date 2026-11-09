@@ -48,7 +48,7 @@ Hệ thống hiện chỉ có một Admin. Thông tin đăng nhập quản trị
 
 - Admin: tạo/sửa/xóa khóa học, upload PDF, trích xuất câu hỏi–đáp án theo chương vào ngân hàng, duyệt và xuất bản quiz đầy đủ.
 - Learner: mở khóa học, xem PDF, làm quiz do Admin xuất bản hoặc tự tạo đề luyện tập theo chương, số câu và thời gian.
-- Flashcard và cấu trúc bài học nhiều tầng chưa nằm trong giao diện hiện tại.
+- Flashcard: Admin thêm/sửa/xóa, lọc và sắp xếp; Learner ôn theo SRS. Chương dùng để phân nhóm câu hỏi.
 
 PDF có text thật được xử lý ngay trên trình duyệt của Admin để giảm tải máy chủ. Câu hỏi được phân chương, lưu vào ngân hàng và đồng thời tạo thành quiz đầy đủ ở trạng thái nháp; câu có cấu trúc không rõ được đánh dấu để duyệt thủ công.
 
@@ -66,4 +66,12 @@ Dữ liệu D1/R2 local nằm trong `.wrangler/`. Xóa thư mục này sẽ làm
 Tài liệu dự án:
 
 - `docs/SPECIFICATION.md`: đặc tả sản phẩm hiện tại.
-- `docs/HOSTING.md`: kiến trúc hosting và phương án triển khai độc lập.
+- `docs/HOSTING.md`: hướng dẫn local, các ca tự kiểm tra và phát hành qua Sites hoặc Cloudflare riêng.
+
+Bản sửa luồng quiz: phải duyệt hết câu hỏi hợp lệ trước khi xuất bản; câu từ ngân hàng phải cùng khóa; thông báo Admin lấy kết quả của learner kèm tên. Xem [hướng dẫn kiểm tra và deploy](docs/HOSTING.md) trước khi phát hành.
+
+Import PDF có AI hỗ trợ: xem [hướng dẫn luồng, cấu hình và kiểm tra](docs/PDF_IMPORT.md).
+
+Hướng dẫn [duyệt hàng loạt và giải bằng AI](docs/QUIZ_REVIEW.md).
+
+Nhận diện, cỡ chữ và sidebar: [DESIGN.md](docs/DESIGN.md).

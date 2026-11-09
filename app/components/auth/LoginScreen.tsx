@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import type { Role, Theme, User } from "@/app/types";
 import { api } from "@/app/lib/api-client";
+import StudyFlowBrand from "@/app/components/ui/StudyFlowBrand";
 import ThemeButton from "@/app/components/ui/ThemeButton";
 
 export default function LoginScreen({
@@ -41,13 +42,13 @@ export default function LoginScreen({
     <main className="login-shell">
       <section className="login-story">
         <div className="login-brand">
-          <span className="brand-mark">S</span>study<b>flow</b>
+          <StudyFlowBrand />
         </div>
         <div className="story-copy">
-          <span className="eyebrow">STUDYFLOW · FOCUS MODE</span>
+          <span className="eyebrow">HỌC THEO NHỊP CỦA BẠN</span>
           <h1>
-            Không gian đủ tối.<br />
-            <em>Tâm trí đủ sáng.</em>
+            Một nơi để học.<br />
+            <em>Mỗi ngày tiến một bước.</em>
           </h1>
           <p>Vào khóa học, mở đúng tài liệu và kiểm tra kiến thức bằng quiz. Gọn gàng để bạn dành năng lượng cho việc học.</p>
           <div className="story-points">

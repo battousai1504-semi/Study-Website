@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 async function readApp() {
@@ -47,6 +48,18 @@ async function readStyles() {
   const contents = await Promise.all(files.map((f) => readFile(new URL(f, import.meta.url), "utf8").catch(() => "")));
   return contents.join("\n");
 }
+
+test("authentication screens preserve React hook order", async () => {
+  const { ESLint } = await import("eslint");
+  const eslint = new ESLint();
+  const results = await eslint.lintFiles([
+    fileURLToPath(new URL("../app/studyflow-app.tsx", import.meta.url)),
+    fileURLToPath(new URL("../app/components/layout/NavigationShell.tsx", import.meta.url)),
+  ]);
+  const hookErrors = results.flatMap((result) => result.messages)
+    .filter((message) => message.ruleId === "react-hooks/rules-of-hooks");
+  assert.deepEqual(hookErrors, [], "All hooks must run before authentication screen returns.");
+});
 
 test("StudyFlow exposes the focused Admin and Learner experience", async () => {
   const [page, app, layout, styles] = await Promise.all([
@@ -162,7 +175,8 @@ test("learner quiz list identifies Admin and learner creators", async () => {
   ]);
   assert.match(app, /Quiz tạo bởi Admin/);
   assert.match(app, /Quiz tạo bởi @\$\{quiz\.creatorUsername/);
-  assert.match(importer, /Tạo câu hỏi & quiz đầy đủ/);
+  assert.match(importer, /Phân tích PDF/);
+  assert.match(importer, /Tạo quiz nháp & duyệt câu hỏi/);
 });
 
 test("quiz review supports dynamic answer choices without ineffective move controls", async () => {

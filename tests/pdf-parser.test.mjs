@@ -1,6 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseQuizLineFixtures } from "../lib/pdf-quiz-parser.ts";
+import { loadModule } from "./helpers/load-module.mjs";
+
+const { parseQuizLineFixtures } = await loadModule(new URL("../lib/pdf-quiz-parser.ts", import.meta.url));
+
+test("PDF extraction filters recurring furniture and sends split superscripts to review/AI", async () => {
+  const item = (str, y, height = 11, bold = false) => ({ str, height, width: str.length * 5, transform: [1, 0, 0, 1, 50, y], fontName: bold ? "bold" : "normal" });
+  let destroyed = false;
+  const pdf = {
+    numPages: 2,
+    async getPage(number) {
+      return {
+        view: [0, 0, 600, 800], commonObjs: { get: name => ({ bold: name === "bold" }) },
+        async getOperatorList() {},
+        async getTextContent() { return { items: [
+          item("COURSE QUESTION BANK", 780, 8),
+          item(`Question ${number}: Preserve the power`, 700, 11, true),
+          item("n", 675.5, 9), item("A. z", 670, 11, true),
+          item("B. One", 650), item("C. Two", 630), item("D. Three", 610),
+          item("COURSE / QUESTION BANK", 35, 8), item(`${number} / 2`, 20, 8),
+        ] }; },
+      };
+    },
+    async destroy() { destroyed = true; },
+  };
+  const parser = await loadModule(new URL("../lib/pdf-quiz-parser.ts", import.meta.url), {}, { unpdf: { getDocumentProxy: async () => pdf } });
+  const result = await parser.parseQuizPdf(new Uint8Array());
+  assert.equal(result.questions.length, 2);
+  assert.ok(result.questions.every(q => q.reviewStatus === "needs_review"));
+  assert.ok(result.pages.every(page => page.issues.some(issue => issue.includes("chỉ số/công thức"))));
+  assert.ok(result.pages.every(page => !page.text.includes("QUESTION BANK") && !page.text.includes(" / 2")));
+  assert.equal(destroyed, true);
+});
 
 test("PDF quiz parser joins wrapped questions and detects the bold answer", () => {
   const questions = parseQuizLineFixtures([
@@ -56,4 +87,39 @@ test("PDF quiz parser assigns questions to the nearest chapter heading", () => {
   ]);
   assert.equal(questions.length, 1);
   assert.equal(questions[0].chapterTitle, "Chương II: Tư tưởng về đại đoàn kết");
+});
+
+test("parser accepts English, abbreviated and numbered questions with source answer keys", () => {
+  const parsed = parseQuizLineFixtures([
+    { text: "CHAPTER 1: Basics" },
+    { text: "Question 1: Pick the source answer" },
+    { text: "A. Alpha" }, { text: "B. Beta" }, { text: "Answer: B" },
+    { text: "Q2. Second question" },
+    { text: "A) One", boldRatio: 1 }, { text: "B) Two" },
+    { text: "3. Third question" }, { text: "A. Yes" }, { text: "B. No", boldRatio: 1 },
+  ]);
+  assert.deepEqual(parsed.map(q => q.sourceNumber), [1, 2, 3]);
+  assert.deepEqual(parsed.map(q => q.correctIndices), [[1], [0], [1]]);
+  assert.ok(parsed.every(q => q.chapterTitle === "Chương 1: Basics"));
+});
+
+test("decimals in wrapped math are not new questions and bold ambiguity requires review", () => {
+  const parsed = parseQuizLineFixtures([
+    { text: "Question 1: What is the result of" }, { text: "0.5 times the input?" },
+    { text: "A. First", boldRatio: 1 }, { text: "B. Second", boldRatio: 1 },
+  ]);
+  assert.equal(parsed.length, 1);
+  assert.match(parsed[0].prompt, /0.5 times/);
+  assert.equal(parsed[0].reviewStatus, "needs_review");
+});
+
+test("chapter transitions preserve wrapped chapter titles without appending them to choices", () => {
+  const parsed = parseQuizLineFixtures([
+    { text: "CHAPTER 1: First" }, { text: "Question 1: Prompt" },
+    { text: "A. Correct", boldRatio: 1 }, { text: "B. Other" },
+    { text: "CHAPTER 2" }, { text: "Long chapter", boldRatio: 1 }, { text: "title", boldRatio: 1 },
+    { text: "Question 2: Next" }, { text: "A. One", boldRatio: 1 }, { text: "B. Two" },
+  ]);
+  assert.equal(parsed[0].options[1].content, "Other");
+  assert.equal(parsed[1].chapterTitle, "Chương 2: Long chapter title");
 });

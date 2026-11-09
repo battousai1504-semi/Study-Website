@@ -193,6 +193,22 @@ export const quizImportJobs = sqliteTable("quiz_import_jobs", {
   index("idx_quiz_import_jobs_quiz_id").on(table.quizId),
 ]);
 
+export const quizImportAiBatches = sqliteTable("quiz_import_ai_batches", {
+  id: text("id").primaryKey(),
+  documentId: text("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  requestedBy: text("requested_by").notNull().references(() => users.id),
+  status: text("status", { enum: ["processing", "completed", "failed"] }).notNull().default("processing"),
+  pagesJson: text("pages_json").notNull(),
+  model: text("model").notNull(),
+  resultJson: text("result_json").notNull().default("{}"),
+  errorMessage: text("error_message").notNull().default(""),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [index("idx_quiz_import_ai_document").on(table.documentId)]);
+
 export const flashcards = sqliteTable("flashcards", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),

@@ -35,6 +35,13 @@
 }
 
 .nav-badge {
+  width: auto;
+  flex: 0 0 auto;
+  min-width: 24px;
+  max-width: 64px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-left: auto;
   padding: 2px 7px;
   font-size: 11px;

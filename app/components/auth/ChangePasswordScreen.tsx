@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import type { Theme, User } from "@/app/types";
 import { api } from "@/app/lib/api-client";
+import StudyFlowBrand from "@/app/components/ui/StudyFlowBrand";
 import ThemeButton from "@/app/components/ui/ThemeButton";
 
 export default function ChangePasswordScreen({
@@ -46,7 +47,7 @@ export default function ChangePasswordScreen({
     <main className="password-shell">
       <div className="password-top">
         <div className="login-brand">
-          <span className="brand-mark">S</span>study<b>flow</b>
+          <StudyFlowBrand />
         </div>
         <ThemeButton theme={theme} onClick={onTheme} />
       </div>

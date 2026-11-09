@@ -23,8 +23,8 @@ export default function AdminHome({
     <>
       <PageHeading
         eyebrow="TRUNG TÂM QUẢN TRỊ"
-        title="Mọi thứ cần thiết, trong một nơi."
-        copy="Tạo tài khoản học viên, chuẩn bị khóa học và đưa tài liệu cùng quiz lên hệ thống."
+        title="Tổng quan"
+        copy="Chuẩn bị học liệu và theo dõi việc học trong một không gian gọn gàng."
         action={<button className="primary" onClick={onCreate}>＋ Tạo khóa học</button>}
       />
       <div className="stats-grid">
@@ -33,29 +33,15 @@ export default function AdminHome({
         <Stat value={documents} label="Tài liệu PDF" icon="▱" />
         <Stat value={quizzes} label="Quiz" icon="✓" />
       </div>
-      <section className="focus-panel">
-        <div>
-          <span className="eyebrow">QUY TRÌNH GIAI ĐOẠN ĐẦU</span>
-          <h2>Ba bước để một học viên bắt đầu học</h2>
-          <p>Tạo tài khoản → tạo khóa học → thêm tài liệu và quiz. Cấu trúc gọn để Admin vận hành nhanh và learner dễ học.</p>
-        </div>
-        <div className="flow-steps">
-          <button onClick={onLearners}>
-            <b>01</b><span>Tạo learner<small>Cấp mật khẩu tạm</small></span><i>→</i>
-          </button>
-          <button onClick={onCourses}>
-            <b>02</b><span>Tạo khóa học<small>Đặt tên và mô tả</small></span><i>→</i>
-          </button>
-          <button onClick={onCourses}>
-            <b>03</b><span>Đưa học liệu lên<small>PDF và quiz</small></span><i>✓</i>
-          </button>
-        </div>
-      </section>
+      <nav className="admin-shortcuts" aria-label="Thao tác quản trị">
+        <button className="secondary" onClick={onCourses}>Quản lý khóa học →</button>
+        <button className="secondary" onClick={onLearners}>Quản lý học viên →</button>
+      </nav>
       <section className="panel recent-panel">
         <div className="panel-head">
           <div>
             <span className="eyebrow">KHÓA HỌC GẦN ĐÂY</span>
-            <h2>Nội dung đang có</h2>
+            <h2>Khóa học của bạn</h2>
           </div>
           <button className="text-button" onClick={onCourses}>Quản lý tất cả →</button>
         </div>

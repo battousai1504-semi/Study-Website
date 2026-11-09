@@ -40,6 +40,7 @@ export type Question = {
   answers?: number[];
   isMultipleSelect?: boolean;
   sourcePage?: number | null;
+  sourceDocumentId?: string | null;
   sourceNumber?: number | null;
   confidence?: number;
   reviewStatus?: "ready" | "needs_review";
@@ -60,6 +61,7 @@ export type Quiz = {
   creatorRole?: Role | null;
   durationMinutes: number;
   attemptCount: number;
+  userAttemptCount: number;
   questionCount: number;
   importStatus?: "processing" | "review" | "failed" | null;
   importProgress?: number | null;
@@ -105,6 +107,8 @@ export type QuizHistory = {
   submittedAt: string;
   title: string;
   courseId: number;
+  learnerName?: string;
+  learnerUsername?: string | null;
 };
 
 export type AppData = {

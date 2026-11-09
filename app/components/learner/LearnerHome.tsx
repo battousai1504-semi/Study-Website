@@ -20,40 +20,24 @@ export default function LearnerHome({
     <>
       <PageHeading
         eyebrow="KHÔNG GIAN CỦA BẠN"
-        title={`Chào ${user.displayName}, sẵn sàng học chưa?`}
-        copy="Chọn một khóa học, mở tài liệu cần xem và làm quiz khi bạn muốn kiểm tra lại kiến thức."
+        title={`Chào ${user.displayName}.`}
+        copy="Tiếp tục với tài liệu, luyện một đề quiz hoặc ôn lại các thẻ ghi nhớ."
       />
-      <section className="learner-hero">
-        <div>
-          <span className="eyebrow">HỌC GỌN · NHỚ SÂU</span>
-          <h2>Mỗi phiên học chỉ cần<br />một mục tiêu rõ ràng.</h2>
-          <p>
-            {data.courses.length
-              ? `${data.courses.length} khóa học đang còn quyền truy cập.`
-              : "Bạn chưa được cấp khóa học hoặc quyền học đã hết hạn."}
-          </p>
-          {data.courses[0] && (
-            <button className="primary" onClick={() => onCourse(data.courses[0])}>
-              Vào khóa học đầu tiên →
-            </button>
-          )}
-        </div>
-        <div className="hero-metric">
-          <span>{latest ? `${latest.score}/${latest.total}` : "—"}</span>
-          <small>{latest ? "Kết quả quiz gần nhất" : "Chưa có bài quiz"}</small>
-        </div>
-      </section>
+      <div className="study-overview">
+        <span><strong>{data.courses.length}</strong> khóa học của bạn</span>
+        <span>{latest ? `Quiz gần nhất: ${latest.score}/${latest.total} câu đúng` : "Kết quả học tập sẽ được lưu sau mỗi bài quiz."}</span>
+      </div>
       <div className="learner-grid">
         <section>
           <div className="section-head">
             <div>
               <span className="eyebrow">KHÓA HỌC</span>
-              <h2>Tiếp tục học</h2>
+              <h2>Chọn khóa học để tiếp tục</h2>
             </div>
           </div>
           {data.courses.length ? (
             <div className="course-stack">
-              {data.courses.slice(0, 3).map((course: Course) => (
+              {data.courses.map((course: Course) => (
                 <CourseRow key={course.id} course={course} onClick={() => onCourse(course)} />
               ))}
             </div>

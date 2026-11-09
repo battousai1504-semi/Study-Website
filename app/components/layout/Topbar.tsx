@@ -3,6 +3,9 @@
 import { useState, useRef, useEffect } from "react";
 import type { Role, Theme } from "@/app/types";
 import ThemeButton from "@/app/components/ui/ThemeButton";
+import StudyFlowBrand from "@/app/components/ui/StudyFlowBrand";
+import Icon from "@/app/components/ui/Icon";
+import { useNavigation } from "./NavigationShell";
 
 export type TopbarNotification = {
   id: string;
@@ -28,6 +31,7 @@ export default function Topbar({
   onClearNotifications?: () => void;
 }) {
   const isAdmin = role === "admin";
+  const { expanded, toggle } = useNavigation();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -46,10 +50,11 @@ export default function Topbar({
   }, [open]);
 
   return (
-    <header className="topbar" style={{ position: "relative" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-        <span className="status-dot" />
-        <span>Hệ thống đang hoạt động</span>
+    <header className="topbar">
+      <div className="topbar-navigation">
+        <button id="sidebar-toggle" className="icon-button" type="button" onClick={toggle} aria-controls="studyflow-sidebar" aria-expanded={expanded} aria-label={expanded ? "Ẩn thanh điều hướng" : "Hiện thanh điều hướng"} title={expanded ? "Ẩn thanh điều hướng" : "Hiện thanh điều hướng"}><Icon name="menu" /></button>
+        {!expanded && <StudyFlowBrand />}
+        <span className="topbar-context">{isAdmin ? "Không gian quản trị" : "Không gian học tập"}</span>
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: "10px", marginLeft: "auto" }}>
@@ -70,7 +75,7 @@ export default function Topbar({
               borderRadius: "8px",
             }}
           >
-            🔔
+            <Icon name="bell" />
             {unreadCount > 0 && (
               <span
                 style={{
@@ -84,7 +89,7 @@ export default function Topbar({
                   borderRadius: "999px",
                   padding: "1px 6px",
                   lineHeight: 1.2,
-                  boxShadow: "0 0 0 2px var(--surface-1, #1e1938)",
+                  boxShadow: "0 0 0 2px var(--surface)",
                 }}
               >
                 {unreadCount > 9 ? "9+" : unreadCount}
@@ -99,10 +104,10 @@ export default function Topbar({
                 position: "absolute",
                 top: "calc(100% + 8px)",
                 right: 0,
-                width: "340px",
+                width: "min(340px, calc(100vw - 32px))",
                 maxHeight: "440px",
-                background: "var(--surface-1, #1e1938)",
-                border: "1px solid var(--border)",
+                background: "var(--surface)",
+                border: "1px solid var(--line)",
                 borderRadius: "12px",
                 boxShadow: "0 16px 40px rgba(0,0,0,0.35)",
                 zIndex: 1000,
@@ -118,8 +123,8 @@ export default function Topbar({
                   justifyContent: "space-between",
                   alignItems: "center",
                   padding: "12px 16px",
-                  borderBottom: "1px solid var(--border)",
-                  background: "var(--surface-2, #261f47)",
+                  borderBottom: "1px solid var(--line)",
+                  background: "var(--surface-2)",
                 }}
               >
                 <div>

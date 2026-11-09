@@ -15,6 +15,8 @@ export type ParsedQuizQuestion = {
   confidence: number;
   reviewStatus: "ready" | "needs_review";
   warnings: string[];
+  extractionSource?: "parser" | "ai";
+  answerEvidence?: string;
 };
 
 export type ParseQuizPdfOptions = {
@@ -22,6 +24,7 @@ export type ParseQuizPdfOptions = {
   endPage?: number;
   limit?: number;
   randomize?: boolean;
+  ocr?: boolean;
   onProgress?: (progress: { processedPages: number; totalPages: number; detectedQuestions: number }) => void;
 };
 
@@ -47,6 +50,7 @@ type PdfPage = {
 type PdfDocument = {
   numPages: number;
   getPage(page: number): Promise<PdfPage>;
+  destroy?(): Promise<void>;
 };
 
 type ParsedLine = {
@@ -55,6 +59,8 @@ type ParsedLine = {
   y: number;
   boldCharacters: number;
   totalCharacters: number;
+  margin?: boolean;
+  smallScript?: boolean;
 };
 
 type WorkingOption = {
@@ -70,13 +76,15 @@ type WorkingQuestion = {
   sourceNumber: number | null;
   chapterTitle: string;
   options: WorkingOption[];
-  explicitAnswer: string | null;
+  explicitAnswers: string[] | null;
 };
 
 function ensureRuntimePolyfills() {
   const preciseMath = Math as Math & { sumPrecise?: (values: Iterable<number>) => number };
   preciseMath.sumPrecise ??= (values) => Array.from(values).reduce((sum, value) => sum + value, 0);
 }
+
+const QUESTION_START = /^(?:(?:Câu(?:\s*hỏi)?|Question|Q)\s*[.:-]?\s*)?(\d+)\s*[:.)-]\s*(.*)$/iu;
 
 function cleanText(value: string) {
   return value
@@ -127,6 +135,8 @@ async function extractLines(pdf: PdfDocument, options: Required<Pick<ParseQuizPd
     const page = await pdf.getPage(pageNumber);
     const content = await page.getTextContent();
     await page.getOperatorList();
+    const heights = content.items.map((item) => item.height ?? 0).filter((height) => height > 0).sort((a, b) => a - b);
+    const medianHeight = heights[Math.floor(heights.length / 2)] ?? 12;
     const fontCache = new Map<string, LoadedFont | undefined>();
     const groups: Array<{ y: number; items: Array<TextItem & { x: number; y: number; bold: boolean }> }> = [];
 
@@ -150,7 +160,7 @@ async function extractLines(pdf: PdfDocument, options: Required<Pick<ParseQuizPd
       group.items.push({ ...item, x, y, bold: isBoldFont(fontCache.get(fontName)) });
     }
 
-    if (content.items.length < 15) {
+    if (options.ocr && content.items.length < 15) {
       try {
         const { createWorker } = await import("tesseract.js");
         const viewport = page.getViewport({ scale: 2.0 });
@@ -160,7 +170,7 @@ async function extractLines(pdf: PdfDocument, options: Required<Pick<ParseQuizPd
         const ctx = canvas.getContext("2d");
         if (ctx) {
           await page.render({ canvasContext: ctx, viewport }).promise;
-          const worker = await createWorker("vie");
+          const worker = await createWorker(["eng", "vie"]);
           const { data: { text } } = await worker.recognize(canvas);
           await worker.terminate();
           
@@ -188,13 +198,15 @@ async function extractLines(pdf: PdfDocument, options: Required<Pick<ParseQuizPd
       const joined = joinLine(group.items);
       if (!joined.text) continue;
       if (/^\d{1,4}$/.test(joined.text) && (group.y < pageHeight * 0.09 || group.y > pageHeight * 0.94)) continue;
-      lines.push({ ...joined, page: pageNumber, y: group.y });
+      // PDF superscripts commonly use 9pt alongside 11pt body text. They are
+      // separate baselines here, so their placement cannot be trusted as prose.
+      lines.push({ ...joined, page: pageNumber, y: group.y, margin: group.y < pageHeight * 0.08 || group.y > pageHeight * 0.94, smallScript: Math.max(...group.items.map((item) => item.height ?? medianHeight)) < medianHeight * 0.9 });
     }
 
     options.onProgress?.({
       processedPages: pageNumber - options.startPage + 1,
       totalPages,
-      detectedQuestions: lines.filter((line) => /^Câu\s*(?:hỏi\s*)?\d+/iu.test(line.text)).length,
+      detectedQuestions: lines.filter((line) => QUESTION_START.test(line.text) && (!/^\d/.test(line.text) || /^\d+\s*[.)]\s+\S/u.test(line.text))).length,
     });
   }
 
@@ -216,18 +228,21 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
     }))
     .filter((candidate) => candidate.ratio >= 0.62)
     .map((candidate) => candidate.index);
-  const explicitIndex = question.explicitAnswer
-    ? originalOptions.findIndex((option) => option.label === question.explicitAnswer)
-    : -1;
+  const explicitIndices = question.explicitAnswers
+    ? originalOptions.flatMap((option, index) => question.explicitAnswers!.includes(option.label) ? [index] : [])
+    : [];
   
   let correctIndices: number[] = [];
-  if (explicitIndex >= 0) {
-    correctIndices = [explicitIndex];
+  if (explicitIndices.length) {
+    correctIndices = explicitIndices;
   } else if (boldCandidates.length > 0) {
     correctIndices = boldCandidates;
   }
 
   const prompt = cleanText(question.prompt);
+  if (correctIndices.length > 1) warnings.push("Có nhiều lựa chọn được đánh dấu đúng; Admin cần xác nhận câu nhiều đáp án.");
+  if (question.explicitAnswers && explicitIndices.length !== question.explicitAnswers.length) warnings.push("Ký hiệu đáp án không khớp các lựa chọn.");
+  if (explicitIndices.length && boldCandidates.length && [...explicitIndices].sort().join() !== [...boldCandidates].sort().join()) warnings.push("Đáp án ghi rõ và định dạng in đậm không trùng nhau.");
   if (!prompt) warnings.push("Chưa nhận diện được nội dung câu hỏi; Admin cần dò lại từ tài liệu.");
   if (originalOptions.length < 2) warnings.push(`Chỉ nhận diện ${originalOptions.length} lựa chọn; Admin cần bổ sung đáp án.`);
   else if (originalOptions.length !== 4) warnings.push(`Nhận diện ${originalOptions.length} lựa chọn thay vì 4.`);
@@ -254,6 +269,8 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
   return {
     prompt: prompt || `[Cần bổ sung nội dung câu ${question.sourceNumber ?? "chưa rõ"}]`,
     explanation: "",
+    extractionSource: "parser",
+    answerEvidence: correctIndices.length ? `${explicitIndices.length ? "Đáp án ghi trong tài liệu" : "Lựa chọn in đậm"}: ${correctIndices.map((index) => originalOptions[index].label).join(", ")}` : "",
     options,
     correctIndices,
     sourcePage: question.sourcePage,
@@ -270,6 +287,7 @@ function parseLines(lines: ParsedLine[]) {
   let current: WorkingQuestion | null = null;
   let currentOption: WorkingOption | null = null;
   let currentChapter = "Chưa phân chương";
+  let pendingChapterTitle = false;
 
   function finishCurrent() {
     const parsed = finalizeQuestion(current);
@@ -278,31 +296,42 @@ function parseLines(lines: ParsedLine[]) {
     currentOption = null;
   }
 
-  for (const line of lines) {
+  for (const [lineIndex, line] of lines.entries()) {
     const chapterMatch = line.text.match(/^(?:chương|chapter)\s+([IVXLC\d]+)\s*[:.\-–]?\s*(.*)$/iu);
     if (chapterMatch) {
+      finishCurrent();
       const suffix = cleanText(chapterMatch[2] ?? "");
       currentChapter = cleanText(`Chương ${chapterMatch[1].toUpperCase()}${suffix ? `: ${suffix}` : ""}`);
+      pendingChapterTitle = !suffix;
       continue;
     }
-    const questionMatch = line.text.match(/^Câu\s*(?:hỏi\s*)?(\d+)\s*[:.)-]\s*(.*)$/iu);
-    if (questionMatch) {
+    const questionMatch = line.text.match(QUESTION_START);
+    const numberedOnly = /^\d/.test(line.text);
+    const nearbyOptions = lines.slice(lineIndex + 1, lineIndex + 9).some((next) => /^[A-H]\s*[.)]\s+/iu.test(next.text));
+    if (questionMatch && (!numberedOnly || /^\d+\s*[.)]\s+\S/u.test(line.text) && nearbyOptions)) {
       finishCurrent();
+      pendingChapterTitle = false;
       current = {
         prompt: questionMatch[2] ?? "",
         sourcePage: line.page,
         sourceNumber: Number(questionMatch[1]),
         chapterTitle: currentChapter,
         options: [],
-        explicitAnswer: null,
+        explicitAnswers: null,
       };
       continue;
     }
-    if (!current) continue;
+    if (!current) {
+      if (pendingChapterTitle && !isSectionHeading(line.text)) {
+        currentChapter = `${currentChapter}${currentChapter.includes(":") ? " " : ": "}${cleanText(line.text)}`.slice(0, 180);
+        pendingChapterTitle = line.boldCharacters / Math.max(1, line.totalCharacters) >= 0.62;
+      }
+      continue;
+    }
 
-    const explicitAnswer = line.text.match(/^(?:Đáp\s*án|ĐA)\s*[:\-]\s*([A-H])\b/iu);
+    const explicitAnswer = line.text.match(/^(?:Đáp\s*án|ĐA|Correct\s*answers?|Answers?|Key)\s*[:=\-]\s*([A-H](?:\s*[,;&]\s*[A-H])*)\b/iu);
     if (explicitAnswer) {
-      current.explicitAnswer = explicitAnswer[1].toUpperCase();
+      current.explicitAnswers = explicitAnswer[1].toUpperCase().match(/[A-H]/g);
       currentOption = null;
       continue;
     }
@@ -355,19 +384,108 @@ function shuffle<T>(items: T[]) {
   return result;
 }
 
+export type PdfPageAnalysis = {
+  pageNumber: number;
+  text: string;
+  questionCount: number;
+  issues: string[];
+};
+
+function filterPageFurniture(lines: ParsedLine[]) {
+  const signatures = new Map<string, Set<number>>();
+  const signature = (text: string) => cleanText(text).toLocaleLowerCase().replace(/\d+/g, "#");
+  for (const line of lines) {
+    if (!line.margin || QUESTION_START.test(line.text) || /^[A-H]\s*[.)]/iu.test(line.text)) continue;
+    const key = signature(line.text);
+    const pages = signatures.get(key) ?? new Set<number>();
+    pages.add(line.page);
+    signatures.set(key, pages);
+  }
+  return lines.filter((line) => {
+    if (!line.margin || QUESTION_START.test(line.text) || /^[A-H]\s*[.)]/iu.test(line.text)) return true;
+    if (/^(?:page\s*)?\d+\s*(?:\/|of)\s*\d+$/iu.test(line.text)) return false;
+    return (signatures.get(signature(line.text))?.size ?? 0) < 2;
+  });
+}
+
 export async function parseQuizPdf(data: Uint8Array, options: ParseQuizPdfOptions = {}) {
   ensureRuntimePolyfills();
   const { getDocumentProxy } = await import("unpdf");
   const pdf = await getDocumentProxy(data) as unknown as PdfDocument;
-  const startPage = Math.max(1, Math.min(options.startPage ?? 1, pdf.numPages));
-  const endPage = Math.max(startPage, Math.min(options.endPage ?? pdf.numPages, pdf.numPages));
-  const contextLines = startPage > 1
-    ? await extractLines(pdf, { startPage: 1, endPage: startPage - 1 })
-    : [];
-  const selectedLines = await extractLines(pdf, { ...options, startPage, endPage });
-  let questions = parseLines([...contextLines, ...selectedLines])
-    .filter((question) => question.sourcePage >= startPage && question.sourcePage <= endPage);
-  if (options.randomize) questions = shuffle(questions);
-  if (options.limit && options.limit > 0) questions = questions.slice(0, options.limit);
-  return { totalPages: pdf.numPages, startPage, endPage, questions };
+  try {
+    const startPage = Math.max(1, Math.min(options.startPage ?? 1, pdf.numPages));
+    const endPage = Math.max(startPage, Math.min(options.endPage ?? pdf.numPages, pdf.numPages));
+    const contextLines = startPage > 1 ? await extractLines(pdf, { startPage: 1, endPage: startPage - 1, ocr: options.ocr }) : [];
+    const selectedLines = await extractLines(pdf, { ...options, startPage, endPage });
+    const lines = filterPageFurniture([...contextLines, ...selectedLines]);
+    let questions = parseLines(lines).filter((q) => q.sourcePage >= startPage && q.sourcePage <= endPage);
+    const pages: PdfPageAnalysis[] = [];
+    for (let pageNumber = startPage; pageNumber <= endPage; pageNumber++) {
+      const pageLines = lines.filter((line) => line.page === pageNumber);
+      const text = pageLines.map((line) => line.totalCharacters && line.boldCharacters / line.totalCharacters >= 0.62 ? `<b>${line.text}</b>` : line.text).join("\n");
+      const pageQuestions = questions.filter((q) => q.sourcePage === pageNumber);
+      if (pageLines.some((line) => line.smallScript && !line.margin)) {
+        const warning = "Trang có chỉ số/công thức tách dòng; cần đối chiếu hình PDF để giữ đúng ký hiệu.";
+        const firstStart = pageLines.findIndex((line) => QUESTION_START.test(line.text));
+        const continuation = pageLines.slice(0, firstStart < 0 ? undefined : firstStart).some((line) => line.smallScript && !line.margin)
+          ? questions.filter((q) => q.sourcePage < pageNumber).at(-1) : undefined;
+        if (continuation) {
+          continuation.reviewStatus = "needs_review";
+          if (!continuation.warnings.includes(warning)) continuation.warnings.push(warning);
+          const origin = pages.find((page) => page.pageNumber === continuation.sourcePage);
+          if (origin && !origin.issues.includes(warning)) origin.issues.push(warning);
+        }
+        for (const question of pageQuestions) {
+          question.reviewStatus = "needs_review";
+          question.warnings.push(warning);
+        }
+      }
+      const issues = [...new Set(pageQuestions.flatMap((q) => q.warnings))];
+      if (text.trim().length < 40) issues.push("Trang có ít văn bản; có thể là bản scan hoặc hình ảnh.");
+      if (!pageQuestions.length && pageLines.some((line) => /^[A-H]\s*[.)]/iu.test(line.text))) issues.push("Có lựa chọn nhưng chưa nhận diện được câu hỏi bắt đầu trên trang.");
+      if (!questions.length && text.trim().length >= 40) issues.push("Chưa nhận diện được câu hỏi; cần kiểm tra định dạng hoặc bố cục của trang.");
+      if (text.includes("\uFFFD")) issues.push("Văn bản có ký tự không đọc được.");
+      pages.push({ pageNumber, text: text.slice(0, 24000), questionCount: pageQuestions.length, issues });
+    }
+    for (let i = 1; i < questions.length; i++) {
+      const previous = questions[i - 1], current = questions[i];
+      if (previous.chapterTitle !== current.chapterTitle || previous.sourceNumber === null || current.sourceNumber === null) continue;
+      if (current.sourceNumber > previous.sourceNumber + 1) {
+        for (const page of pages.filter((p) => p.pageNumber >= previous.sourcePage && p.pageNumber <= current.sourcePage)) {
+          page.issues.push(`Thiếu số câu giữa ${previous.sourceNumber} và ${current.sourceNumber}.`);
+        }
+      } else if (current.sourceNumber === previous.sourceNumber) {
+        pages.find((p) => p.pageNumber === current.sourcePage)?.issues.push(`Trùng số câu ${current.sourceNumber}.`);
+      }
+    }
+    if (options.randomize) questions = shuffle(questions);
+    if (options.limit && options.limit > 0) questions = questions.slice(0, options.limit);
+    return { totalPages: pdf.numPages, startPage, endPage, questions, pages };
+  } finally {
+    await pdf.destroy?.();
+  }
+}
+
+export async function renderQuizPdfPages(data: Uint8Array, analyses: PdfPageAnalysis[], signal?: AbortSignal) {
+  ensureRuntimePolyfills();
+  const { getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(data) as unknown as PdfDocument;
+  try {
+    const rendered = [];
+    for (const analysis of analyses) {
+      signal?.throwIfAborted();
+      const page = await pdf.getPage(analysis.pageNumber);
+      const original = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: Math.min(2.5, 1800 / Math.max(original.width, original.height)) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Trình duyệt không hỗ trợ đọc ảnh trang PDF.");
+      await page.render({ canvasContext: context, viewport }).promise;
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+      canvas.width = canvas.height = 0;
+      rendered.push({ pageNumber: analysis.pageNumber, text: analysis.text, imageBase64 });
+    }
+    return rendered;
+  } finally { await pdf.destroy?.(); }
 }

@@ -6,7 +6,8 @@
 .workspace-label { margin: 43px 12px 13px; color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: 1.55px; }
 .sidebar nav { display: grid; gap: 5px; }
 .nav-item { position: relative; display: flex; align-items: center; gap: 13px; width: 100%; padding: 12px 13px; color: var(--muted); border: 0; border-radius: 10px; background: transparent; font-size: 13px; font-weight: 620; text-align: left; cursor: pointer; transition: .2s ease; }
-.nav-item > span { width: 21px; font-size: 18px; text-align: center; }
+.nav-icon { width: 21px; flex: 0 0 21px; font-size: 18px; text-align: center; }
+.nav-label { flex: 1; min-width: 0; font-size: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item:hover { color: var(--ink); background: var(--surface-2); }
 .nav-item.active { color: var(--purple-strong); background: var(--purple-soft); }
 .nav-item.active::before { content: ""; position: absolute; left: -18px; width: 3px; height: 25px; border-radius: 0 4px 4px 0; background: var(--purple); }
@@ -91,11 +92,11 @@ small { font-size: 13px!important; line-height: 1.45; }
 .selected-course { padding: 15px; line-height: 1.55; }
 .editor-summary span, .quiz-status, .confidence, .question-warnings span,
 .navigator-tools > input, .navigator-tools button, .question-index-list strong,
-.question-index-list > button > span, .question-index-list i,
+.question-index-button > span, .question-index-list i,
 .question-editor-panel textarea, .question-editor-panel label > input:not([type="radio"]),
 .editor-option-list label > span { font-size: 13px; }
 .navigator-tools > input { height: 44px; }
-.question-index-list > button { min-height: 58px; }
+.question-index-button { min-height: 58px; }
 .question-editor-panel textarea, .question-editor-panel label > input:not([type="radio"]) { font-size: 15px; }
 
 @media (max-width: 560px) {
@@ -174,7 +175,8 @@ small { font-size: 13px!important; line-height: 1.45; }
   .sidebar { gap: 5px; }
   .sidebar nav { margin-left: 0; flex: 1; justify-content: center; }
   .nav-item { font-size: 0; }
-  .nav-item > span { font-size: 18px; }
+  .nav-label { display: none; }
+  .nav-item .nav-badge { position: absolute; top: -3px; right: -5px; max-width: 44px; overflow: hidden; text-overflow: ellipsis; }
   .page-heading { align-items: flex-start; flex-direction: column; }
   .stats-grid, .course-grid, .flow-steps, .answer-grid { grid-template-columns: 1fr; }
   .focus-panel { padding: 24px; }
