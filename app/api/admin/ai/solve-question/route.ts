@@ -1,6 +1,8 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 import { getGeminiApiKey, getGeminiBaseUrl, getGeminiSolveModels } from "@/db/runtime";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import { aiProviderFailure } from "@/lib/ai-errors";
 
 function providerStatus(error: unknown) {
   return error && typeof error === "object" && "status" in error ? Number(error.status) : 0;
@@ -66,16 +68,13 @@ Nếu đề thiếu hình, công thức bị hỏng, dữ kiện thiếu hoặc 
         if ([400, 401, 403, 429].includes(status)) break;
       }
     }
-    const status = providerStatus(lastError);
-    console.error("AI solve failed", { status, name: lastError instanceof Error ? lastError.name : "UnknownError" });
-    const error = status === 429 ? "Gemini đã hết hạn mức hoặc giới hạn tốc độ. Kiểm tra quota/billing của API key rồi thử lại."
-      : status === 401 || status === 403 ? "Gemini từ chối API key hoặc quyền truy cập. Kiểm tra key và quyền dùng model ở backend."
-      : status === 404 || status === 400 ? "Model hoặc cấu hình Gemini chưa được hỗ trợ. Kiểm tra GEMINI_SOLVE_MODEL / GEMINI_SOLVE_FALLBACK_MODEL."
-      : status === 504 || (lastError instanceof Error && /timeout|timed out|deadline/i.test(lastError.message)) ? "Gemini xử lý quá thời gian. Đáp án hiện tại được giữ nguyên; hãy thử lại hoặc đổi model trong cấu hình backend."
-      : "AI chưa trả về lời giải hợp lệ. Đáp án hiện tại được giữ nguyên; bạn có thể thử lại.";
-    return Response.json({ error }, { status: status === 429 ? 429 : 502 });
+    const failure = aiProviderFailure(lastError, "solve");
+    console.error("AI solve failed", { status: failure.providerStatus, code: failure.code });
+    return Response.json({ error: failure.error, code: failure.code }, { status: failure.status });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     if (request.signal.aborted) return Response.json({ error: "Đã hủy yêu cầu giải AI." }, { status: 499 });
     console.error("AI solve request failed", { name: error instanceof Error ? error.name : "UnknownError" });
     return Response.json({ error: "Không thể xử lý yêu cầu giải AI." }, { status: 502 });

@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireReadyUser } from "@/db/authz";
 
 type WrongQuestionRow = {
@@ -104,6 +105,8 @@ export async function POST(request: Request) {
     return Response.json({ quizId: quiz.id, questionCount: wrongQuestions.results.length });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể tạo quiz ôn câu sai." }, { status: 500 });
   }

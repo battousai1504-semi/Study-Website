@@ -18,9 +18,11 @@ Model mặc định: `gemini-3.1-flash-lite`; dự phòng: `gemini-3.8-flash`. C
 
 ```dotenv
 GEMINI_API_KEY=YOUR_KEY
+GEMINI_PROVIDER=google
 GEMINI_SOLVE_MODEL=gemini-3.1-flash-lite
 GEMINI_SOLVE_FALLBACK_MODEL=gemini-3.8-flash
 # Đặt GEMINI_SOLVE_FALLBACK_MODEL=none để tắt dự phòng.
+# Bỏ GEMINI_PROVIDER=google nếu chủ động dùng gateway tương thích riêng:
 # GEMINI_BASE_URL=https://your-compatible-endpoint.example
 ```
 

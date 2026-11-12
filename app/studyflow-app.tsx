@@ -64,6 +64,7 @@ export default function StudyFlowApp() {
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<AppData>(emptyData);
   const [loading, setLoading] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState("");
   const [view, setView] = useState<View>("home");
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
@@ -76,16 +77,26 @@ export default function StudyFlowApp() {
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(new Set());
+  const [notificationReads, setNotificationReads] = useState<{ userId: string | null; ids: Set<string> }>({ userId: null, ids: new Set() });
+  const readNotificationIds = useMemo(() => notificationReads.userId === user?.id ? notificationReads.ids : new Set<string>(), [notificationReads, user?.id]);
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/bootstrap")
-      .then(async (response) => response.ok ? response.json() : null)
+      .then(async (response) => {
+        if (response.status === 401) return null;
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error ?? "Không thể tải dữ liệu StudyFlow.");
+        return payload;
+      })
       .then((payload) => {
         if (cancelled || !payload) return;
         setUser(payload.user);
+        setNotificationReads({ userId: payload.user.id, ids: new Set(payload.readNotificationIds ?? []) });
         setData({ courses: payload.courses, learners: payload.learners, quizHistory: payload.quizHistory });
+      })
+      .catch((error) => {
+        if (!cancelled) setBootstrapError(error instanceof Error ? error.message : "Không thể kết nối StudyFlow.");
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -98,24 +109,48 @@ export default function StudyFlowApp() {
     localStorage.setItem("studyflow-theme", next);
   }
 
-  function showNotice(message: string, type: "success" | "warning" | "error" | "info" = "success") {
-    const id = Math.random().toString(36).substring(2, 9);
+  const showNotice = useCallback((message: string, type: "success" | "warning" | "error" | "info" = "success") => {
+    const id = crypto.randomUUID();
     setToasts((prev) => [...prev, { id, message, type }]);
-  }
+  }, []);
 
   function dismissToast(id: string) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }
 
   async function refresh(section?: "courses" | "learners" | "history") {
-    const payload = await api<{ user: User } & Partial<AppData>>(`/api/bootstrap${section ? `?section=${section}` : ""}`);
+    const payload = await api<{ user: User; readNotificationIds: string[] } & Partial<AppData>>(`/api/bootstrap${section ? `?section=${section}` : ""}`);
     setUser(payload.user);
+    setNotificationReads((current) => ({
+      userId: payload.user.id,
+      ids: new Set([...(current.userId === payload.user.id ? current.ids : []), ...payload.readNotificationIds]),
+    }));
     setData((current) => ({
       courses: payload.courses ?? current.courses,
       learners: payload.learners ?? current.learners,
       quizHistory: payload.quizHistory ?? current.quizHistory,
     }));
     return payload;
+  }
+
+  async function markNotificationsRead(notificationIds: string[]) {
+    if (!user) return false;
+    const ownerId = user.id;
+    try {
+      const payload = await api<{ readNotificationIds: string[] }>("/api/notifications/read", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ notificationIds }),
+      });
+      setNotificationReads((current) => current.userId === ownerId ? {
+        userId: ownerId,
+        ids: new Set([...current.ids, ...payload.readNotificationIds]),
+      } : current);
+      return true;
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Chưa lưu được trạng thái đã đọc. Vui lòng thử lại.", "error");
+      return false;
+    }
   }
 
   async function loadQuiz(quizId: number) {
@@ -147,6 +182,7 @@ export default function StudyFlowApp() {
   async function logout() {
     await api("/api/auth/logout", { method: "POST" });
     setUser(null);
+    setNotificationReads({ userId: null, ids: new Set() });
     setData(emptyData);
     setView("home");
     setSelectedCourseId(null);
@@ -366,10 +402,12 @@ export default function StudyFlowApp() {
   if (!user) return (
     <LoginScreen
       theme={theme}
+      initialError={bootstrapError}
       onTheme={toggleTheme}
       onLogin={async (nextUser) => {
-        setUser(nextUser);
         if (!nextUser.mustChangePassword) await refresh();
+        setUser(nextUser);
+        setBootstrapError("");
       }}
     />
   );
@@ -391,11 +429,12 @@ export default function StudyFlowApp() {
       <Sidebar user={user} view={view} badges={sidebarBadges} onNav={navigate} onLogout={logout} />
       <main className="main">
         <Topbar
+          key={user.id}
           role={user.role}
           theme={theme}
           onTheme={toggleTheme}
           notifications={notifications}
-          onClearNotifications={() => setReadNotificationIds(new Set(notifications.map((n) => n.id)))}
+          onReadNotifications={markNotificationsRead}
         />
         <div className="page-wrap">
           <ErrorBoundary>

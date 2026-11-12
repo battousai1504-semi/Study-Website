@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 
 type ImportedQuestion = {
@@ -53,6 +54,8 @@ export async function POST(request: Request) {
     return Response.json({ jobId, quizId: quiz!.id });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể bắt đầu trích xuất quiz." }, { status: 500 });
   }
@@ -91,19 +94,12 @@ export async function PATCH(request: Request) {
     }
 
     const questions = Array.isArray(body.questions) ? body.questions : [];
-    const offset = Math.max(0, Number(body.offset) || 0);
+    const offset = Number(body.offset ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return Response.json({ error: "Vị trí import không hợp lệ." }, { status: 400 });
     if (questions.length > 40 || offset + questions.length > 1500) {
       return Response.json({ error: "Mỗi đợt chỉ được lưu tối đa 40 câu và 1.500 câu mỗi quiz." }, { status: 400 });
     }
     if (questions.length) {
-      await db.batch([
-        db.prepare(`
-          DELETE FROM course_questions WHERE quiz_id = ? AND position >= ? AND position < ?
-        `).bind(job.quizId, offset, offset + questions.length),
-        db.prepare(`
-          DELETE FROM question_bank_items WHERE import_job_id = ? AND import_position >= ? AND import_position < ?
-        `).bind(job.id, offset, offset + questions.length),
-      ]);
       const existingChapters = await db.prepare(
         "SELECT id, title FROM chapters WHERE course_id = ?",
       ).bind(job.courseId).all<{ id: number; title: string }>();
@@ -191,63 +187,62 @@ export async function PATCH(request: Request) {
         });
       }
 
-      const bankResults = await db.batch(normalized.map((question) => db.prepare(`
+      const payload = JSON.stringify(normalized);
+      // Replacement of a batch is atomic. A failed option insert must not erase
+      // the previous batch or leave bank questions without their quiz/options.
+      await db.batch([
+        db.prepare("DELETE FROM course_questions WHERE quiz_id = ? AND position >= ? AND position < ?")
+          .bind(job.quizId, offset, offset + normalized.length),
+        db.prepare("DELETE FROM question_bank_items WHERE import_job_id = ? AND import_position >= ? AND import_position < ?")
+          .bind(job.id, offset, offset + normalized.length),
+        db.prepare(`
           INSERT INTO question_bank_items (
             course_id, chapter_id, prompt, explanation, source_document_id, source_page,
-            source_number, confidence, review_status, warnings, import_job_id, import_position,
-            created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-        `).bind(
-          job.courseId,
-          question.chapterId,
-          question.prompt,
-          question.explanation,
-          job.documentId,
-          question.sourcePage,
-          question.sourceNumber,
-          question.confidence,
-          question.reviewStatus,
-          question.warnings,
-          job.id,
-          question.position,
-          now,
-          now,
-        )));
-      const bankQuestionIds = bankResults.map((result) => Number((result as { results?: { id: number }[] }).results?.[0]?.id));
-      if (bankQuestionIds.some((id) => !id)) throw new Error("Không thể xác định câu hỏi vừa nhập.");
-
-      await db.batch(normalized.flatMap((question, questionIndex) => question.options.map((option, optionIndex) => db.prepare(`
+            source_number, confidence, review_status, warnings, import_job_id, import_position, created_at, updated_at
+          )
+          SELECT ?, json_extract(value, '$.chapterId'), json_extract(value, '$.prompt'), json_extract(value, '$.explanation'),
+                 ?, json_extract(value, '$.sourcePage'), json_extract(value, '$.sourceNumber'), json_extract(value, '$.confidence'),
+                 json_extract(value, '$.reviewStatus'), json_extract(value, '$.warnings'), ?, json_extract(value, '$.position'), ?, ?
+          FROM json_each(?)
+        `).bind(job.courseId, job.documentId, job.id, now, now, payload),
+        db.prepare(`
           INSERT INTO question_bank_options (bank_question_id, content, is_correct, position)
-          VALUES (?, ?, ?, ?)
-        `).bind(bankQuestionIds[questionIndex], option.content, option.isCorrect ? 1 : 0, optionIndex))));
-
-      const courseQuestionResults = await db.batch(normalized.map((question, questionIndex) => db.prepare(`
+          SELECT b.id, json_extract(o.value, '$.content'), json_extract(o.value, '$.isCorrect'), CAST(o.key AS INTEGER)
+          FROM json_each(?) q JOIN question_bank_items b
+            ON b.import_job_id = ? AND b.import_position = json_extract(q.value, '$.position')
+          JOIN json_each(json_extract(q.value, '$.options')) o
+        `).bind(payload, job.id),
+        db.prepare(`
           INSERT INTO course_questions (
             quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
             source_document_id, source_page, source_number, confidence, review_status, warnings
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-        `).bind(
-          job.quizId,
-          question.prompt,
-          question.explanation,
-          question.position,
-          bankQuestionIds[questionIndex],
-          question.chapterId,
-          job.documentId,
-          question.sourcePage,
-          question.sourceNumber,
-          question.confidence,
-          question.reviewStatus,
-          question.warnings,
-        )));
-      const courseQuestionIds = courseQuestionResults.map((result) => Number((result as { results?: { id: number }[] }).results?.[0]?.id));
-      if (courseQuestionIds.some((id) => !id)) throw new Error("Không thể xác định quiz vừa nhập.");
-
-      await db.batch(normalized.flatMap((question, questionIndex) => question.options.map((option, optionIndex) => db.prepare(`
+          )
+          SELECT ?, b.prompt, b.explanation, b.import_position, b.id, b.chapter_id,
+                 b.source_document_id, b.source_page, b.source_number, b.confidence, b.review_status, b.warnings
+          FROM question_bank_items b WHERE b.import_job_id = ? AND b.import_position >= ? AND b.import_position < ?
+        `).bind(job.quizId, job.id, offset, offset + normalized.length),
+        db.prepare(`
           INSERT INTO course_answer_options (question_id, content, is_correct, position)
-          VALUES (?, ?, ?, ?)
-        `).bind(courseQuestionIds[questionIndex], option.content, option.isCorrect ? 1 : 0, optionIndex))));
+          SELECT cq.id, o.content, o.is_correct, o.position
+          FROM course_questions cq JOIN question_bank_options o ON o.bank_question_id = cq.bank_question_id
+          WHERE cq.quiz_id = ? AND cq.position >= ? AND cq.position < ?
+        `).bind(job.quizId, offset, offset + normalized.length),
+      ]);
     }
+
+    const stats = await db.prepare(`
+      SELECT COUNT(*) AS detectedQuestions,
+             COALESCE(SUM(CASE WHEN review_status = 'needs_review' THEN 1 ELSE 0 END), 0) AS warningCount
+      FROM course_questions WHERE quiz_id = ?
+    `).bind(job.quizId).first<{ detectedQuestions: number; warningCount: number }>();
+    const detectedQuestions = Number(stats?.detectedQuestions ?? 0);
+    if (body.complete && !detectedQuestions) {
+      await db.prepare(`
+        UPDATE quiz_import_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?
+      `).bind("Không tìm thấy câu hỏi hợp lệ trong phạm vi đã chọn.", now, job.id).run();
+      return Response.json({ error: "Không tìm thấy câu hỏi hợp lệ trong phạm vi đã chọn." }, { status: 422 });
+    }
+
 
     if (body.complete) {
       await db.batch([
@@ -276,18 +271,6 @@ export async function PATCH(request: Request) {
       ]);
     }
 
-    const stats = await db.prepare(`
-      SELECT COUNT(*) AS detectedQuestions,
-             COALESCE(SUM(CASE WHEN review_status = 'needs_review' THEN 1 ELSE 0 END), 0) AS warningCount
-      FROM course_questions WHERE quiz_id = ?
-    `).bind(job.quizId).first<{ detectedQuestions: number; warningCount: number }>();
-    const detectedQuestions = Number(stats?.detectedQuestions ?? 0);
-    if (body.complete && !detectedQuestions) {
-      await db.prepare(`
-        UPDATE quiz_import_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?
-      `).bind("Không tìm thấy câu hỏi hợp lệ trong phạm vi đã chọn.", now, job.id).run();
-      return Response.json({ error: "Không tìm thấy câu hỏi hợp lệ trong phạm vi đã chọn." }, { status: 422 });
-    }
 
     const status = body.complete ? "review" : "processing";
     await db.prepare(`
@@ -309,6 +292,8 @@ export async function PATCH(request: Request) {
     return Response.json({ ok: true, detectedQuestions, warningCount: Number(stats?.warningCount ?? 0) });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể lưu câu hỏi đã trích xuất." }, { status: 500 });
   }
@@ -326,6 +311,8 @@ export async function DELETE(request: Request) {
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể hủy tác vụ import." }, { status: 500 });
   }

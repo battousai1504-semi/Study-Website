@@ -210,7 +210,7 @@ test("learners archive their practice quizzes and failed empty quizzes are clean
 });
 
 test("performance hotfix keeps schema work out of requests and loads quiz details lazily", async () => {
-  const [authz, login, bootstrap, quizDetails, app, practice, attempts, imports, importModal] = await Promise.all([
+  const [authz, login, bootstrap, quizDetails, app, practice, attempts, importModal] = await Promise.all([
     readFile(new URL("../db/authz.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/bootstrap/route.ts", import.meta.url), "utf8"),
@@ -218,7 +218,6 @@ test("performance hotfix keeps schema work out of requests and loads quiz detail
     readApp(),
     readFile(new URL("../app/api/learner/practice-quizzes/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quiz-attempts/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/admin/quiz-imports/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/quiz-import-modal.tsx", import.meta.url), "utf8"),
   ]);
   assert.doesNotMatch(authz, /prepareDatabase/);
@@ -236,8 +235,6 @@ test("performance hotfix keeps schema work out of requests and loads quiz detail
   assert.doesNotMatch(practice, /positionCases|idPlaceholders|selectedIds\.flatMap/);
   assert.match(attempts, /await db\.batch\(\[/);
   assert.doesNotMatch(attempts, /SELECT id FROM course_answer_options WHERE question_id/);
-  assert.match(imports, /bankResults = await db\.batch/);
-  assert.match(imports, /courseQuestionResults = await db\.batch/);
   assert.match(importModal, /const batchSize = 40/);
 });
 
@@ -273,7 +270,6 @@ test("v1.5 tracks progress, resumes drafts and creates focused wrong-answer quiz
   assert.match(wrongQuestions, /Ôn câu sai/);
   assert.match(wrongQuestions, /QUESTION_BATCH_SIZE = 40/);
   assert.match(attempts, /DELETE FROM course_quiz_drafts/);
-  assert.match(attempts, /catch \(draftCleanupError\)/);
   assert.ok(attempts.indexOf("DELETE FROM course_quiz_drafts") > attempts.indexOf("await db.batch(["));
   assert.match(packageJson, /"predev": "npm run prepare:local-db"/);
   assert.match(packageJson, /"prestart": "npm run prepare:local-db"/);

@@ -10,10 +10,12 @@ export default function LoginScreen({
   theme,
   onTheme,
   onLogin,
+  initialError = "",
 }: {
   theme: Theme;
   onTheme: () => void;
   onLogin: (user: User) => Promise<void>;
+  initialError?: string;
 }) {
   const [role, setRole] = useState<Role>("admin");
   const [error, setError] = useState("");
@@ -76,7 +78,7 @@ export default function LoginScreen({
           </div>
           <label>Tên đăng nhập<input name="username" key={role} autoComplete="username" placeholder="Nhập tên đăng nhập" required /></label>
           <label>Mật khẩu<input name="password" type="password" autoComplete="current-password" placeholder="Nhập mật khẩu" required /></label>
-          {error && <div className="form-error">{error}</div>}
+          {(error || initialError) && <div className="form-error" role="alert">{error || initialError}</div>}
           <button className="primary wide" disabled={busy}>
             {busy ? "Đang xác thực..." : `Đăng nhập với vai trò ${role === "admin" ? "Admin" : "Learner"}`} <span>→</span>
           </button>

@@ -1,0 +1,19 @@
+CREATE INDEX IF NOT EXISTS `idx_chapters_course_id` ON `chapters` (`course_id`,`position`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_flashcard_reviews_flashcard` ON `course_flashcard_reviews` (`flashcard_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_questions_quiz_position` ON `course_questions` (`quiz_id`,`position`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_questions_bank_question` ON `course_questions` (`bank_question_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_questions_chapter` ON `course_questions` (`chapter_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_questions_source_document` ON `course_questions` (`source_document_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_attempts_quiz_user_submitted` ON `course_quiz_attempts` (`quiz_id`,`user_id`,`submitted_at`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_quizzes_created_by` ON `course_quizzes` (`created_by`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_course_quizzes_source_document` ON `course_quizzes` (`source_document_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_courses_created_by` ON `courses` (`created_by`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_enrollments_course_id` ON `enrollments` (`course_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_question_bank_chapter` ON `question_bank_items` (`chapter_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_question_bank_source_document` ON `question_bank_items` (`source_document_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_quiz_import_ai_course` ON `quiz_import_ai_batches` (`course_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_quiz_import_ai_requested_by` ON `quiz_import_ai_batches` (`requested_by`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_quiz_import_jobs_course` ON `quiz_import_jobs` (`course_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_quiz_import_jobs_created_by` ON `quiz_import_jobs` (`created_by`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_sessions_user_id` ON `sessions` (`user_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_sessions_expires_at` ON `sessions` (`expires_at`);

@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireReadyUser } from "@/db/authz";
 import type { D1DatabaseLike } from "@/db/runtime";
 
@@ -58,6 +59,8 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể tải bài làm đang lưu." }, { status: 500 });
   }
@@ -134,6 +137,8 @@ export async function PUT(request: Request) {
     return Response.json({ success: true, updatedAt });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể lưu bài làm hiện tại." }, { status: 500 });
   }
@@ -152,6 +157,8 @@ export async function DELETE(request: Request) {
     return Response.json({ success: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể xóa bài làm đang lưu." }, { status: 500 });
   }

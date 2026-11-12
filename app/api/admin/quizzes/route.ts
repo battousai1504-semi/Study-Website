@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 
 type Database = Awaited<ReturnType<typeof requireAdmin>>["db"];
@@ -48,32 +49,31 @@ export async function POST(request: Request) {
         INSERT INTO course_quizzes (course_id, title, status, kind, created_by, duration_minutes, created_at, updated_at)
         VALUES (?, ?, 'draft', 'manual', ?, 0, ?, ?) RETURNING id
       `).bind(source.courseId, `${source.title} — bản chỉnh sửa`, user.id, now, now).first<{ id: number }>();
-      const questions = await db.prepare(`
-        SELECT id, prompt, explanation, position, bank_question_id AS bankQuestionId,
-               chapter_id AS chapterId, source_document_id AS sourceDocumentId,
-               source_page AS sourcePage, source_number AS sourceNumber, confidence,
-               review_status AS reviewStatus, warnings
-        FROM course_questions WHERE quiz_id = ? ORDER BY position, id
-      `).bind(quizId).all<{
-        id: number; prompt: string; explanation: string; position: number; bankQuestionId: number | null;
-        chapterId: number | null; sourceDocumentId: string | null;
-        sourcePage: number | null; sourceNumber: number | null; confidence: number; reviewStatus: string; warnings: string;
-      }>();
-      for (const question of questions.results) {
-        const inserted = await db.prepare(`
-          INSERT INTO course_questions (quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
-            source_document_id, source_page, source_number, confidence, review_status, warnings)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-        `).bind(copy!.id, question.prompt, question.explanation, question.position, question.bankQuestionId,
-          question.chapterId, question.sourceDocumentId,
-          question.sourcePage, question.sourceNumber, question.confidence, question.reviewStatus, question.warnings).first<{ id: number }>();
-        const options = await db.prepare(`
-          SELECT content, is_correct AS isCorrect, position FROM course_answer_options
-          WHERE question_id = ? ORDER BY position
-        `).bind(question.id).all<{ content: string; isCorrect: number; position: number }>();
-        await db.batch(options.results.map((option) => db.prepare(`
-          INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
-        `).bind(inserted!.id, option.content, option.isCorrect, option.position)));
+      if (!copy) throw new Error("Unable to create quiz copy");
+      try {
+        // Copy all rows in one transaction, independent of the question count.
+        // Normalize positions to make the source-to-copy option mapping unique.
+        await db.batch([
+          db.prepare(`
+            INSERT INTO course_questions (quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
+              source_document_id, source_page, source_number, confidence, review_status, warnings)
+            SELECT ?, prompt, explanation, ROW_NUMBER() OVER (ORDER BY position, id) - 1,
+                   bank_question_id, chapter_id, source_document_id, source_page, source_number,
+                   confidence, review_status, warnings
+            FROM course_questions WHERE quiz_id = ?
+          `).bind(copy.id, quizId),
+          db.prepare(`
+            INSERT INTO course_answer_options (question_id, content, is_correct, position)
+            SELECT target.id, ao.content, ao.is_correct, ao.position
+            FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY position, id) - 1 AS copy_position
+                  FROM course_questions WHERE quiz_id = ?) source
+            JOIN course_questions target ON target.quiz_id = ? AND target.position = source.copy_position
+            JOIN course_answer_options ao ON ao.question_id = source.id
+          `).bind(quizId, copy.id),
+        ]);
+      } catch (error) {
+        await db.prepare("DELETE FROM course_quizzes WHERE id = ?").bind(copy.id).run();
+        throw error;
       }
       return Response.json({ ok: true, quizId: copy!.id });
     }
@@ -98,67 +98,43 @@ export async function POST(request: Request) {
       if (!bankQuestionIds.length) return Response.json({ error: "Chưa chọn câu hỏi từ ngân hàng." }, { status: 400 });
       if (bankQuestionIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) reject("ID câu hỏi không hợp lệ.");
 
-      type BankItem = {
-        id: number; prompt: string; explanation: string; chapterId: number | null;
-        sourceDocumentId: string | null; sourcePage: number | null; sourceNumber: number | null;
-        confidence: number; reviewStatus: string; warnings: string;
-      };
-      const bankItems: BankItem[] = [];
-      const options: { bankQuestionId: number; content: string; isCorrect: number; position: number }[] = [];
-      // Read and validate the whole selection before inserting; keep D1 bind counts bounded.
-      for (let offset = 0; offset < bankQuestionIds.length; offset += 80) {
-        const selectedIds = bankQuestionIds.slice(offset, offset + 80);
-        const placeholders = selectedIds.map(() => "?").join(",");
-        const selected = await db.prepare(`
-        SELECT id, prompt, explanation, chapter_id AS chapterId,
-               source_document_id AS sourceDocumentId, source_page AS sourcePage, source_number AS sourceNumber,
-               confidence, review_status AS reviewStatus, warnings
-        FROM question_bank_items
-        WHERE course_id = ? AND id IN (${placeholders})
-      `).bind(quiz.courseId, ...selectedIds).all<BankItem>();
-        if (selected.results.length !== selectedIds.length) reject("Có câu hỏi không tồn tại hoặc không thuộc khóa học của quiz.");
-        const existing = await db.prepare(`SELECT id FROM course_questions WHERE quiz_id = ? AND bank_question_id IN (${placeholders}) LIMIT 1`)
-          .bind(quizId, ...selectedIds).first();
-        if (existing) reject("Có câu hỏi đã nằm trong quiz. Hãy tải lại danh sách.", 409);
-        bankItems.push(...selected.results);
-        const selectedOptions = await db.prepare(`
-        SELECT bank_question_id AS bankQuestionId, content, is_correct AS isCorrect, position
-        FROM question_bank_options
-        WHERE bank_question_id IN (${placeholders})
-        ORDER BY bank_question_id, position
-      `).bind(...selectedIds).all<{ bankQuestionId: number; content: string; isCorrect: number; position: number }>();
-        options.push(...selectedOptions.results);
-      }
-
-      const maxPos = await db.prepare("SELECT COALESCE(MAX(position), -1) AS maxPos FROM course_questions WHERE quiz_id = ?")
-        .bind(quizId).first<{ maxPos: number }>();
-      let startPos = (maxPos?.maxPos ?? -1) + 1;
-
-      const itemsById = new Map(bankItems.map((item) => [item.id, item]));
-      for (const bankId of bankQuestionIds) {
-        const item = itemsById.get(bankId)!;
-        const inserted = await db.prepare(`
+      if (bankQuestionIds.length > 1500) reject("Chỉ được thêm tối đa 1.500 câu mỗi lần.");
+      const selection = JSON.stringify(bankQuestionIds);
+      const selected = await db.prepare(`
+        SELECT COUNT(*) AS total FROM question_bank_items
+        WHERE course_id = ? AND id IN (SELECT value FROM json_each(?))
+      `).bind(quiz.courseId, selection).first<{ total: number }>();
+      if (Number(selected?.total) !== bankQuestionIds.length) reject("Có câu hỏi không tồn tại hoặc không thuộc khóa học của quiz.");
+      const existing = await db.prepare(`
+        SELECT id FROM course_questions
+        WHERE quiz_id = ? AND bank_question_id IN (SELECT value FROM json_each(?)) LIMIT 1
+      `).bind(quizId, selection).first();
+      if (existing) reject("Có câu hỏi đã nằm trong quiz. Hãy tải lại danh sách.", 409);
+      const results = await db.batch([
+        db.prepare(`
           INSERT INTO course_questions (
             quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
             source_document_id, source_page, source_number, confidence, review_status, warnings
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-        `).bind(
-          quizId, item.prompt, item.explanation, startPos++, item.id, item.chapterId,
-          item.sourceDocumentId, item.sourcePage, item.sourceNumber, item.confidence,
-          item.reviewStatus, item.warnings
-        ).first<{ id: number }>();
-
-        const itemOptions = options.filter((opt) => opt.bankQuestionId === item.id);
-        if (itemOptions.length) {
-          await db.batch(itemOptions.map((opt) => db.prepare(`
-            INSERT INTO course_answer_options (question_id, content, is_correct, position)
-            VALUES (?, ?, ?, ?)
-          `).bind(inserted!.id, opt.content, opt.isCorrect, opt.position)));
-        }
-      }
-
-      await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId).run();
-      return Response.json({ ok: true, addedCount: bankItems.length });
+          )
+          SELECT ?, b.prompt, b.explanation, start.position + CAST(selected.key AS INTEGER), b.id, b.chapter_id,
+                 b.source_document_id, b.source_page, b.source_number, b.confidence, b.review_status, b.warnings
+          FROM json_each(?) selected
+          JOIN question_bank_items b ON b.id = selected.value AND b.course_id = ?
+          CROSS JOIN (SELECT COALESCE(MAX(position), -1) + 1 AS position FROM course_questions WHERE quiz_id = ?) start
+          WHERE NOT EXISTS (SELECT 1 FROM course_questions cq WHERE cq.quiz_id = ? AND cq.bank_question_id = b.id)
+          RETURNING id
+        `).bind(quizId, selection, quiz.courseId, quizId, quizId),
+        db.prepare(`
+          INSERT INTO course_answer_options (question_id, content, is_correct, position)
+          SELECT cq.id, o.content, o.is_correct, o.position
+          FROM course_questions cq JOIN question_bank_options o ON o.bank_question_id = cq.bank_question_id
+          WHERE cq.quiz_id = ? AND cq.bank_question_id IN (SELECT value FROM json_each(?))
+            AND NOT EXISTS (SELECT 1 FROM course_answer_options ao WHERE ao.question_id = cq.id)
+        `).bind(quizId, selection),
+        db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId),
+      ]);
+      const addedCount = (results[0] as { results: { id: number }[] }).results.length;
+      return Response.json({ ok: true, addedCount });
     }
 
     const questionId = Number(body.questionId);
@@ -182,6 +158,8 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, questionId: inserted!.id });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể thêm nội dung quiz." }, { status: 500 });
   }
@@ -362,39 +340,46 @@ export async function PATCH(request: Request) {
       if (!chapter) return Response.json({ error: "Chương không thuộc khóa học này." }, { status: 400 });
     }
     let bankQuestionId = exists.bankQuestionId;
+    const createdBankItem = !bankQuestionId;
     if (!bankQuestionId) {
       const created = await db.prepare(`
         INSERT INTO question_bank_items (
           course_id, chapter_id, prompt, explanation, confidence, review_status, warnings, created_at, updated_at
         ) VALUES (?, ?, ?, ?, 100, 'ready', '[]', ?, ?) RETURNING id
       `).bind(exists.courseId, chapterId, prompt, String(body.explanation ?? "").trim(), now, now).first<{ id: number }>();
-      bankQuestionId = created!.id;
-      await db.prepare("UPDATE course_questions SET bank_question_id = ? WHERE id = ?")
-        .bind(bankQuestionId, questionId).run();
-    } else {
-      await db.prepare(`
-        UPDATE question_bank_items
-        SET chapter_id = ?, prompt = ?, explanation = ?, confidence = 100,
-            review_status = 'ready', warnings = '[]', updated_at = ?
-        WHERE id = ?
-      `).bind(chapterId, prompt, String(body.explanation ?? "").trim(), now, bankQuestionId).run();
-      await db.prepare("DELETE FROM question_bank_options WHERE bank_question_id = ?").bind(bankQuestionId).run();
+      if (!created) throw new Error("Unable to create bank question");
+      bankQuestionId = created.id;
     }
-    await db.batch(options.map((option, index) => db.prepare(`
-      INSERT INTO question_bank_options (bank_question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
-    `).bind(bankQuestionId, option, answers.includes(index) ? 1 : 0, index)));
-    await db.prepare(`
-      UPDATE course_questions SET prompt = ?, explanation = ?, chapter_id = ?, confidence = 100, review_status = 'ready', warnings = '[]'
-      WHERE id = ?
-    `).bind(prompt, String(body.explanation ?? "").trim(), chapterId, questionId).run();
-    await db.prepare("DELETE FROM course_answer_options WHERE question_id = ?").bind(questionId).run();
-    await db.batch(options.map((option, index) => db.prepare(`
-      INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
-    `).bind(questionId, option, answers.includes(index) ? 1 : 0, index)));
-    await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId).run();
+    try {
+      await db.batch([
+        db.prepare(`
+          UPDATE question_bank_items
+          SET chapter_id = ?, prompt = ?, explanation = ?, confidence = 100,
+              review_status = 'ready', warnings = '[]', updated_at = ? WHERE id = ?
+        `).bind(chapterId, prompt, String(body.explanation ?? "").trim(), now, bankQuestionId),
+        db.prepare("DELETE FROM question_bank_options WHERE bank_question_id = ?").bind(bankQuestionId),
+        ...options.map((option, index) => db.prepare(`
+          INSERT INTO question_bank_options (bank_question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
+        `).bind(bankQuestionId, option, answers.includes(index) ? 1 : 0, index)),
+        db.prepare(`
+          UPDATE course_questions SET prompt = ?, explanation = ?, chapter_id = ?, bank_question_id = ?,
+            confidence = 100, review_status = 'ready', warnings = '[]' WHERE id = ?
+        `).bind(prompt, String(body.explanation ?? "").trim(), chapterId, bankQuestionId, questionId),
+        db.prepare("DELETE FROM course_answer_options WHERE question_id = ?").bind(questionId),
+        ...options.map((option, index) => db.prepare(`
+          INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
+        `).bind(questionId, option, answers.includes(index) ? 1 : 0, index)),
+        db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId),
+      ]);
+    } catch (error) {
+      if (createdBankItem) await db.prepare("DELETE FROM question_bank_items WHERE id = ?").bind(bankQuestionId).run().catch(() => undefined);
+      throw error;
+    }
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể cập nhật quiz." }, { status: 500 });
   }
@@ -414,6 +399,8 @@ export async function DELETE(request: Request) {
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể xóa câu hỏi." }, { status: 500 });
   }

@@ -28,6 +28,7 @@ Trong `.dev.vars` local (không commit):
 
 ```dotenv
 GEMINI_API_KEY=YOUR_KEY
+GEMINI_PROVIDER=google
 # Tùy chọn: model cụ thể để kiểm soát phiên bản và giá.
 GEMINI_IMPORT_MODEL=gemini-flash-latest
 # Tùy chọn nếu dùng endpoint tương thích riêng:

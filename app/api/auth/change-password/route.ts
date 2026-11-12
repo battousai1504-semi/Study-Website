@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireUser } from "@/db/authz";
 import { hashPassword, validatePassword, verifyPassword } from "@/db/password";
 
@@ -27,6 +28,8 @@ export async function POST(request: Request) {
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể đổi mật khẩu." }, { status: 500 });
   }

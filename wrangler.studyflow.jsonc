@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "site-creator-vinext-starter",
+  "account_id": "a6ff50cc8aebd9c2154c11b21f447a7b",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-08-14",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "keep_vars": true,
+  "placement": {
+    "region": "aws:ap-southeast-1"
+  },
+  "vars": {
+    "GEMINI_PROVIDER": "google",
+    "GEMINI_SOLVE_MODEL": "gemini-3.1-flash-lite",
+    "GEMINI_IMPORT_MODEL": "gemini-3.1-flash-lite"
+  },
+  "assets": {
+    "directory": "dist/client",
+    "not_found_handling": "none",
+    "binding": "ASSETS"
+  },
+  "images": {
+    "binding": "IMAGES"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studyflow-d1",
+      "database_id": "3b81f9ef-e9be-4ca0-ac52-1cdc1fb6f69b",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "DOCUMENTS",
+      "bucket_name": "site-creator-r2"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 import { getDocumentBucket } from "@/db/runtime";
 
@@ -78,6 +79,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Loại nội dung không được hỗ trợ." }, { status: 400 });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể tạo nội dung." }, { status: 500 });
   }
@@ -120,6 +123,8 @@ export async function PATCH(request: Request) {
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể cập nhật nội dung." }, { status: 500 });
   }
@@ -134,14 +139,18 @@ export async function DELETE(request: Request) {
       const documents = await db.prepare("SELECT object_key AS objectKey FROM documents WHERE course_id = ?")
         .bind(body.id).all<{ objectKey: string }>();
       const bucket = getDocumentBucket();
-      for (const document of documents.results) await bucket.delete(document.objectKey);
       await db.prepare("DELETE FROM courses WHERE id = ?").bind(body.id).run();
+      for (const document of documents.results) {
+        await bucket.delete(document.objectKey).catch(() => console.error("Unable to clean up deleted course file"));
+      }
     } else {
       await db.prepare("DELETE FROM course_quizzes WHERE id = ?").bind(body.id).run();
     }
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể xóa nội dung." }, { status: 500 });
   }

@@ -2,6 +2,7 @@ import { createSession, type AppRole } from "@/db/authz";
 import { verifyPassword } from "@/db/password";
 import { getDatabase } from "@/db/runtime";
 import { DEFAULT_ADMIN_USERNAME, ensureDefaultAdmin } from "@/db/setup";
+import { databaseQuotaResponse } from "@/lib/database-errors";
 
 type LoginUser = {
   id: string;
@@ -52,6 +53,8 @@ export async function POST(request: Request) {
       },
     }, { headers: { "set-cookie": cookie } });
   } catch (error) {
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể đăng nhập lúc này." }, { status: 500 });
   }

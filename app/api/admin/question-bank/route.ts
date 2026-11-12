@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 
 export async function GET(request: Request) {
@@ -53,13 +54,12 @@ export async function GET(request: Request) {
     }
 
     const questionIds = questions.results.map(q => q.id);
-    const placeholders = questionIds.map(() => "?").join(",");
     const options = await db.prepare(`
       SELECT bank_question_id AS bankQuestionId, content, is_correct AS isCorrect, position
       FROM question_bank_options
-      WHERE bank_question_id IN (${placeholders})
+      WHERE bank_question_id IN (SELECT value FROM json_each(?))
       ORDER BY position ASC
-    `).bind(...questionIds).all<{
+    `).bind(JSON.stringify(questionIds)).all<{
       bankQuestionId: number;
       content: string;
       isCorrect: number;
@@ -79,6 +79,8 @@ export async function GET(request: Request) {
     return Response.json({ questions: result });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể lấy ngân hàng câu hỏi." }, { status: 500 });
   }

@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 import { getDocumentBucket } from "@/db/runtime";
 
@@ -36,13 +37,20 @@ export async function POST(request: Request) {
     await getDocumentBucket().put(objectKey, fileBuffer, {
       httpMetadata: { contentType: "application/pdf" },
     });
-    await db.prepare(`
-      INSERT INTO documents (id, course_id, object_key, name, size, content_type, is_visible_to_learners, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).bind(id, courseId, objectKey, body.name.trim(), bytes.byteLength, body.contentType, body.isVisibleToLearners === false ? 0 : 1, createdAt).run();
+    try {
+      await db.prepare(`
+        INSERT INTO documents (id, course_id, object_key, name, size, content_type, is_visible_to_learners, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(id, courseId, objectKey, body.name.trim(), bytes.byteLength, body.contentType, body.isVisibleToLearners === false ? 0 : 1, createdAt).run();
+    } catch (error) {
+      await getDocumentBucket().delete(objectKey).catch(() => console.error("Unable to clean up unregistered PDF upload"));
+      throw error;
+    }
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể tải tài liệu lên." }, { status: 500 });
   }
@@ -62,6 +70,8 @@ export async function PATCH(request: Request) {
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể đổi trạng thái tài liệu." }, { status: 500 });
   }
@@ -75,11 +85,14 @@ export async function DELETE(request: Request) {
     const document = await db.prepare("SELECT object_key AS objectKey FROM documents WHERE id = ?")
       .bind(body.id).first<{ objectKey: string }>();
     if (!document) return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
-    await getDocumentBucket().delete(document.objectKey);
     await db.prepare("DELETE FROM documents WHERE id = ?").bind(body.id).run();
+    await getDocumentBucket().delete(document.objectKey)
+      .catch(() => console.error("Unable to clean up deleted document file"));
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể xóa tài liệu." }, { status: 500 });
   }

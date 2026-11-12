@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 import { hashPassword } from "@/db/password";
 
@@ -45,6 +46,8 @@ export async function POST(request: Request) {
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể tạo tài khoản học viên." }, { status: 500 });
   }
@@ -65,6 +68,7 @@ export async function PATCH(request: Request) {
       .bind(body.userId).first();
     if (!learner) return Response.json({ error: "Không tìm thấy học viên." }, { status: 404 });
 
+    const updates = [];
     if (body.username !== undefined) {
       const username = normalizedUsername(body.username);
       const validation = validateUsername(username);
@@ -72,29 +76,32 @@ export async function PATCH(request: Request) {
       const exists = await db.prepare("SELECT id FROM users WHERE username = ? AND id != ?")
         .bind(username, body.userId).first();
       if (exists) return Response.json({ error: "Tên đăng nhập này đã được sử dụng." }, { status: 409 });
-      await db.prepare("UPDATE users SET username = ?, email = ?, updated_at = ? WHERE id = ?")
-        .bind(username, `${username}@studyflow.local`, new Date().toISOString(), body.userId).run();
+      updates.push(db.prepare("UPDATE users SET username = ?, email = ?, updated_at = ? WHERE id = ?")
+        .bind(username, `${username}@studyflow.local`, new Date().toISOString(), body.userId));
     }
     if (body.displayName?.trim()) {
-      await db.prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?")
-        .bind(body.displayName.trim(), new Date().toISOString(), body.userId).run();
+      updates.push(db.prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?")
+        .bind(body.displayName.trim(), new Date().toISOString(), body.userId));
     }
     if (body.resetPassword) {
       const password = await hashPassword(DEFAULT_LEARNER_PASSWORD);
-      await db.prepare(`
+      updates.push(db.prepare(`
         UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 1,
                          updated_at = ? WHERE id = ?
-      `).bind(password.hash, password.salt, new Date().toISOString(), body.userId).run();
-      await db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(body.userId).run();
+      `).bind(password.hash, password.salt, new Date().toISOString(), body.userId));
+      updates.push(db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(body.userId));
     }
     if (typeof body.isActive === "boolean") {
-      await db.prepare("UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?")
-        .bind(body.isActive ? 1 : 0, new Date().toISOString(), body.userId).run();
-      if (!body.isActive) await db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(body.userId).run();
+      updates.push(db.prepare("UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?")
+        .bind(body.isActive ? 1 : 0, new Date().toISOString(), body.userId));
+      if (!body.isActive && !body.resetPassword) updates.push(db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(body.userId));
     }
+    if (updates.length) await db.batch(updates);
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể cập nhật học viên." }, { status: 500 });
   }
@@ -109,6 +116,8 @@ export async function DELETE(request: Request) {
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể xóa học viên." }, { status: 500 });
   }

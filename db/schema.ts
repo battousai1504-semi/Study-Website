@@ -33,14 +33,18 @@ export const courses = sqliteTable("courses", {
   position: integer("position").notNull().default(0),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-});
+}, (table) => [
+  index("idx_courses_created_by").on(table.createdBy),
+]);
 
 export const chapters = sqliteTable("chapters", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
   position: integer("position").notNull().default(0),
-});
+}, (table) => [
+  index("idx_chapters_course_id").on(table.courseId, table.position),
+]);
 
 export const lessons = sqliteTable("lessons", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -70,7 +74,16 @@ export const sessions = sqliteTable("sessions", {
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: text("expires_at").notNull(),
   createdAt: text("created_at").notNull(),
-});
+}, (table) => [
+  index("idx_sessions_user_id").on(table.userId),
+  index("idx_sessions_expires_at").on(table.expiresAt),
+]);
+
+export const userNotificationReads = sqliteTable("user_notification_reads", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  notificationId: text("notification_id").notNull(),
+  readAt: text("read_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.notificationId] })]);
 
 export const courseQuizzes = sqliteTable("course_quizzes", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -84,7 +97,11 @@ export const courseQuizzes = sqliteTable("course_quizzes", {
   isArchived: integer("is_archived", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-}, (table) => [index("idx_course_quizzes_course_id").on(table.courseId)]);
+}, (table) => [
+  index("idx_course_quizzes_course_id").on(table.courseId),
+  index("idx_course_quizzes_created_by").on(table.createdBy),
+  index("idx_course_quizzes_source_document").on(table.sourceDocumentId),
+]);
 
 export const questionBankItems = sqliteTable("question_bank_items", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -105,6 +122,8 @@ export const questionBankItems = sqliteTable("question_bank_items", {
 }, (table) => [
   index("idx_question_bank_course_chapter").on(table.courseId, table.chapterId),
   index("idx_question_bank_import_position").on(table.importJobId, table.importPosition),
+  index("idx_question_bank_chapter").on(table.chapterId),
+  index("idx_question_bank_source_document").on(table.sourceDocumentId),
 ]);
 
 export const questionBankOptions = sqliteTable("question_bank_options", {
@@ -129,7 +148,13 @@ export const courseQuestions = sqliteTable("course_questions", {
   confidence: integer("confidence").notNull().default(100),
   reviewStatus: text("review_status", { enum: ["ready", "needs_review"] }).notNull().default("ready"),
   warnings: text("warnings").notNull().default("[]"),
-}, (table) => [index("idx_course_questions_quiz_id").on(table.quizId)]);
+}, (table) => [
+  index("idx_course_questions_quiz_id").on(table.quizId),
+  index("idx_course_questions_quiz_position").on(table.quizId, table.position),
+  index("idx_course_questions_bank_question").on(table.bankQuestionId),
+  index("idx_course_questions_chapter").on(table.chapterId),
+  index("idx_course_questions_source_document").on(table.sourceDocumentId),
+]);
 
 export const courseAnswerOptions = sqliteTable("course_answer_options", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -149,6 +174,7 @@ export const courseQuizAttempts = sqliteTable("course_quiz_attempts", {
 }, (table) => [
   index("idx_course_attempts_user_id").on(table.userId, table.submittedAt),
   index("idx_course_attempts_quiz_id").on(table.quizId),
+  index("idx_course_attempts_quiz_user_submitted").on(table.quizId, table.userId, table.submittedAt),
 ]);
 
 export const courseQuizResponses = sqliteTable("course_quiz_responses", {
@@ -158,7 +184,11 @@ export const courseQuizResponses = sqliteTable("course_quiz_responses", {
   selectedOptionId: integer("selected_option_id").references(() => courseAnswerOptions.id),
   selectedOptionsJson: text("selected_options_json").notNull().default("[]"),
   isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
-}, (table) => [index("idx_course_quiz_responses_attempt_id").on(table.attemptId)]);
+}, (table) => [
+  index("idx_course_quiz_responses_attempt_id").on(table.attemptId),
+  index("idx_course_quiz_responses_question_id").on(table.questionId),
+  index("idx_course_quiz_responses_selected_option_id").on(table.selectedOptionId),
+]);
 
 export const courseQuizDrafts = sqliteTable("course_quiz_drafts", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -171,6 +201,7 @@ export const courseQuizDrafts = sqliteTable("course_quiz_drafts", {
 }, (table) => [
   primaryKey({ columns: [table.userId, table.quizId] }),
   index("idx_course_quiz_drafts_user_updated").on(table.userId, table.updatedAt),
+  index("idx_course_quiz_drafts_quiz_id").on(table.quizId),
 ]);
 
 export const quizImportJobs = sqliteTable("quiz_import_jobs", {
@@ -191,6 +222,8 @@ export const quizImportJobs = sqliteTable("quiz_import_jobs", {
 }, (table) => [
   index("idx_quiz_import_jobs_document_id").on(table.documentId),
   index("idx_quiz_import_jobs_quiz_id").on(table.quizId),
+  index("idx_quiz_import_jobs_course").on(table.courseId),
+  index("idx_quiz_import_jobs_created_by").on(table.createdBy),
 ]);
 
 export const quizImportAiBatches = sqliteTable("quiz_import_ai_batches", {
@@ -207,7 +240,11 @@ export const quizImportAiBatches = sqliteTable("quiz_import_ai_batches", {
   outputTokens: integer("output_tokens").notNull().default(0),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-}, (table) => [index("idx_quiz_import_ai_document").on(table.documentId)]);
+}, (table) => [
+  index("idx_quiz_import_ai_document").on(table.documentId),
+  index("idx_quiz_import_ai_course").on(table.courseId),
+  index("idx_quiz_import_ai_requested_by").on(table.requestedBy),
+]);
 
 export const flashcards = sqliteTable("flashcards", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -257,20 +294,24 @@ export const enrollments = sqliteTable("enrollments", {
   courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
   enrolledAt: text("enrolled_at").notNull(),
   expiresAt: text("expires_at"),
-}, (table) => [primaryKey({ columns: [table.userId, table.courseId] })]);
+}, (table) => [primaryKey({ columns: [table.userId, table.courseId] }),
+  index("idx_enrollments_course_id").on(table.courseId),
+]);
 
 export const lessonProgress = sqliteTable("lesson_progress", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
   completedAt: text("completed_at").notNull(),
-}, (table) => [primaryKey({ columns: [table.userId, table.lessonId] })]);
+}, (table) => [primaryKey({ columns: [table.userId, table.lessonId] }),
+]);
 
 export const flashcardReviews = sqliteTable("flashcard_reviews", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   flashcardId: integer("flashcard_id").notNull().references(() => flashcards.id, { onDelete: "cascade" }),
   result: text("result", { enum: ["again", "remembered"] }).notNull(),
   reviewedAt: text("reviewed_at").notNull(),
-}, (table) => [primaryKey({ columns: [table.userId, table.flashcardId] })]);
+}, (table) => [primaryKey({ columns: [table.userId, table.flashcardId] }),
+]);
 
 export const courseFlashcardReviews = sqliteTable("course_flashcard_reviews", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -282,7 +323,8 @@ export const courseFlashcardReviews = sqliteTable("course_flashcard_reviews", {
   easeFactor: integer("ease_factor").notNull().default(250),
 }, (table) => [
   primaryKey({ columns: [table.userId, table.flashcardId] }),
-  index("idx_course_flashcard_reviews_next").on(table.userId, table.nextReviewAt)
+  index("idx_course_flashcard_reviews_next").on(table.userId, table.nextReviewAt),
+  index("idx_course_flashcard_reviews_flashcard").on(table.flashcardId),
 ]);
 
 export const quizAttempts = sqliteTable("quiz_attempts", {

@@ -1,9 +1,16 @@
 // Shared API utilities for StudyFlow client
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code?: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
-  const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new Error(payload.error ?? "Đã có lỗi xảy ra.");
+  const payload = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string };
+  if (!response.ok) throw new ApiError(payload.error ?? "Đã có lỗi xảy ra.", response.status, payload.code);
   return payload;
 }
 

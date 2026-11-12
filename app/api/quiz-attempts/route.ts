@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireReadyUser } from "@/db/authz";
 
 export async function POST(request: Request) {
@@ -38,13 +39,22 @@ export async function POST(request: Request) {
     let score = 0;
     const responses: { questionId: number; selectedOptionIds: number[]; isCorrect: boolean; correctIndices: number[] }[] = [];
     const answers = new Map(body.answers.map((answer) => [Number(answer.questionId), Array.isArray(answer.optionIndices) ? answer.optionIndices.map(Number) : []]));
-    const questionIds = [...new Set(options.results.map((option) => option.questionId))];
+    const groupedOptions = new Map<number, typeof options.results>();
+    for (const option of options.results) {
+      const group = groupedOptions.get(option.questionId) ?? [];
+      group.push(option);
+      groupedOptions.set(option.questionId, group);
+    }
+    const questionIds = [...groupedOptions.keys()];
     for (const questionId of questionIds) {
-      const questionOptions = options.results.filter((option) => option.questionId === questionId);
+      const questionOptions = groupedOptions.get(questionId)!;
       const expected = questionOptions.filter((option) => Boolean(option.isCorrect));
       if (!expected.length) return Response.json({ error: "Quiz có câu hỏi chưa được thiết lập đáp án đúng." }, { status: 400 });
       
-      const selectedIndices = answers.get(questionId) ?? [];
+      const selectedIndices = [...new Set(answers.get(questionId) ?? [])];
+      if (selectedIndices.some((index) => !Number.isInteger(index) || !questionOptions.some((option) => option.optionIndex === index))) {
+        return Response.json({ error: "Bài làm có lựa chọn không hợp lệ." }, { status: 400 });
+      }
       const selectedOptionIds = selectedIndices.map(idx => questionOptions.find(opt => opt.optionIndex === idx)?.optionId).filter((id): id is number => id !== undefined);
       
       const expectedOptionIds = expected.map(opt => opt.optionId);
@@ -69,16 +79,13 @@ export async function POST(request: Request) {
         INSERT INTO course_quiz_responses (attempt_id, question_id, selected_option_id, selected_options_json, is_correct)
         VALUES (?, ?, ?, ?, ?)
       `).bind(attemptId, response.questionId, response.selectedOptionIds[0] ?? null, JSON.stringify(response.selectedOptionIds), response.isCorrect ? 1 : 0)),
+      db.prepare("DELETE FROM course_quiz_drafts WHERE user_id = ? AND quiz_id = ?").bind(user.id, body.quizId),
     ]);
-    try {
-      await db.prepare("DELETE FROM course_quiz_drafts WHERE user_id = ? AND quiz_id = ?")
-        .bind(user.id, body.quizId).run();
-    } catch (draftCleanupError) {
-      console.error("Unable to clear submitted quiz draft", draftCleanupError);
-    }
     return Response.json({ id: attemptId, score, total: questionIds.length, responses });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể nộp bài quiz." }, { status: 500 });
   }

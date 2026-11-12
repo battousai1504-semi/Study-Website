@@ -22,17 +22,18 @@ export default function Topbar({
   theme,
   onTheme,
   notifications = [],
-  onClearNotifications,
+  onReadNotifications,
 }: {
   role: Role;
   theme: Theme;
   onTheme: () => void;
   notifications?: TopbarNotification[];
-  onClearNotifications?: () => void;
+  onReadNotifications?: (ids: string[]) => Promise<boolean>;
 }) {
   const isAdmin = role === "admin";
   const { expanded, toggle } = useNavigation();
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter(n => n.unread !== false).length;
@@ -65,6 +66,8 @@ export default function Topbar({
             className="secondary"
             onClick={() => setOpen(!open)}
             aria-label="Thông báo"
+            aria-expanded={open}
+            aria-controls="notification-panel"
             style={{
               position: "relative",
               padding: "6px 12px",
@@ -100,6 +103,7 @@ export default function Topbar({
           {/* Notification Dropdown Panel */}
           {open && (
             <div
+              id="notification-panel"
               style={{
                 position: "absolute",
                 top: "calc(100% + 8px)",
@@ -133,12 +137,15 @@ export default function Topbar({
                     ({unreadCount} mới)
                   </span>
                 </div>
-                {notifications.length > 0 && onClearNotifications && (
+                {notifications.length > 0 && onReadNotifications && (
                   <button
                     type="button"
-                    onClick={() => {
-                      onClearNotifications();
-                      setOpen(false);
+                    disabled={saving || unreadCount === 0}
+                    onClick={async () => {
+                      setSaving(true);
+                      try {
+                        if (await onReadNotifications(notifications.filter((n) => n.unread !== false).map((n) => n.id))) setOpen(false);
+                      } finally { setSaving(false); }
                     }}
                     style={{
                       background: "none",
@@ -149,7 +156,7 @@ export default function Topbar({
                       padding: 0,
                     }}
                   >
-                    Đã đọc tất cả
+                    {saving ? "Đang lưu..." : "Đã đọc tất cả"}
                   </button>
                 )}
               </div>
@@ -173,16 +180,23 @@ export default function Topbar({
                           : "ℹ️";
 
                       return (
-                        <div
+                        <button
+                          type="button"
                           key={n.id}
-                          onClick={() => {
-                            if (n.onClick) {
-                              n.onClick();
+                          disabled={saving}
+                          onClick={async () => {
+                            setSaving(true);
+                            try {
+                              if (n.unread !== false && onReadNotifications && !await onReadNotifications([n.id])) return;
+                              n.onClick?.();
                               setOpen(false);
-                            }
+                            } finally { setSaving(false); }
                           }}
                           style={{
                             padding: "10px 12px",
+                            width: "100%",
+                            textAlign: "left",
+                            font: "inherit",
                             borderRadius: "8px",
                             background: n.unread !== false ? "rgba(139, 92, 246, 0.08)" : "transparent",
                             border: "1px solid",
@@ -208,7 +222,7 @@ export default function Topbar({
                               {n.message}
                             </p>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>

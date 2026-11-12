@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 
 type AccessInput = { courseId?: number; expiresAt?: string | null };
@@ -35,9 +36,8 @@ export async function PUT(request: Request) {
 
     if (unique.size) {
       const courseIds = [...unique.keys()];
-      const placeholders = courseIds.map(() => "?").join(",");
-      const courses = await db.prepare(`SELECT COUNT(*) AS total FROM courses WHERE id IN (${placeholders})`)
-        .bind(...courseIds).first<{ total: number }>();
+      const courses = await db.prepare(`SELECT COUNT(*) AS total FROM courses WHERE id IN (SELECT value FROM json_each(?))`)
+        .bind(JSON.stringify(courseIds)).first<{ total: number }>();
       if (Number(courses?.total ?? 0) !== courseIds.length) {
         return Response.json({ error: "Có khóa học không còn tồn tại." }, { status: 400 });
       }
@@ -57,6 +57,8 @@ export async function PUT(request: Request) {
     return Response.json({ ok: true, granted: unique.size });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể cập nhật quyền khóa học." }, { status: 500 });
   }

@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Quiz, QuizDraft } from "@/app/types";
-import { api } from "@/app/lib/api-client";
+import { api, ApiError } from "@/app/lib/api-client";
+import { createDraftSaveQueue } from "@/app/lib/draft-save";
 
 type SubmitResult = {
   score: number;
@@ -37,25 +38,38 @@ export default function QuizPlayer({
   const initialSeconds = quiz.durationMinutes ? Math.max(0, initialDraft?.secondsLeft ?? quiz.durationMinutes * 60) : 0;
   const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
   const secondsLeftRef = useRef(initialSeconds);
+  const [saveError, setSaveError] = useState("");
+  const quotaPausedRef = useRef(false);
+  const draftQueue = useMemo(() => createDraftSaveQueue(async (snapshot: {
+    quizId: number; answers: Record<number, number[]>; flaggedQuestionIds: number[];
+    currentIndex: number; secondsLeft: number | null;
+  }) => api("/api/quiz-drafts", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...snapshot, clientUpdatedAt: new Date().toISOString() }),
+    keepalive: true,
+    signal: AbortSignal.timeout(15_000),
+  })), []);
 
   const persistDraft = useCallback(async () => {
     if (submittedRef.current) return;
+    if (quotaPausedRef.current) return false;
     try {
-      await api("/api/quiz-drafts", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      await draftQueue.save(() => ({
           quizId: quiz.id,
           answers: answersRef.current,
           flaggedQuestionIds: [...flaggedQuestionsRef.current],
           currentIndex: currentIndexRef.current,
           secondsLeft: quiz.durationMinutes ? secondsLeftRef.current : null,
-          clientUpdatedAt: new Date().toISOString(),
-        }),
-        keepalive: true,
-      });
-    } catch { /* Autosave retries on the next interaction or heartbeat. */ }
-  }, [quiz.durationMinutes, quiz.id]);
+      }));
+      setSaveError("");
+      return true;
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === "DATABASE_DAILY_LIMIT") quotaPausedRef.current = true;
+      setSaveError(caught instanceof Error ? caught.message : "Chưa lưu được bản nháp. Vui lòng giữ trang này mở và thử lại.");
+      return false;
+    }
+  }, [draftQueue, quiz.durationMinutes, quiz.id]);
 
   const submit = useCallback(async () => {
     if (submittedRef.current) return;
@@ -63,6 +77,8 @@ export default function QuizPlayer({
     setBusy(true);
     setError("");
     try {
+      // No in-flight draft may land after submission removes the saved draft.
+      await draftQueue.flush();
       const payload = await api<SubmitResult>("/api/quiz-attempts", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -82,7 +98,7 @@ export default function QuizPlayer({
     } finally {
       setBusy(false);
     }
-  }, [onComplete, quiz.id, quiz.questions]);
+  }, [draftQueue, onComplete, quiz.id, quiz.questions]);
 
   // Auto-save on state changes
   useEffect(() => {
@@ -91,10 +107,10 @@ export default function QuizPlayer({
     return () => window.clearTimeout(saveTimer);
   }, [answers, currentIndex, flaggedQuestions, persistDraft, result]);
 
-  // Heartbeat save every 10 seconds
+  // Untimed, unchanged drafts are deduplicated. Timed drafts checkpoint every 30 seconds.
   useEffect(() => {
     if (result) return;
-    const heartbeat = window.setInterval(() => { void persistDraft(); }, 10000);
+    const heartbeat = window.setInterval(() => { void persistDraft(); }, 30000);
     return () => window.clearInterval(heartbeat);
   }, [persistDraft, result]);
 
@@ -241,11 +257,12 @@ export default function QuizPlayer({
   return (
     <div className="quiz-session">
       <div className="quiz-session-topbar">
-        <button className="back-button" onClick={() => { void persistDraft().finally(onBack); }}>← Lưu & trở về khóa học</button>
+        <button className="back-button" onClick={() => { void persistDraft().then((saved) => { if (saved) onBack(); }); }}>← Lưu & trở về khóa học</button>
         <span className="quiz-session-type">
           {quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}
         </span>
       </div>
+      {saveError && <div className="form-error" role="alert">Chưa lưu được bài làm: {saveError} <button type="button" onClick={() => { quotaPausedRef.current = false; void persistDraft(); }}>Thử lưu lại</button></div>}
       <header className="quiz-session-header">
         <div>
           <span className="eyebrow">KHÔNG GIAN LÀM BÀI</span>

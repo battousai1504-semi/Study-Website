@@ -1,7 +1,9 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 import { getGeminiApiKey, getGeminiBaseUrl, getGeminiImportModel } from "@/db/runtime";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { extractionSchema, validateAiExtraction, type AiPageInput, type AiExtractionResult } from "@/lib/quiz-extraction";
+import { aiProviderFailure } from "@/lib/ai-errors";
 
 const MAX_BODY = 5_000_000;
 const MAX_IMAGE = 1_400_000;
@@ -53,7 +55,7 @@ export async function POST(request: Request) {
     if (!claimed) return Response.json({ status: "processing", batchId: id, retryAfterMs: 2000 }, { status: 202 });
     batchId = id;
     const baseUrl = getGeminiBaseUrl();
-    const ai = new GoogleGenAI({ apiKey, httpOptions: { ...(baseUrl ? { baseUrl } : {}), timeout: 60_000 } });
+    const ai = new GoogleGenAI({ apiKey, httpOptions: { ...(baseUrl ? { baseUrl } : {}), timeout: 60_000, retryOptions: { attempts: 1 } } });
     const response = await ai.models.generateContent({
       model,
       contents: [{ role: "user", parts: sortedPages.flatMap((page) => [
@@ -82,18 +84,15 @@ Images are the source of truth when extracted text is inaccurate. Return every c
     return Response.json({ status: "completed", batchId: id, cached: false, ...result });
   } catch (error) {
     if (error instanceof Response) return error;
-    const status = error && typeof error === "object" && "status" in error ? Number(error.status) : 0;
-    const message = status === 504 || (error instanceof Error && /timeout|timed out/i.test(error.message)) ? "Gemini xử lý quá thời gian cho phép. Hãy thử phạm vi trang nhỏ hơn, thử lại hoặc lưu nháp để duyệt thủ công."
-      : status === 429 ? "Gemini đang hết hạn mức hoặc quá tải. Các đợt đã xong được giữ lại; hãy thử lại sau."
-      : status === 401 || status === 403 ? "Gemini từ chối truy cập. Hãy kiểm tra API key và quyền dùng model."
-      : status === 404 ? "Model Gemini chưa khả dụng cho tài khoản này. Hãy kiểm tra GEMINI_IMPORT_MODEL và chọn model được provider hỗ trợ."
-      : "AI chưa xử lý được đợt trang này. Hãy thử lại hoặc lưu nháp để duyệt thủ công.";
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
+    const failure = aiProviderFailure(error, "extract");
     if (batchId && database) {
       await database.prepare("UPDATE quiz_import_ai_batches SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?")
         .bind("Trích xuất AI chưa hoàn thành. Có thể thử lại đợt này.", new Date().toISOString(), batchId).run().catch(() => undefined);
     }
     // Do not log submitted pages, model output or credentials.
-    console.error("PDF AI extraction failed", { batchId, status, name: error instanceof Error ? error.name : "UnknownError" });
-    return Response.json({ error: message }, { status: status === 429 ? 429 : 502 });
+    console.error("PDF AI extraction failed", { batchId, status: failure.providerStatus, code: failure.code });
+    return Response.json({ error: failure.error, code: failure.code }, { status: failure.status });
   }
 }

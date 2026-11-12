@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 import { getGeminiApiKey, getGeminiBaseUrl } from "@/db/runtime";
 import { GoogleGenAI } from "@google/genai";
@@ -56,6 +57,8 @@ Hãy trả về CHÍNH XÁC theo định dạng JSON sau (không thêm bất k�
     return Response.json({ flashcards });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error("AI flashcard error:", error);
     return Response.json({ error: "Lỗi kết nối AI: " + (error as Error).message }, { status: 500 });
   }

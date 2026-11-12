@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireReadyUser } from "@/db/authz";
 
 export async function GET(request: Request) {
@@ -25,6 +26,8 @@ export async function GET(request: Request) {
     return Response.json({ flashcards: flashcards.results });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể lấy danh sách flashcard." }, { status: 500 });
   }
@@ -89,6 +92,8 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, nextReviewAt, interval });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Lưu kết quả thất bại." }, { status: 500 });
   }

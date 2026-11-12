@@ -35,6 +35,7 @@ CREATE INDEX IF NOT EXISTS idx_documents_course_id ON documents(course_id);
 CREATE INDEX IF NOT EXISTS idx_course_quizzes_course_id ON course_quizzes(course_id);
 
 CREATE INDEX IF NOT EXISTS idx_course_questions_quiz_id ON course_questions(quiz_id);
+CREATE INDEX IF NOT EXISTS idx_course_questions_quiz_position ON course_questions(quiz_id, position);
 
 CREATE INDEX IF NOT EXISTS idx_course_answer_options_question_position ON course_answer_options(question_id, position);
 
@@ -49,10 +50,14 @@ CREATE INDEX IF NOT EXISTS idx_question_bank_options_question ON question_bank_o
 CREATE INDEX IF NOT EXISTS idx_course_attempts_user_id ON course_quiz_attempts(user_id, submitted_at);
 
 CREATE INDEX IF NOT EXISTS idx_course_attempts_quiz_id ON course_quiz_attempts(quiz_id);
+CREATE INDEX IF NOT EXISTS idx_course_attempts_quiz_user_submitted ON course_quiz_attempts(quiz_id, user_id, submitted_at);
 
 CREATE INDEX IF NOT EXISTS idx_course_quiz_responses_attempt_id ON course_quiz_responses(attempt_id);
+CREATE INDEX IF NOT EXISTS idx_course_quiz_responses_question_id ON course_quiz_responses(question_id);
+CREATE INDEX IF NOT EXISTS idx_course_quiz_responses_selected_option_id ON course_quiz_responses(selected_option_id);
 
 CREATE INDEX IF NOT EXISTS idx_course_quiz_drafts_user_updated ON course_quiz_drafts(user_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_course_quiz_drafts_quiz_id ON course_quiz_drafts(quiz_id);
 
 CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_document_id ON quiz_import_jobs(document_id);
 
@@ -86,3 +91,23 @@ CREATE TABLE IF NOT EXISTS `quiz_import_ai_batches` (
 
 CREATE INDEX IF NOT EXISTS `idx_quiz_import_ai_document` ON `quiz_import_ai_batches` (`document_id`);
 
+
+CREATE TABLE IF NOT EXISTS user_notification_reads (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, notification_id TEXT NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY(user_id, notification_id));
+
+
+CREATE INDEX IF NOT EXISTS idx_courses_created_by ON courses(created_by);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_course_quizzes_created_by ON course_quizzes(created_by);
+CREATE INDEX IF NOT EXISTS idx_course_quizzes_source_document ON course_quizzes(source_document_id);
+CREATE INDEX IF NOT EXISTS idx_question_bank_chapter ON question_bank_items(chapter_id);
+CREATE INDEX IF NOT EXISTS idx_question_bank_source_document ON question_bank_items(source_document_id);
+CREATE INDEX IF NOT EXISTS idx_course_questions_bank_question ON course_questions(bank_question_id);
+CREATE INDEX IF NOT EXISTS idx_course_questions_chapter ON course_questions(chapter_id);
+CREATE INDEX IF NOT EXISTS idx_course_questions_source_document ON course_questions(source_document_id);
+CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_course ON quiz_import_jobs(course_id);
+CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_created_by ON quiz_import_jobs(created_by);
+CREATE INDEX IF NOT EXISTS idx_quiz_import_ai_course ON quiz_import_ai_batches(course_id);
+CREATE INDEX IF NOT EXISTS idx_quiz_import_ai_requested_by ON quiz_import_ai_batches(requested_by);
+CREATE INDEX IF NOT EXISTS idx_enrollments_course_id ON enrollments(course_id);
+CREATE INDEX IF NOT EXISTS idx_course_flashcard_reviews_flashcard ON course_flashcard_reviews(flashcard_id);

@@ -1,5 +1,6 @@
 import { requireUser } from "@/db/authz";
 import type { QuizHistory } from "@/app/types";
+import { databaseQuotaResponse } from "@/lib/database-errors";
 
 type CourseRow = {
   id: number;
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
     const includeCourses = !section || section === "courses";
     const includeLearners = !section || section === "learners";
     const includeHistory = !section || section === "history";
-    if (user.mustChangePassword) return Response.json({ user, ...(includeCourses ? { courses: [] } : {}), ...(includeLearners ? { learners: [] } : {}), ...(includeHistory ? { quizHistory: [] } : {}) });
+    if (user.mustChangePassword) return Response.json({ user, readNotificationIds: [], ...(includeCourses ? { courses: [] } : {}), ...(includeLearners ? { learners: [] } : {}), ...(includeHistory ? { quizHistory: [] } : {}) });
 
     const now = new Date().toISOString();
     const courseQuery = user.role === "admin"
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                      AND (e.expires_at IS NULL OR e.expires_at > ?))`;
     const quizBindings = user.role === "admin" ? [] : [user.id, user.id, now];
-    const [courses, documents, chapters, quizzes, learners, history, enrollments] = await Promise.all([
+    const [courses, documents, chapters, quizzes, learners, history, enrollments, notificationReads] = await Promise.all([
       includeCourses ? db.prepare(courseQuery).bind(...courseBindings).all<CourseRow>() : Promise.resolve({ results: [] as CourseRow[] }),
       includeCourses ? db.prepare(`
         SELECT d.id, d.course_id AS courseId, d.name, d.size, d.created_at AS createdAt,
@@ -123,6 +124,8 @@ export async function GET(request: Request) {
             FROM enrollments ORDER BY enrolled_at DESC
           `).all<EnrollmentRow>()
         : Promise.resolve({ results: [] as EnrollmentRow[] }),
+      db.prepare("SELECT notification_id AS notificationId FROM user_notification_reads WHERE user_id = ?")
+        .bind(user.id).all<{ notificationId: string }>(),
     ]);
 
     const coursePayload = courses.results.map((course) => ({
@@ -149,6 +152,7 @@ export async function GET(request: Request) {
 
     return Response.json({
       user,
+      readNotificationIds: notificationReads.results.map((row) => row.notificationId),
       ...(includeCourses ? { courses: coursePayload } : {}),
       ...(includeLearners ? { learners: learners.results.map((learner) => ({
         ...learner,
@@ -157,9 +161,11 @@ export async function GET(request: Request) {
         courseAccess: enrollments.results.filter((enrollment) => enrollment.userId === learner.id),
       })) } : {}),
       ...(includeHistory ? { quizHistory: history.results } : {}),
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể tải dữ liệu StudyFlow." }, { status: 500 });
   }

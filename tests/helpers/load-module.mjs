@@ -11,8 +11,11 @@ export async function loadModule(url, auth = {}, dependencies = {}) {
   const require = (name) => {
     if (Object.hasOwn(dependencies, name)) return dependencies[name];
     if (name === "@/db/authz") return auth;
+    if (name === "@/lib/database-errors") return databaseErrors;
     throw new Error(`Unexpected test dependency: ${name}`);
   };
   new Function("require", "module", "exports", outputText)(require, compiledModule, compiledModule.exports);
   return compiledModule.exports;
 }
+
+const databaseErrors = await loadModule(new URL("../../lib/database-errors.ts", import.meta.url));

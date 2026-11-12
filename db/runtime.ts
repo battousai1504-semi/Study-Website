@@ -30,17 +30,20 @@ export function getDocumentBucket(): R2BucketLike {
 }
 
 export function getGeminiApiKey(): string {
-  const key = env.GEMINI_API_KEY as string | undefined;
+  const key = (env.GEMINI_API_KEY as string | undefined)?.trim();
   if (!key) throw new Error("GEMINI_API_KEY chưa được cấu hình. Vui lòng thêm vào Cloudflare Dashboard hoặc file .dev.vars.");
   return key;
 }
 
 export function getGeminiBaseUrl(): string | undefined {
-  return env.GEMINI_BASE_URL as string | undefined;
+  // Explicit direct mode prevents a historical gateway secret from silently
+  // redirecting production requests after a deployment or credential refresh.
+  if ((env.GEMINI_PROVIDER as string | undefined)?.trim().toLowerCase() === "google") return undefined;
+  return (env.GEMINI_BASE_URL as string | undefined)?.trim() || undefined;
 }
 
 export function getGeminiImportModel(): string {
-  return (env.GEMINI_IMPORT_MODEL as string | undefined) || "gemini-flash-latest";
+  return (env.GEMINI_IMPORT_MODEL as string | undefined)?.trim() || "gemini-flash-latest";
 }
 
 export function getGeminiSolveModels(): string[] {

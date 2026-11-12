@@ -5,6 +5,7 @@ import test from "node:test";
 import { loadModule } from "./helpers/load-module.mjs";
 
 const extraction = await loadModule(new URL("../lib/quiz-extraction.ts", import.meta.url));
+const aiErrors = await loadModule(new URL("../lib/ai-errors.ts", import.meta.url));
 const { validateAiExtraction, mergeAiQuestions, planAiBatches } = extraction;
 const candidate = (overrides = {}) => ({ sourcePage: 2, sourceNumber: 7, chapterTitle: "Chapter", prompt: "Original wording?", options: [{ label: "A", content: "One" }, { label: "B", content: "Two" }], correctLabels: ["B"], answerEvidence: "B. Two is underlined", ...overrides });
 
@@ -58,6 +59,7 @@ async function fixture(t, { missingKey = false, badOutput = false, unauthorized 
     requireAdmin: async () => { if (unauthorized) throw Response.json({ error: "Forbidden" }, { status: 403 }); return { db, user: { id: "admin" } }; },
   }, {
     "@/lib/quiz-extraction": extraction,
+    "@/lib/ai-errors": aiErrors,
     "@/db/runtime": { getGeminiApiKey() { if (missingKey) throw Error("Missing"); return "test-key"; }, getGeminiBaseUrl: () => undefined, getGeminiImportModel: () => "test-model" },
     "@google/genai": { GoogleGenAI: class { models = { generateContent: async (request) => {
       calls++; assert.equal(request.config.responseMimeType, "application/json"); assert.match(request.config.systemInstruction, /never.*SOLVE|not.*SOLVE/i);
@@ -110,7 +112,7 @@ test("an in-flight batch is not called twice and a stale claim can be retried", 
 });
 
 test("provider quota, timeout, access and unavailable-model failures are actionable and retryable", async (t) => {
-  for (const [status, expected, pattern] of [[429, 429, /hạn mức/], [504, 502, /thời gian/], [403, 502, /API key/], [404, 502, /GEMINI_IMPORT_MODEL/]]) {
+  for (const [status, expected, pattern] of [[429, 429, /hạn mức/], [504, 502, /thời gian/], [403, 503, /API key/], [404, 502, /GEMINI_IMPORT_MODEL/]]) {
     const f = await fixture(t, { providerStatus: status });
     const response = await f.post();
     assert.equal(response.status, expected);
@@ -133,6 +135,7 @@ async function solveFixture({ responses = [], missingKey = false, denied = false
   const route = await loadModule(new URL("../app/api/admin/ai/solve-question/route.ts", import.meta.url), {
     requireAdmin: async () => { if (denied) throw Response.json({error:"Forbidden"},{status:403}); },
   }, {
+    "@/lib/ai-errors": aiErrors,
     "@/db/runtime": { getGeminiApiKey() { if(missingKey) throw Error("Missing");return "test"; }, getGeminiBaseUrl:()=>undefined, getGeminiSolveModels:()=>["gemini-3.1-flash-lite","gemini-3.8-flash"] },
     "@google/genai": { ThinkingLevel: {LOW:"LOW"}, GoogleGenAI: class {
       constructor(config) { assert.equal(config.httpOptions.retryOptions.attempts,1); }
@@ -172,7 +175,46 @@ test("AI solve rejects fractional, string, out-of-range and malformed responses 
 test("AI solve does not retry authentication/quota errors and returns actionable messages", async () => {
   for(const [status,pattern] of [[429,/hạn mức/],[403,/API key/],[400,/GEMINI_SOLVE_MODEL/]]){
     const f=await solveFixture({responses:[Object.assign(Error("Provider"),{status}),solution]});
-    const response=await f.post();assert.equal(response.status,status===429?429:502);assert.match((await response.json()).error,pattern);assert.equal(f.calls.length,1);
+    const response=await f.post();assert.equal(response.status,status===429?429:status===403?503:502);assert.match((await response.json()).error,pattern);assert.equal(f.calls.length,1);
+  }
+});
+
+test("direct Google mode ignores a historical gateway and trims credentials and model settings", async () => {
+  const env={GEMINI_API_KEY:" test-key \n",GEMINI_BASE_URL:" https://legacy.example.invalid ",GEMINI_PROVIDER:" google ",GEMINI_IMPORT_MODEL:" pinned-model "};
+  const runtime=await loadModule(new URL("../db/runtime.ts",import.meta.url),{}, {"cloudflare:workers":{env}});
+  assert.equal(runtime.getGeminiBaseUrl(),undefined);
+  assert.equal(runtime.getGeminiApiKey(),"test-key");
+  assert.equal(runtime.getGeminiImportModel(),"pinned-model");
+  delete env.GEMINI_PROVIDER;
+  assert.equal(runtime.getGeminiBaseUrl(),"https://legacy.example.invalid");
+  env.GEMINI_BASE_URL="   ";assert.equal(runtime.getGeminiBaseUrl(),undefined);
+  env.GEMINI_API_KEY="   ";assert.throws(()=>runtime.getGeminiApiKey(),/GEMINI_API_KEY/);
+});
+
+test("invalid Google keys reported as HTTP 400 are authentication failures, without exposing provider data", async () => {
+  const sensitive="private-key-and-source-content";
+  const error=Object.assign(Error(JSON.stringify({error:{details:[{reason:"API_KEY_INVALID"}],message:sensitive}})),{status:400});
+  for(const operation of ["solve","extract"]){
+    const failure=aiErrors.aiProviderFailure(error,operation);
+    assert.equal(failure.status,503);assert.equal(failure.code,"AI_AUTH_CONFIGURATION");
+    assert.doesNotMatch(JSON.stringify(failure),new RegExp(sensitive));
+  }
+  const f=await solveFixture({responses:[error,solution]});
+  const response=await f.post();assert.equal(response.status,503);
+  assert.equal((await response.json()).code,"AI_AUTH_CONFIGURATION");assert.equal(f.calls.length,1);
+});
+
+test("Google region errors from an edge runtime are distinguished from model and credential failures", async () => {
+  for (const status of [400,403]) {
+    const error=Object.assign(Error(JSON.stringify({error:{message:"User location is not supported for the API use.",status:"FAILED_PRECONDITION"}})),{status});
+    for(const operation of ["solve","extract"]){
+      const failure=aiErrors.aiProviderFailure(error,operation);
+      assert.equal(failure.status,503);assert.equal(failure.code,"AI_PROVIDER_REGION");
+      assert.match(failure.error,/vùng máy chủ/);assert.doesNotMatch(failure.error,/MODEL|API key/);
+    }
+    const f=await solveFixture({responses:[error,solution]});
+    const response=await f.post();assert.equal(response.status,503);
+    assert.equal((await response.json()).code,"AI_PROVIDER_REGION");assert.equal(f.calls.length,1);
   }
 });
 

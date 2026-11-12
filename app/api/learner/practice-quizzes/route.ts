@@ -1,3 +1,4 @@
+import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireReadyUser } from "@/db/authz";
 
 type BankQuestionRow = {
@@ -123,6 +124,8 @@ export async function POST(request: Request) {
     return Response.json({ quizId: quiz.id, questionCount: bankQuestions.results.length });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể tạo đề luyện tập." }, { status: 500 });
   }
@@ -157,6 +160,8 @@ export async function DELETE(request: Request) {
     return Response.json({ success: true });
   } catch (error) {
     if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
     console.error(error);
     return Response.json({ error: "Không thể xóa quiz cá nhân." }, { status: 500 });
   }

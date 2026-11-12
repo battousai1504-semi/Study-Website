@@ -1,5 +1,7 @@
 # Chạy local và phát hành StudyFlow
 
+**Đích production đã xác nhận:** Cloudflare Workers độc lập tại `site-creator-vinext-starter.battousai1504.workers.dev`. Dùng [PRODUCTION.md](PRODUCTION.md) và `wrangler.studyflow.jsonc` cho website đang hoạt động. Phần Sites bên dưới là quy trình hosting cũ, không dùng để cập nhật production hiện tại.
+
 Các lệnh dưới đây dùng Bash trên Linux, chạy từ thư mục dự án. Chỉ phần deploy mới ghi lên Cloudflare; local dùng D1/R2 mô phỏng trong `.wrangler/state`.
 
 ## 1. Chạy và kiểm tra local
