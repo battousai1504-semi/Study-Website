@@ -9,6 +9,7 @@ export default function CourseDetail({
   admin,
   onBack,
   onQuiz,
+  onStudyQuiz,
   onEditQuiz,
   onGenerate,
   onCreatePractice,
@@ -25,6 +26,7 @@ export default function CourseDetail({
   admin: boolean;
   onBack: () => void;
   onQuiz: (quiz: Quiz) => void;
+  onStudyQuiz: (quiz: Quiz) => void;
   onEditQuiz: (quizId: number) => void;
   onGenerate: (document: DocumentItem) => void;
   onCreatePractice: () => void;
@@ -151,7 +153,10 @@ export default function CourseDetail({
                   </div>
                   {admin
                     ? <button onClick={() => onEditQuiz(quiz.id)}>Chỉnh sửa →</button>
-                    : <button onClick={() => onQuiz(quiz)}>Làm bài →</button>}
+                    : <div className="quiz-mode-actions">
+                        <button className="secondary" onClick={() => onQuiz(quiz)}>Làm bài</button>
+                        <button className="primary" onClick={() => onStudyQuiz(quiz)}>Ôn tập →</button>
+                      </div>}
                   {admin && (
                     <button className="icon-danger" onClick={() => onDeleteQuiz(quiz)}>×</button>
                   )}

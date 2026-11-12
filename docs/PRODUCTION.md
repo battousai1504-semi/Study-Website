@@ -112,3 +112,12 @@ Tham khảo: [D1 quota enforcement](https://developers.cloudflare.com/changelog/
 - Bổ sung transaction cho import/sửa câu/nộp bài/đổi thông tin học viên; tối ưu copy đề và thêm bank; giới hạn tham số; bảo vệ R2 khi DB lỗi; lưu nháp tuần tự và xử lý quota thống nhất trên mọi API. Chi tiết và tradeoff: [DATABASE_OPERATIONS.md](DATABASE_OPERATIONS.md).
 - 72 test đạt, build/TypeScript đạt; lint phần sửa không có lỗi, còn 4 cảnh báo có sẵn. Sau deploy: trang chủ 200, bốn assets JS kiểm tra khớp byte bản build, login thiếu dữ liệu 400, API nháp/AI chưa đăng nhập 401; `cf-placement: remote-SIN`.
 - Quota đọc cũ vẫn còn bị chặn ở lần kiểm tra cuối; không nâng gói hoặc phát sinh đăng ký trả phí. Cần chờ kỳ làm mới 07:00 ngày 12/11/2026 (giờ Việt Nam) để kiểm tra lại phiên đăng nhập thật. Không dùng mật khẩu thật hoặc tạo phiên Admin để kiểm thử đợt này.
+
+## Ôn tập tức thì — ngày 12/11/2026
+
+- Version production: `7f84ac64-4267-41ec-90b0-a410a6b7a27e`; version trước để rollback: `e0bf903b-19b8-49c0-aba2-9b64ec1e899a`.
+- Learner có hai lựa chọn **Làm bài / Ôn tập**. Ôn tập chấm ngay câu một đáp án; câu nhiều đáp án cần xác nhận kiểm tra. Giữ phản hồi khi chuyển câu, tổng kết từng lượt và cho phép ôn lại riêng câu sai. Điểm lượt đầu không bị tăng khi ôn lại.
+- Không có migration, thao tác dữ liệu production, cập nhật secret hoặc thay đổi gói dịch vụ. Giữ D1/R2 hiện có. Metadata version xác nhận placement `targeted` đến `aws:ap-southeast-1`; các phản hồi HTTP trong lần kiểm tra này không có header `cf-placement`, nên không suy ra vị trí thực thi từ `cf-ray`.
+- 83 test đạt, production build/TypeScript/dry-run đạt; lint các file ôn tập và route sửa không có lỗi. Lint toàn dự án còn 5 lỗi có sẵn trong `SearchModal.tsx`, `flashcard-manager.tsx`, `flashcard-player.tsx`, cùng các cảnh báo cũ; những file này không thay đổi trong bản phát hành.
+- Kiểm tra sau deploy: trang chủ 200, ba assets JS/CSS khớp byte với build; API quiz thường/ôn tập, nháp và AI giải câu trả 401 khi chưa đăng nhập. Không dùng credential thật để thử đăng nhập. Browser automation host không khả dụng nên chưa xác nhận thao tác bấm trên một phiên learner thật; logic tương tác và markup được kiểm tra bằng regression/render tests.
+- Chi tiết sử dụng và giới hạn tiến độ trong bộ nhớ: [QUIZ_STUDY.md](QUIZ_STUDY.md). Đáp án chỉ được cấp cho chế độ ôn tập rõ ràng sau kiểm tra quyền; luồng làm bài thông thường không trả đáp án đúng.

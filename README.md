@@ -40,6 +40,7 @@ Course PDF → Parse & inspect → Optional AI assistance → Review → Publish
 | Edit questions, answers, explanations, and ordering | Resume saved drafts, flag questions, and take timed quizzes |
 | Review individual questions or approve a selected batch | Receive server-graded results with answers and explanations |
 | Request AI-assisted extraction and proposed solutions | Revisit wrong answers and view personal progress |
+| Publish reviewed quizzes for self-study | Get instant feedback in study mode and retry incorrect answers |
 | Create, update, deactivate, and reset learner accounts | Keep notification read state across sign-ins |
 
 Existing flashcard editing and spaced-repetition flows remain available. **Further flashcard development is paused** while production reliability and the quiz experience take priority.
@@ -50,7 +51,13 @@ Existing flashcard editing and spaced-repetition flows remain available. **Furth
 - **Optional AI.** Gemini can help transcribe difficult PDF pages or propose a solution in the editor. Core study and manual review flows work without an AI key.
 - **Explicit approval.** AI-assisted imports require review. Proposed solutions populate the editor for inspection and saving; they do not approve or publish a question automatically.
 - **Protected history.** Quizzes with submitted attempts are locked for editing. Administrators create an editable copy to revise their content.
-- **Server-side access and grading.** The backend checks learner access and grades submissions. Learner quiz details omit correct-answer indices.
+- **Server-side access and grading.** The backend checks learner access and grades exam submissions. Ordinary learner quiz details omit correct-answer indices.
+
+### Instant-feedback study mode
+
+Choose **Ôn tập** beside a quiz to practise without a timer. Single-answer questions reveal feedback on selection; multiple-answer questions use an explicit check button. Correct answers and explanations remain visible when revisiting a question. Each round ends with a summary and an option to retry only incorrect answers; the first round's score stays unchanged.
+
+Study progress is held in memory for the open session. Leaving or reloading starts over. Study mode does not save exam drafts, submit attempts, or change official scores and notifications. It loads the answer key once after the same server-side access checks as the quiz, then grades locally without per-answer database writes or AI calls. Answer keys can therefore be inspected in the browser: this mode is designed for self-study, not secure examinations.
 
 ## Architecture
 
@@ -147,7 +154,7 @@ For the complete extraction and review workflows, see [PDF imports](docs/PDF_IMP
 | `npm run db:usage` | Read production D1 query insights; requires Cloudflare authentication |
 | `npm run db:generate` | Generate a Drizzle migration after schema changes |
 
-The regression suite covers account boundaries, quiz review and grading, large question selections, notification persistence, AI error handling, transaction rollback, draft saves, and backup portability. Database checks also inspect the active Drizzle declarations and foreign-key query plans.
+The regression suite covers account boundaries, quiz review and grading, instant-feedback study rounds, large question selections, notification persistence, AI error handling, transaction rollback, draft saves, and backup portability. Database checks also inspect the active Drizzle declarations and foreign-key query plans.
 
 ## Operations & deployment
 
@@ -201,6 +208,7 @@ Detailed operational guides are currently maintained in Vietnamese.
 | [Database operations](docs/DATABASE_OPERATIONS.md) | Index coverage, transaction guarantees, quotas, and backup recovery |
 | [PDF import workflow](docs/PDF_IMPORT.md) | Parsing, optional AI extraction, provenance, and review |
 | [Quiz review & AI solutions](docs/QUIZ_REVIEW.md) | Bulk approval, proposed answers, and validation rules |
+| [Instant-feedback study](docs/QUIZ_STUDY.md) | Immediate feedback, multiple-answer checks, retries, and session limits |
 | [Notifications](docs/NOTIFICATIONS.md) | User-scoped read state and persistence |
 | [Design system](docs/DESIGN.md) | Identity, typography, themes, and sidebar behavior |
 | [Hosting & local verification](docs/HOSTING.md) | Environment setup and manual verification scenarios |

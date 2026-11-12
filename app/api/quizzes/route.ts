@@ -39,7 +39,13 @@ type QuestionRow = {
 export async function GET(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const quizId = Number(new URL(request.url).searchParams.get("quizId"));
+    const params = new URL(request.url).searchParams;
+    const quizId = Number(params.get("quizId"));
+    const mode = params.get("mode");
+    if (mode !== null && mode !== "study") {
+      return Response.json({ error: "Chế độ quiz không hợp lệ." }, { status: 400 });
+    }
+    const study = mode === "study";
     if (!Number.isInteger(quizId) || quizId <= 0) {
       return Response.json({ error: "Quiz không hợp lệ." }, { status: 400 });
     }
@@ -139,6 +145,7 @@ export async function GET(request: Request) {
           chapterId: question.chapterId,
           chapterTitle: question.chapterTitle,
           isMultipleSelect: correctIndices.length > 1,
+          ...(study ? { answers: correctIndices } : {}),
           ...(user.role === "admin" ? {
             answers: correctIndices,
             sourcePage: question.sourcePage,
@@ -152,6 +159,15 @@ export async function GET(request: Request) {
         };
       });
 
+    if (study && (!payloadQuestions.length || [...questions.values()].some((question) =>
+      question.reviewStatus !== "ready" || !question.prompt.trim() || question.options.length < 2 ||
+      question.options.some((option) => !option.content.trim()) || !question.options.some((option) => option.isCorrect)
+    ))) {
+      return Response.json({ error: "Quiz chưa sẵn sàng để ôn tập. Admin cần kiểm tra nội dung và đáp án các câu hỏi." }, {
+        status: 409, headers: { "cache-control": "private, no-store" },
+      });
+    }
+
     return Response.json({
       quiz: {
         ...quiz,
@@ -162,7 +178,7 @@ export async function GET(request: Request) {
         importWarningCount: quiz.importWarningCount === null ? null : Number(quiz.importWarningCount),
         questions: payloadQuestions,
       },
-    });
+    }, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;
     const quotaResponse = databaseQuotaResponse(error);

@@ -174,6 +174,89 @@ async function get(route, query = "") {
   return response.json();
 }
 
+test("study keys require an explicit mode, stay private and do not expose admin review metadata", async (t) => {
+  const fixture = await createFixture(t);
+  fixture.login("a");
+  const normal = (await get(fixture.details, "?quizId=1")).quiz;
+  assert.equal(Object.hasOwn(normal.questions[0], "answers"), false);
+  const response = await fixture.details.GET(new Request("http://studyflow.test/api/quizzes?quizId=1&mode=study"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const { quiz } = await response.json();
+  assert.deepEqual(quiz.questions[0].answers, [0]);
+  for (const name of ["confidence", "warnings", "reviewStatus", "sourceDocumentId", "bankQuestionId"]) {
+    assert.equal(Object.hasOwn(quiz.questions[0], name), false);
+  }
+  assert.equal(Object.hasOwn((await get(fixture.details, "?quizId=1")).quiz.questions[0], "answers"), false);
+  assert.equal((await fixture.details.GET(new Request("http://studyflow.test/api/quizzes?quizId=1&mode=unknown"))).status, 400);
+});
+
+test("study access respects enrollment expiry, publication, archival and private practice ownership", async (t) => {
+  const fixture = await createFixture(t);
+  fixture.login("a");
+  const status = async (id = 1) => (await fixture.details.GET(new Request(`http://studyflow.test/api/quizzes?quizId=${id}&mode=study`))).status;
+  assert.equal(await status(), 200);
+  assert.equal(await status(3), 404, "Another learner's private quiz");
+  assert.equal(await status(4), 404, "Draft quiz");
+  fixture.sqlite.exec("UPDATE course_quizzes SET is_archived = 1 WHERE id = 1");
+  assert.equal(await status(), 404);
+  fixture.sqlite.exec("UPDATE course_quizzes SET is_archived = 0 WHERE id = 1; UPDATE courses SET status = 'draft' WHERE id = 1");
+  assert.equal(await status(), 404);
+  fixture.sqlite.exec("UPDATE courses SET status = 'published' WHERE id = 1; UPDATE enrollments SET expires_at = '2000-01-01T00:00:00.000Z' WHERE user_id = 'a'");
+  assert.equal(await status(), 404);
+  fixture.sqlite.exec("DELETE FROM enrollments WHERE user_id = 'a'");
+  assert.equal(await status(), 404);
+  fixture.login("b");
+  fixture.sqlite.exec("INSERT INTO course_questions (id, quiz_id, prompt, position) VALUES (2, 3, 'Private question', 0); INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (2, 'Yes', 1, 0), (2, 'No', 0, 1)");
+  assert.equal(await status(3), 200, "Owner can study a personal quiz");
+});
+
+test("study rejects unauthenticated users and pending password changes before loading any answer key", async () => {
+  for (const status of [401, 403]) {
+    const route = await loadModule("../app/api/quizzes/route.ts", {
+      requireReadyUser: async () => { throw new Response(null, { status }); },
+    });
+    assert.equal((await route.GET(new Request("http://studyflow.test/api/quizzes?quizId=1&mode=study"))).status, status);
+  }
+});
+
+test("study refuses empty, unreviewed or ungradable quizzes instead of teaching an invalid answer", async (t) => {
+  const fixture = await createFixture(t);
+  fixture.login("a");
+  const response = async (id = 1) => fixture.details.GET(new Request(`http://studyflow.test/api/quizzes?quizId=${id}&mode=study`));
+  assert.equal((await response(2)).status, 409);
+  fixture.sqlite.exec("UPDATE course_questions SET review_status = 'needs_review' WHERE id = 1");
+  assert.equal((await response()).status, 409);
+  fixture.sqlite.exec("UPDATE course_questions SET review_status = 'ready', prompt = ' ' WHERE id = 1");
+  assert.equal((await response()).status, 409);
+  fixture.sqlite.exec("UPDATE course_questions SET prompt = 'Question' WHERE id = 1; UPDATE course_answer_options SET is_correct = 0 WHERE question_id = 1");
+  assert.equal((await response()).status, 409);
+  fixture.sqlite.exec("UPDATE course_answer_options SET is_correct = 1, content = ' ' WHERE question_id = 1 AND position = 0");
+  assert.equal((await response()).status, 409);
+});
+
+test("506-question study loads with two read-only queries and leaves drafts, attempts and notifications intact", async (t) => {
+  const fixture = await createFixture(t);
+  fixture.login("a");
+  for (let index = 2; index <= 506; index++) {
+    fixture.sqlite.prepare("INSERT INTO course_questions (id, quiz_id, prompt, position) VALUES (?, 1, 'Study question', ?)").run(index, index);
+    // Non-contiguous stored positions must still map to the displayed option indices.
+    fixture.sqlite.prepare("INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, 'First', 1, 2), (?, 'Middle', 0, 5), (?, 'Last', 1, 9)").run(index, index, index);
+  }
+  fixture.sqlite.prepare("INSERT INTO course_quiz_drafts (user_id, quiz_id, answers_json, flagged_question_ids_json, current_index, updated_at) VALUES ('a', 1, '{}', '[]', 0, ?)").run(new Date().toISOString());
+  await markRead(fixture, ["quiz-1"]);
+  const snapshot = () => ["course_quiz_drafts", "course_quiz_attempts", "course_quiz_responses", "user_notification_reads"].map((table) => fixture.sqlite.prepare(`SELECT * FROM ${table}`).all());
+  const before = snapshot();
+  fixture.resetMetrics();
+  const { quiz } = await get(fixture.details, "?quizId=1&mode=study");
+  assert.equal(quiz.questionCount, 506);
+  assert.deepEqual(quiz.questions[505].answers, [0, 2]);
+  assert.equal(quiz.questions[505].isMultipleSelect, true);
+  assert.equal(fixture.metrics.calls, 2);
+  for (const sql of fixture.metrics.statements) assert.match(sql.trim(), /^SELECT/);
+  assert.deepEqual(snapshot(), before);
+});
+
 test("quiz counts belong to the current learner and preserve Admin totals", async (t) => {
   const fixture = await createFixture(t);
   for (const [userId, personalCount] of [["a", 13], ["b", 0], ["admin", 0]]) {

@@ -5,7 +5,7 @@ import ts from "typescript";
 export async function loadModule(url, auth = {}, dependencies = {}) {
   const source = await readFile(url, "utf8");
   const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
   const compiledModule = { exports: {} };
   const require = (name) => {

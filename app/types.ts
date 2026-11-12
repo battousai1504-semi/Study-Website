@@ -69,6 +69,9 @@ export type Quiz = {
   questions: Question[];
 };
 
+export type StudyQuestion = Question & { answers: number[] };
+export type StudyQuiz = Omit<Quiz, "questions"> & { questions: StudyQuestion[] };
+
 export type DocumentItem = {
   id: string;
   courseId: number;

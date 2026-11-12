@@ -6,7 +6,7 @@ import QuizImportModal from "./quiz-import-modal";
 import PracticeQuizModal from "./practice-quiz-modal";
 
 // Types
-import type { AppData, Course, DocumentItem, Learner, Modal, Quiz, QuizDraft, User, View } from "@/app/types";
+import type { AppData, Course, DocumentItem, Learner, Modal, Quiz, QuizDraft, StudyQuiz, User, View } from "@/app/types";
 
 // Shared utils
 import { api, fileToBase64 } from "@/app/lib/api-client";
@@ -37,6 +37,7 @@ import CourseDetail from "@/app/components/course/CourseDetail";
 
 // Quiz
 import QuizPlayer from "@/app/components/quiz/QuizPlayer";
+import QuizStudyPlayer from "@/app/components/quiz/QuizStudyPlayer";
 
 // Flashcards
 import FlashcardManager from "@/app/flashcard-manager";
@@ -68,6 +69,7 @@ export default function StudyFlowApp() {
   const [view, setView] = useState<View>("home");
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
+  const [studyQuiz, setStudyQuiz] = useState<StudyQuiz | null>(null);
   const [activeDraft, setActiveDraft] = useState<QuizDraft | null>(null);
   const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
   const [importDocument, setImportDocument] = useState<DocumentItem | null>(null);
@@ -158,15 +160,23 @@ export default function StudyFlowApp() {
     return payload.quiz;
   }
 
-  async function openQuiz(quizId: number, mode: "play" | "edit") {
+  async function openQuiz(quizId: number, mode: "play" | "edit" | "study") {
     setBusy(true);
     try {
+      if (mode === "study") {
+        const payload = await api<{ quiz: StudyQuiz }>(`/api/quizzes?quizId=${quizId}&mode=study`);
+        setActiveQuiz(null);
+        setActiveDraft(null);
+        setStudyQuiz(payload.quiz);
+        return;
+      }
       const [quiz, draftPayload] = await Promise.all([
         loadQuiz(quizId),
         mode === "play" && user?.role === "learner"
           ? api<{ draft: QuizDraft | null }>(`/api/quiz-drafts?quizId=${quizId}`)
           : Promise.resolve({ draft: null }),
       ]);
+      setStudyQuiz(null);
       if (mode === "edit") setEditingQuiz(quiz);
       else {
         setActiveDraft(draftPayload.draft);
@@ -187,6 +197,7 @@ export default function StudyFlowApp() {
     setView("home");
     setSelectedCourseId(null);
     setActiveQuiz(null);
+    setStudyQuiz(null);
     setActiveDraft(null);
     setEditingQuiz(null);
     setImportDocument(null);
@@ -196,6 +207,7 @@ export default function StudyFlowApp() {
   function navigate(nextView: View) {
     setView(nextView);
     setActiveQuiz(null);
+    setStudyQuiz(null);
     setActiveDraft(null);
     setEditingQuiz(null);
     setImportDocument(null);
@@ -309,6 +321,7 @@ export default function StudyFlowApp() {
     setSelectedCourseId(course.id);
     setView("course");
     setActiveQuiz(null);
+    setStudyQuiz(null);
     setActiveDraft(null);
     setEditingQuiz(null);
     setImportDocument(null);
@@ -522,6 +535,8 @@ export default function StudyFlowApp() {
                   onOpenCopy={(quizId) => { void openQuiz(quizId, "edit"); }}
                   onNotice={showNotice}
                 />
+              : studyQuiz
+                ? <QuizStudyPlayer key={studyQuiz.id} quiz={studyQuiz} onBack={() => setStudyQuiz(null)} />
               : activeQuiz
                 ? <QuizPlayer
                     quiz={activeQuiz}
@@ -537,6 +552,7 @@ export default function StudyFlowApp() {
                     admin={isAdmin}
                     onBack={() => setView("courses")}
                     onQuiz={(quiz) => { void openQuiz(quiz.id, "play"); }}
+                    onStudyQuiz={(quiz) => { void openQuiz(quiz.id, "study"); }}
                     onEditQuiz={(quizId) => { void openQuiz(quizId, "edit"); }}
                     onGenerate={setImportDocument}
                     onCreatePractice={() => setShowPracticeBuilder(true)}
@@ -612,6 +628,7 @@ export default function StudyFlowApp() {
           onComplete={async (quizId, message) => {
             const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]);
             setShowPracticeBuilder(false);
+            setStudyQuiz(null);
             setActiveDraft(null);
             setActiveQuiz(quiz);
             showNotice(message);
