@@ -7,7 +7,7 @@ import { loadModule } from "./helpers/load-module.mjs";
 const extraction = await loadModule(new URL("../lib/quiz-extraction.ts", import.meta.url));
 const aiErrors = await loadModule(new URL("../lib/ai-errors.ts", import.meta.url));
 const { validateAiExtraction, mergeAiQuestions, planAiBatches } = extraction;
-const candidate = (overrides = {}) => ({ sourcePage: 2, sourceNumber: 7, chapterTitle: "Chapter", prompt: "Original wording?", options: [{ label: "A", content: "One" }, { label: "B", content: "Two" }], correctLabels: ["B"], answerEvidence: "B. Two is underlined", ...overrides });
+const candidate = (overrides = {}) => ({ sourcePage: 2, sourceNumber: 7, chapterTitle: "Chapter", prompt: "Original wording?", options: [{ label: "A", content: "One" }, { label: "B", content: "Two" }], correctLabels: ["B"], answerEvidence: "B. Two is underlined", explanation: "Giữ nguyên lời giải tiếng Việt: x[n] = δ[n].\nA. Đây là nhận xét trong lời giải, không phải lựa chọn mới.", ...overrides });
 
 test("AI answers need source evidence and every extracted question requires Admin review", () => {
   const withEvidence = validateAiExtraction({ questions: [candidate()], warnings: [] }, [2]);
@@ -24,6 +24,31 @@ test("AI schema validation rejects foreign pages, bad labels, duplicate question
     assert.throws(() => validateAiExtraction({ questions: [item] }, [2]));
   }
   assert.throws(() => validateAiExtraction({ questions: [candidate(), candidate()] }, [2]));
+});
+
+test("AI extraction preserves source explanations verbatim and rejects missing, invalid or truncated explanations", () => {
+  const input = candidate();
+  const parsed = validateAiExtraction({ questions: [input] }, [2]).questions[0];
+  assert.equal(parsed.explanation, input.explanation);
+  assert.equal(parsed.reviewStatus, "needs_review");
+  assert.ok(extraction.extractionSchema.properties.questions.items.required.includes("explanation"));
+  for (const explanation of [undefined, null, 42, {}, "x".repeat(12001)]) {
+    assert.throws(() => validateAiExtraction({ questions: [candidate({ explanation })] }, [2]), /giải thích/);
+  }
+  const empty = validateAiExtraction({ questions: [candidate({ explanation: "" })] }, [2]).questions[0];
+  assert.equal(empty.explanation, "", "Never invent an explanation when the source has none");
+  const noKey = validateAiExtraction({ questions: [candidate({ answerEvidence: "" })] }, [2]).questions[0];
+  assert.equal(noKey.explanation, input.explanation);
+  assert.deepEqual(noKey.correctIndices, [], "An explanation alone is not answer-key evidence");
+});
+
+test("AI merge retains a parser explanation when AI cannot read it and uses a supplied source explanation when available", () => {
+  const incoming = validateAiExtraction({ questions: [candidate({ explanation: "" })] }, [2]).questions;
+  const original = { ...incoming[0], explanation: "Original source explanation", extractionSource: "parser", reviewStatus: "needs_review" };
+  assert.equal(mergeAiQuestions([original], incoming, [2]).questions[0].explanation, original.explanation);
+  const complete = validateAiExtraction({ questions: [candidate()] }, [2]).questions;
+  assert.equal(mergeAiQuestions([original], complete, [2]).questions[0].explanation, candidate().explanation);
+  assert.equal(mergeAiQuestions([{ ...original, reviewStatus: "ready" }], complete, [2]).questions[0].explanation, original.explanation);
 });
 
 test("hybrid merge preserves reliable parser questions, replaces uncertain ones and adds missing questions once", () => {
@@ -63,6 +88,7 @@ async function fixture(t, { missingKey = false, badOutput = false, unauthorized 
     "@/db/runtime": { getGeminiApiKey() { if (missingKey) throw Error("Missing"); return "test-key"; }, getGeminiBaseUrl: () => undefined, getGeminiImportModel: () => "test-model" },
     "@google/genai": { GoogleGenAI: class { models = { generateContent: async (request) => {
       calls++; assert.equal(request.config.responseMimeType, "application/json"); assert.match(request.config.systemInstruction, /never.*SOLVE|not.*SOLVE/i);
+      assert.match(request.config.systemInstruction, /transcribe ONLY the explanation printed/);
       if (providerStatus) throw Object.assign(new Error("Provider failure"), { status: providerStatus });
       return { text: JSON.stringify({ questions: [candidate(badOutput ? { sourcePage: 99 } : {})], warnings: [] }), usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 } };
     } }; } },
@@ -87,10 +113,29 @@ test("completed AI batches are cached with token counts and reused without anoth
   const first = await f.post(); assert.equal(first.status, 200);
   const initial = await first.json(); assert.equal(initial.cached, false); assert.equal(initial.inputTokens, 100);
   assert.equal(initial.questions[0].reviewStatus, "needs_review");
+  assert.equal(initial.questions[0].explanation, candidate().explanation);
   const second = await f.post(); assert.equal(second.status, 200); assert.equal((await second.json()).cached, true);
   assert.equal(f.calls(), 1);
   const stored = f.sqlite.prepare("SELECT status, input_tokens, output_tokens FROM quiz_import_ai_batches").get();
   assert.deepEqual({ ...stored }, { status: "completed", input_tokens: 100, output_tokens: 50 });
+});
+
+test("explanation extraction uses a new cache version instead of returning old empty-explanation batches", async (t) => {
+  const f = await fixture(t);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ version: 2, documentId: "pdf", model: "test-model", pages: f.payload.pages })));
+  const oldId = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const oldResult = { questions: [{ ...candidate(), explanation: "" }], warnings: [], model: "test-model", inputTokens: 1, outputTokens: 1 };
+  f.sqlite.prepare("INSERT INTO quiz_import_ai_batches (id, document_id, course_id, requested_by, status, pages_json, model, result_json, created_at, updated_at) VALUES (?, 'pdf', 1, 'admin', 'completed', '[2]', 'test-model', ?, '', '')")
+    .run(oldId, JSON.stringify(oldResult));
+  const response = await f.post();
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.cached, false);
+  assert.notEqual(payload.batchId, oldId);
+  assert.equal(payload.questions[0].explanation, candidate().explanation);
+  assert.equal(f.calls(), 1);
+  assert.equal((await (await f.post()).json()).cached, true);
+  assert.equal(f.calls(), 1);
 });
 
 test("missing credentials and invalid model output keep imports recoverable", async (t) => {

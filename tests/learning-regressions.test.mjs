@@ -606,6 +606,38 @@ test("import batch replacement is atomic, replayable, and cannot retire an exist
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM question_bank_items").get().n, 1);
 });
 
+test("source explanations survive import, Admin approval, bank copies and learner study details", async (t) => {
+  const f = await createFixture(t); f.login("admin");
+  const { parseQuizLineFixtures } = await loadModule("../lib/pdf-quiz-parser.ts");
+  const [question] = parseQuizLineFixtures([
+    { text: "Question 1: Which transform matches the sequence?" },
+    { text: "A. 1" }, { text: "B. 0" }, { text: "C. 2" }, { text: "D. -1" }, { text: "Đáp án A" },
+    { text: "Giải thích: Với x[n] = δ[n], X(ω) = 1." },
+    { text: "A. Đáp án này dùng định nghĩa biến đổi, không phải lựa chọn mới." },
+  ]);
+  assert.equal(question.options.length, 4);
+  f.sqlite.exec("INSERT INTO documents(id,course_id,object_key,name,size,content_type,created_at) VALUES('explanations',1,'synthetic','Synthetic explanation PDF',1,'application/pdf','')");
+  f.sqlite.exec("INSERT INTO quiz_import_jobs(id,course_id,document_id,quiz_id,created_by,created_at,updated_at) VALUES('explanation-job',1,'explanations',4,'admin','','')");
+  const imports = await loadModule("../app/api/admin/quiz-imports/route.ts", { requireAdmin: async () => ({ db: f.db, user: { id: "admin" } }) });
+  const response = await mutate(imports, "PATCH", {
+    jobId: "explanation-job", offset: 0,
+    questions: [{ ...question, confidence: 99, extractionSource: "ai" }],
+  });
+  assert.equal(response.status, 200);
+  const stored = f.sqlite.prepare("SELECT id, explanation, review_status, bank_question_id FROM course_questions WHERE quiz_id = 4").get();
+  assert.equal(stored.explanation, question.explanation);
+  assert.equal(stored.review_status, "needs_review", "Adding an explanation must never bypass AI review");
+  assert.equal(f.sqlite.prepare("SELECT explanation FROM question_bank_items WHERE id = ?").get(stored.bank_question_id).explanation, question.explanation);
+  assert.equal((await mutate(f.adminQuizzes, "PATCH", { quizId: 4, action: "approve", questionId: stored.id })).status, 200);
+  assert.equal((await mutate(f.adminQuizzes, "PATCH", { quizId: 4, action: "publish" })).status, 200);
+  f.login("a");
+  assert.equal((await get(f.details, "?quizId=4&mode=study")).quiz.questions[0].explanation, question.explanation);
+  assert.equal((await get(f.details, "?quizId=4")).quiz.questions[0].explanation, question.explanation);
+  f.login("admin");
+  assert.equal((await mutate(f.adminQuizzes, "POST", { quizId: 2, action: "add-from-bank", bankQuestionIds: [stored.bank_question_id] })).status, 200);
+  assert.equal(f.sqlite.prepare("SELECT explanation FROM course_questions WHERE quiz_id = 2").get().explanation, question.explanation);
+});
+
 test("attempt and draft cleanup commit together and duplicate answer indices cannot inflate scores", async (t) => {
   const f = await createFixture(t); f.login("b");
   f.sqlite.exec("UPDATE course_answer_options SET is_correct=1 WHERE question_id=1");

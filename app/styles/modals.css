@@ -95,6 +95,8 @@
 .import-preview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr); gap: 24px; margin-top: 16px; }
 .import-preview-grid article { min-width: 0; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
 .import-preview-grid h3 { font-size: 18px; }
+.import-explanation { margin: 16px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.import-explanation p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .import-preview-grid ol { padding-left: 24px; }
 .import-preview-grid li { margin-bottom: 8px; }
 .source-correct { font-weight: 700; color: var(--green); }

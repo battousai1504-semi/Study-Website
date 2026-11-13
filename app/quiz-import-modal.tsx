@@ -35,6 +35,7 @@ export default function QuizImportModal({ courseId, courseTitle, sourceDocument,
   const batches = useMemo(() => analysis ? planAiBatches(analysis.pages) : [], [analysis]);
   const warningCount = questions.filter((question) => question.reviewStatus === "needs_review").length;
   const aiCount = questions.filter((question) => question.extractionSource === "ai").length;
+  const explanationCount = questions.filter((question) => question.explanation.trim()).length;
   const pending = batches.filter((batch) => !completed.has(batch.targets.join(",")));
   const selected = questions[previewIndex] ?? questions[0];
 
@@ -164,13 +165,13 @@ export default function QuizImportModal({ courseId, courseTitle, sourceDocument,
         <button className="primary" disabled={busy}>{busy ? "Đang đọc PDF…" : "Phân tích PDF"}</button>
       </form> : <>
         <div className="import-summary" aria-live="polite">
-          <span><strong>{questions.length}</strong> câu nhận diện</span><span><strong>{warningCount}</strong> cần duyệt</span><span><strong>{analysis.pages.filter((page) => page.issues.length).length}</strong> trang cần kiểm tra</span><span><strong>{aiCount}</strong> câu AI hỗ trợ</span>
+          <span><strong>{questions.length}</strong> câu nhận diện</span><span><strong>{explanationCount}/{questions.length}</strong> có giải thích</span><span><strong>{warningCount}</strong> cần duyệt</span><span><strong>{analysis.pages.filter((page) => page.issues.length).length}</strong> trang cần kiểm tra</span><span><strong>{aiCount}</strong> câu AI hỗ trợ</span>
         </div>
         {analysis.expectedCount && analysis.expectedCount !== questions.length && <p className="import-warning-list">Nhận diện {questions.length}/{analysis.expectedCount} câu dự kiến. Cần đối chiếu số câu trước khi xuất bản.</p>}
         {!!batches.length && <section className="import-ai-panel">
           <label className="import-ai-choice"><input type="checkbox" checked={useAi} disabled={busy} onChange={(event) => setUseAi(event.target.checked)} /> AI hỗ trợ các trang khó</label>
           <p>Chỉ ảnh và văn bản của trang khó cùng trang liền kề được gửi tới Gemini. Tổng cộng {new Set(batches.flatMap((batch) => batch.pages.map((page) => page.pageNumber))).size} trang nguồn, tối đa 3 trang mỗi đợt. Có thể phát sinh phí API.</p>
-          <p>Đã xong {completed.size}/{batches.length} đợt. Khi tiếp tục hoặc phân tích lại cùng phạm vi, hệ thống dùng lại kết quả đã lưu. AI chỉ trích xuất dấu hiệu đáp án có trong tài liệu, không tự giải câu hỏi.</p>
+          <p>Đã xong {completed.size}/{batches.length} đợt. Khi tiếp tục hoặc phân tích lại cùng phạm vi, hệ thống dùng lại kết quả đã lưu. AI chép câu hỏi, dấu hiệu đáp án và phần giải thích có trong tài liệu, không tự giải hoặc viết thêm lời giải.</p>
           {useAi && <button type="button" className="secondary" disabled={busy || !pending.length} onClick={runAi}>{completed.size ? "Tiếp tục / thử lại AI" : "Dùng AI cho các trang này"}</button>}
           {(tokens.input > 0 || tokens.cached > 0) && <small>Lượt này: {tokens.input.toLocaleString()} token đầu vào · {tokens.output.toLocaleString()} token đầu ra · {tokens.cached} đợt dùng lại.</small>}
         </section>}
@@ -180,6 +181,10 @@ export default function QuizImportModal({ courseId, courseTitle, sourceDocument,
             <p className="import-source-label">Trang {selected.sourcePage} · Câu {selected.sourceNumber ?? "chưa rõ"} · {selected.chapterTitle} · {selected.extractionSource === "ai" ? "AI hỗ trợ — cần duyệt" : "Đọc từ PDF"}</p>
             <h3>{selected.prompt}</h3><ol type="A">{selected.options.map((option) => <li key={option.label} className={option.isCorrect ? "source-correct" : ""}>{option.content}{option.isCorrect ? " ✓" : ""}</li>)}</ol>
             {selected.answerEvidence && <p>{selected.answerEvidence}</p>}
+            <section className="import-explanation" aria-label="Giải thích từ tài liệu">
+              <strong>Giải thích từ tài liệu</strong>
+              <p>{selected.explanation || "Chưa trích xuất được giải thích. Nếu PDF có phần này dưới dạng ảnh, hãy dùng AI cho trang nguồn và đối chiếu lại."}</p>
+            </section>
             {!!selected.warnings.length && <ul className="import-warning-list">{selected.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
             <a href={`/api/documents?id=${encodeURIComponent(sourceDocument.id)}#page=${selected.sourcePage}`} target="_blank" rel="noreferrer">Mở PDF tại trang nguồn ↗</a>
           </article><iframe title={`PDF nguồn trang ${selected.sourcePage}`} src={`/api/documents?id=${encodeURIComponent(sourceDocument.id)}#page=${selected.sourcePage}&toolbar=0`} /></div>}

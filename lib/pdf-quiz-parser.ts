@@ -72,6 +72,7 @@ type WorkingOption = {
 
 type WorkingQuestion = {
   prompt: string;
+  explanationLines: string[];
   sourcePage: number;
   sourceNumber: number | null;
   chapterTitle: string;
@@ -85,6 +86,8 @@ function ensureRuntimePolyfills() {
 }
 
 const QUESTION_START = /^(?:(?:Câu(?:\s*hỏi)?|Question|Q)\s*[.:-]?\s*)?(\d+)\s*[:.)-]\s*(.*)$/iu;
+const EXPLANATION_START = /^(?:Giải\s*thích|Lời\s*giải|Explanation|Rationale|Solution)(?:\s*[:：–-]\s*(.*))?$/iu;
+const EXPLICIT_ANSWER = /^(?:Đáp\s*án(?:\s*đúng)?|ĐA|Correct\s*answers?|Answers?|Key)(?:\s*[:=\-]\s*|\s+)([A-H](?:(?:\s*[,;&/]\s*|\s+(?:và|and)\s+)[A-H])*)\b/iu;
 
 function cleanText(value: string) {
   return value
@@ -268,7 +271,7 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
     : originalOptions.length === 4 ? 0.99 : 0.9;
   return {
     prompt: prompt || `[Cần bổ sung nội dung câu ${question.sourceNumber ?? "chưa rõ"}]`,
-    explanation: "",
+    explanation: question.explanationLines.join("\n").trim(),
     extractionSource: "parser",
     answerEvidence: correctIndices.length ? `${explicitIndices.length ? "Đáp án ghi trong tài liệu" : "Lựa chọn in đậm"}: ${correctIndices.map((index) => originalOptions[index].label).join(", ")}` : "",
     options,
@@ -286,6 +289,7 @@ function parseLines(lines: ParsedLine[]) {
   const questions: ParsedQuizQuestion[] = [];
   let current: WorkingQuestion | null = null;
   let currentOption: WorkingOption | null = null;
+  let readingExplanation = false;
   let currentChapter = "Chưa phân chương";
   let pendingChapterTitle = false;
 
@@ -294,6 +298,7 @@ function parseLines(lines: ParsedLine[]) {
     if (parsed) questions.push(parsed);
     current = null;
     currentOption = null;
+    readingExplanation = false;
   }
 
   for (const [lineIndex, line] of lines.entries()) {
@@ -307,12 +312,19 @@ function parseLines(lines: ParsedLine[]) {
     }
     const questionMatch = line.text.match(QUESTION_START);
     const numberedOnly = /^\d/.test(line.text);
-    const nearbyOptions = lines.slice(lineIndex + 1, lineIndex + 9).some((next) => /^[A-H]\s*[.)]\s+/iu.test(next.text));
+    // A numbered explanation step is not a new question just because the next
+    // real question has choices nearby. Stop lookahead at that next boundary.
+    const following = lines.slice(lineIndex + 1, lineIndex + 15);
+    const nextBoundary = following.findIndex((next) => EXPLANATION_START.test(next.text)
+      || QUESTION_START.test(next.text) && (!/^\d/.test(next.text) || /^\d+\s*[.)]\s+\S/u.test(next.text)));
+    const candidateLines = nextBoundary < 0 ? following : following.slice(0, nextBoundary);
+    const nearbyOptions = candidateLines.some((next) => /^[A-H]\s*[.)]\s+/iu.test(next.text));
     if (questionMatch && (!numberedOnly || /^\d+\s*[.)]\s+\S/u.test(line.text) && nearbyOptions)) {
       finishCurrent();
       pendingChapterTitle = false;
       current = {
         prompt: questionMatch[2] ?? "",
+        explanationLines: [],
         sourcePage: line.page,
         sourceNumber: Number(questionMatch[1]),
         chapterTitle: currentChapter,
@@ -329,10 +341,27 @@ function parseLines(lines: ParsedLine[]) {
       continue;
     }
 
-    const explicitAnswer = line.text.match(/^(?:Đáp\s*án|ĐA|Correct\s*answers?|Answers?|Key)\s*[:=\-]\s*([A-H](?:\s*[,;&]\s*[A-H])*)\b/iu);
-    if (explicitAnswer) {
-      current.explicitAnswers = explicitAnswer[1].toUpperCase().match(/[A-H]/g);
+    const explanationStart = line.text.match(EXPLANATION_START);
+    if (explanationStart) {
+      readingExplanation = true;
       currentOption = null;
+      if (explanationStart[1]) current.explanationLines.push(explanationStart[1]);
+      continue;
+    }
+    if (readingExplanation) {
+      current.explanationLines.push(line.text);
+      continue;
+    }
+
+    const explicitAnswer = line.text.match(EXPLICIT_ANSWER);
+    if (explicitAnswer) {
+      current.explicitAnswers = explicitAnswer[1].toUpperCase().match(/\b[A-H]\b/g);
+      currentOption = null;
+      const inlineExplanation = line.text.slice(explicitAnswer[0].length).trim().match(EXPLANATION_START);
+      if (inlineExplanation) {
+        readingExplanation = true;
+        if (inlineExplanation[1]) current.explanationLines.push(inlineExplanation[1]);
+      }
       continue;
     }
 
@@ -395,14 +424,14 @@ function filterPageFurniture(lines: ParsedLine[]) {
   const signatures = new Map<string, Set<number>>();
   const signature = (text: string) => cleanText(text).toLocaleLowerCase().replace(/\d+/g, "#");
   for (const line of lines) {
-    if (!line.margin || QUESTION_START.test(line.text) || /^[A-H]\s*[.)]/iu.test(line.text)) continue;
+    if (!line.margin || QUESTION_START.test(line.text) || EXPLANATION_START.test(line.text) || EXPLICIT_ANSWER.test(line.text) || /^[A-H]\s*[.)]/iu.test(line.text)) continue;
     const key = signature(line.text);
     const pages = signatures.get(key) ?? new Set<number>();
     pages.add(line.page);
     signatures.set(key, pages);
   }
   return lines.filter((line) => {
-    if (!line.margin || QUESTION_START.test(line.text) || /^[A-H]\s*[.)]/iu.test(line.text)) return true;
+    if (!line.margin || QUESTION_START.test(line.text) || EXPLANATION_START.test(line.text) || EXPLICIT_ANSWER.test(line.text) || /^[A-H]\s*[.)]/iu.test(line.text)) return true;
     if (/^(?:page\s*)?\d+\s*(?:\/|of)\s*\d+$/iu.test(line.text)) return false;
     return (signatures.get(signature(line.text))?.size ?? 0) < 2;
   });

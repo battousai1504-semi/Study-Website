@@ -123,3 +123,51 @@ test("chapter transitions preserve wrapped chapter titles without appending them
   assert.equal(parsed[0].options[1].content, "Other");
   assert.equal(parsed[1].chapterTitle, "Chương 2: Long chapter title");
 });
+
+test("PDF parser separates Vietnamese explanations and recognizes answer keys without a colon", () => {
+  const parsed = parseQuizLineFixtures([
+    { text: "Question 1: Select the correct expression" },
+    { text: "A. x[n] = δ[n]", boldRatio: 1 }, { text: "B. x[n] = 0" }, { text: "C. x[n] = 1" }, { text: "D. None" },
+    { text: "Đáp án A" }, { text: "Giải thích: Vì x[n] = δ[n], X(ω) = 1." },
+    { text: "A. Đây là nhận xét về lựa chọn A." }, { text: "B. Đây vẫn là lời giải, không phải lựa chọn thứ sáu.", page: 2 },
+    { text: "Question 2: Next question", page: 2 }, { text: "A. Yes", page: 2 }, { text: "B. No", page: 2 }, { text: "Answer: B", page: 2 },
+    { text: "Explanation", page: 2 }, { text: "The source explains why B is correct.", page: 2 },
+  ]);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].prompt, "Select the correct expression");
+  assert.equal(parsed[0].options.length, 4);
+  assert.equal(parsed[0].options[3].content, "None");
+  assert.deepEqual(parsed[0].correctIndices, [0]);
+  assert.equal(parsed[0].reviewStatus, "ready");
+  assert.equal(parsed[0].explanation, "Vì x[n] = δ[n], X(ω) = 1.\nA. Đây là nhận xét về lựa chọn A.\nB. Đây vẫn là lời giải, không phải lựa chọn thứ sáu.");
+  assert.equal(parsed[1].sourcePage, 2);
+  assert.equal(parsed[1].explanation, "The source explains why B is correct.");
+});
+
+test("explanation steps are not question starts and source explanation never implies a correct answer", () => {
+  const parsed = parseQuizLineFixtures([
+    { text: "Question 1: No marked answer" }, { text: "A. First" }, { text: "B. Second" },
+    { text: "Solution: Compare the alternatives." }, { text: "1. B is mentioned here." },
+    { text: "2. Check the source." },
+    { text: "Question 2: Real next question" }, { text: "A. First" }, { text: "B. Second" }, { text: "Key: A" },
+  ]);
+  assert.equal(parsed.length, 2);
+  assert.deepEqual(parsed[0].correctIndices, []);
+  assert.equal(parsed[0].options[1].content, "Second");
+  assert.equal(parsed[0].explanation, "Compare the alternatives.\n1. B is mentioned here.\n2. Check the source.");
+  assert.equal(parsed[1].explanation, "");
+});
+
+test("source explanation headings and multiple-answer keys stay distinct from options", () => {
+  for (const heading of ["Giải thích:", "Lời giải:", "Explanation:", "Rationale:", "Solution:"]) {
+    const parsed = parseQuizLineFixtures([
+      { text: "1. First question" }, { text: "A. One" }, { text: "B. Two" }, { text: "C. Three" }, { text: "D. Four" },
+      { text: "Đáp án đúng: A và C" }, { text: heading }, { text: "Both are present in the source." },
+      { text: "2. Second question" }, { text: "A. One" }, { text: "B. Two" }, { text: "Answer: B Explanation: Original source text." },
+    ]);
+    assert.equal(parsed.length, 2);
+    assert.deepEqual(parsed[0].correctIndices, [0, 2]);
+    assert.equal(parsed[0].explanation, "Both are present in the source.");
+    assert.equal(parsed[1].explanation, "Original source text.");
+  }
+});

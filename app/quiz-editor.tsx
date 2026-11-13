@@ -514,7 +514,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
               </div>
 
               <label>
-                Giải thích sau khi nộp bài
+                Giải thích khi xem đáp án
                 <textarea
                   name="explanation"
                   value={effectiveExplanation}

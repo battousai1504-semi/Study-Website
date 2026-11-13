@@ -16,7 +16,7 @@
 .question-card.correct { border-left: 4px solid var(--green); }
 .question-card.wrong { border-left: 4px solid var(--red); }
 .question-card > p { color: var(--muted); font-size: 10px; }
-.explanation { margin-top: 14px; padding: 13px; color: var(--muted); border-radius: 9px; background: var(--surface-2); font-size: 9px; line-height: 1.6; }
+.explanation { margin-top: 14px; padding: 13px; color: var(--muted); border-radius: 9px; background: var(--surface-2); font-size: 9px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .empty-state { min-height: 150px; display: grid; place-content: center; justify-items: center; padding: 24px; color: var(--muted); text-align: center; }
 .empty-state > span { color: var(--purple); font-size: 20px; }

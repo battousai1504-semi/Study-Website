@@ -9,6 +9,9 @@ export type AiExtractionResult = {
   outputTokens: number;
 };
 
+// Include source explanations; older cached batches discarded this field.
+export const AI_EXTRACTION_VERSION = 3;
+
 export const extractionSchema = {
   type: "object",
   properties: {
@@ -22,8 +25,9 @@ export const extractionSchema = {
           options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, content: { type: "string" } }, required: ["label", "content"], additionalProperties: false } },
           correctLabels: { type: "array", items: { type: "string" } },
           answerEvidence: { type: "string" },
+          explanation: { type: "string" },
         },
-        required: ["sourcePage", "sourceNumber", "chapterTitle", "prompt", "options", "correctLabels", "answerEvidence"],
+        required: ["sourcePage", "sourceNumber", "chapterTitle", "prompt", "options", "correctLabels", "answerEvidence", "explanation"],
         additionalProperties: false,
       },
     },
@@ -44,6 +48,7 @@ export function validateAiExtraction(value: unknown, allowedPages: number[]): Pi
     if (item.sourceNumber !== null && (!Number.isSafeInteger(item.sourceNumber) || Number(item.sourceNumber) < 1)) throw new Error("AI trả về số câu không hợp lệ.");
     const prompt = clean(item.prompt, 12000);
     if (typeof item.prompt !== "string" || item.prompt.length > 12000) throw new Error("Nội dung câu AI trả về quá dài; không tự cắt nội dung nguồn.");
+    if (typeof item.explanation !== "string" || item.explanation.length > 12000) throw new Error("Phần giải thích AI trích xuất không hợp lệ hoặc quá dài; không tự cắt nội dung nguồn.");
     if (!prompt || !Array.isArray(item.options) || item.options.length < 2 || item.options.length > 8) throw new Error("AI trả về câu thiếu nội dung hoặc lựa chọn.");
     const options = item.options.map((option) => {
       if (!record(option) || !/^[A-H]$/.test(String(option.label)) || typeof option.content !== "string" || option.content.length > 6000 || !clean(option.content, 6000)) throw new Error("AI trả về lựa chọn không hợp lệ.");
@@ -63,7 +68,7 @@ export function validateAiExtraction(value: unknown, allowedPages: number[]): Pi
     if (evidence) warnings.push(`Dấu hiệu đáp án trong tài liệu: ${evidence}`);
     if (!correctIndices.length) warnings.push("Không có bằng chứng xác định đáp án trong tài liệu; chưa chọn đáp án đúng.");
     questions.push({
-      prompt, options, correctIndices, explanation: "", sourcePage: Number(item.sourcePage),
+      prompt, options, correctIndices, explanation: item.explanation.trim(), sourcePage: Number(item.sourcePage),
       sourceNumber: item.sourceNumber === null ? null : Number(item.sourceNumber),
       chapterTitle: clean(item.chapterTitle, 180) || "Chưa phân chương", confidence: 0.5,
       reviewStatus: "needs_review", warnings, extractionSource: "ai", answerEvidence: evidence,
@@ -103,7 +108,11 @@ export function mergeAiQuestions(original: ParsedQuizQuestion[], incoming: Parse
     if (index < 0 && numbered.length > 1) { conflicts.push(`Câu ${question.sourceNumber} trùng số giữa các chương trên cùng trang; cần đối chiếu thủ công.`); continue; }
     if (index >= 0) {
       if (merged[index].reviewStatus === "ready") continue;
-      merged[index] = { ...question, chapterTitle: merged[index].chapterTitle === "Chưa phân chương" ? question.chapterTitle : merged[index].chapterTitle }; changed++;
+      merged[index] = {
+        ...question,
+        explanation: question.explanation.trim() || merged[index].explanation,
+        chapterTitle: merged[index].chapterTitle === "Chưa phân chương" ? question.chapterTitle : merged[index].chapterTitle,
+      }; changed++;
     } else {
       const numberedConflict = question.sourceNumber !== null && merged.some((existing) => existing.sourceNumber === question.sourceNumber && existing.chapterTitle === question.chapterTitle);
       if (numberedConflict) { conflicts.push(`Câu ${question.sourceNumber} có trang nguồn không khớp; giữ bản hiện tại để kiểm tra.`); continue; }

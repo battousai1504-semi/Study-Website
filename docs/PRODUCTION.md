@@ -121,3 +121,14 @@ Tham khảo: [D1 quota enforcement](https://developers.cloudflare.com/changelog/
 - 83 test đạt, production build/TypeScript/dry-run đạt; lint các file ôn tập và route sửa không có lỗi. Lint toàn dự án còn 5 lỗi có sẵn trong `SearchModal.tsx`, `flashcard-manager.tsx`, `flashcard-player.tsx`, cùng các cảnh báo cũ; những file này không thay đổi trong bản phát hành.
 - Kiểm tra sau deploy: trang chủ 200, ba assets JS/CSS khớp byte với build; API quiz thường/ôn tập, nháp và AI giải câu trả 401 khi chưa đăng nhập. Không dùng credential thật để thử đăng nhập. Browser automation host không khả dụng nên chưa xác nhận thao tác bấm trên một phiên learner thật; logic tương tác và markup được kiểm tra bằng regression/render tests.
 - Chi tiết sử dụng và giới hạn tiến độ trong bộ nhớ: [QUIZ_STUDY.md](QUIZ_STUDY.md). Đáp án chỉ được cấp cho chế độ ôn tập rõ ràng sau kiểm tra quyền; luồng làm bài thông thường không trả đáp án đúng.
+
+## Nhập giải thích từ PDF — ngày 13/11/2026
+
+- Version production: `6f210e96-7639-4156-a36d-856059fd7070`; version trước để rollback: `7f84ac64-4267-41ec-90b0-a410a6b7a27e`.
+- Parser tách phần giải thích Việt/Anh khỏi nội dung và lựa chọn, nhận cả nhãn `Đáp án B` không có dấu hai chấm. Luồng AI có trường `explanation` bắt buộc, chỉ chép lời giải có trong nguồn và vẫn yêu cầu Admin duyệt. Bản xem trước hiển thị giải thích và số câu có giải thích; giao diện xem lại giữ xuống dòng.
+- Cache trích xuất tăng lên phiên bản 3 để không trả lại kết quả cũ đã bỏ giải thích. Không xóa cache cũ. Trích xuất lại với phiên bản mới có thể gọi provider lần nữa; không có lời gọi AI thật trong đợt kiểm thử/phát hành này.
+- Kiểm tra file người dùng hoàn toàn tại local: 74 trang, đủ 298 nhãn câu từ 1 đến 298, không có nội dung câu/giải thích đọc được qua lớp văn bản. Đã đối chiếu trang render: nội dung nằm trong ảnh; cần đọc ảnh khi người dùng thực hiện import. Không gửi PDF thật cho Gemini, không tải file lên production hoặc thay thế dữ liệu khóa học.
+- Không có migration, thay đổi secret, model hoặc tài nguyên D1/R2. Cấu hình giữ `keep_vars` và placement Singapore.
+- 90 test đạt; production build, TypeScript, lint phần sửa và dry-run đạt. Hồi quy xác nhận giải thích đi xuyên suốt import → duyệt → ngân hàng → thêm vào quiz → API ôn tập, và cache cũ không che mất giải thích mới.
+- Sau deploy: trang chủ 200, ba assets JS/CSS khớp byte bản build; API trích xuất AI, lưu import và ôn tập trả 401 khi chưa đăng nhập. Browser host chưa khả dụng, chưa xác nhận thao tác import trong phiên Admin thật hoặc chất lượng Gemini trên toàn bộ file người dùng.
+- Hướng dẫn: [PDF_IMPORT.md](PDF_IMPORT.md). Các quiz nhập trước đây không tự được bổ sung lời giải; cần nhập từ nguồn hoặc sửa theo quy tắc bảo vệ lịch sử bài làm.

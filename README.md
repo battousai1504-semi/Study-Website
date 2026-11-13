@@ -48,6 +48,7 @@ Existing flashcard editing and spaced-repetition flows remain available. **Furth
 ### Review stays in control
 
 - **Source-aware imports.** Question records retain source-page references where available, confidence information, and review warnings.
+- **Source explanations.** Imports preserve explanations printed in the PDF, including image-based content with optional AI transcription. Preview and review them before publishing; learners see them when checking a study answer or reviewing a submitted quiz.
 - **Optional AI.** Gemini can help transcribe difficult PDF pages or propose a solution in the editor. Core study and manual review flows work without an AI key.
 - **Explicit approval.** AI-assisted imports require review. Proposed solutions populate the editor for inspection and saving; they do not approve or publish a question automatically.
 - **Protected history.** Quizzes with submitted attempts are locked for editing. Administrators create an editable copy to revise their content.
