@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { StudyQuiz } from "@/app/types";
-import { createStudyState, reduceStudy, studyRoundStats } from "@/app/lib/quiz-study";
+import { studyRoundStats } from "@/app/lib/quiz-study";
+import { useStudyProgress } from "@/app/lib/use-study-progress";
+import type { SavedStudyProgress } from "@/app/lib/study-progress";
+import QuestionReportButton, { useQuestionReports } from "./QuestionReportButton";
 
-export default function QuizStudyPlayer({ quiz, onBack }: { quiz: StudyQuiz; onBack: () => void }) {
-  const [state, dispatch] = useReducer(
-    (current: ReturnType<typeof createStudyState>, action: Parameters<typeof reduceStudy>[1]) => reduceStudy(current, action, quiz.questions),
-    quiz.questions, createStudyState,
-  );
+export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBack }: { quiz: StudyQuiz; learnerId: string; initialProgress: SavedStudyProgress | null; onBack: () => void }) {
+  const { state, dispatch, save, status, error, localError, contentChanged, recoveryAvailable, chooseRecovery, retry } = useStudyProgress(quiz, learnerId, initialProgress);
+  const { reports, reported } = useQuestionReports(quiz.questions);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const questionId = state.questionIds[state.currentIndex];
   const question = quiz.questions.find((item) => item.id === questionId);
@@ -19,14 +20,22 @@ export default function QuizStudyPlayer({ quiz, onBack }: { quiz: StudyQuiz; onB
 
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [questionId, state.round, state.finished]);
 
-  function leave() {
-    if (!state.finished && stats.checked > 0 && !window.confirm("Rời phiên ôn tập? Tiến độ phiên này sẽ mất. Bài làm và bản nháp quiz vẫn được giữ.")) return;
-    onBack();
+  async function leave() {
+    if (await save()) onBack();
   }
+
+  const saveNotice = <div className="study-save-status" role="status">
+    <span>{status === "saving" ? "Đang đồng bộ tiến độ…" : status === "pending" ? "Đang chờ đồng bộ…" : status === "error" ? "Tiến độ chưa đồng bộ" : "Tiến độ được tự động lưu"}</span>
+    {contentChanged && <p>Nội dung quiz đã thay đổi. Tiến độ các câu không đổi được giữ; câu đã sửa cần ôn lại.</p>}
+    {recoveryAvailable && <div className="study-recovery" role="alert"><p>Thiết bị còn một bản chưa đồng bộ, còn hệ thống có bản lưu mới hơn. Chọn bản muốn tiếp tục để tránh ghi đè tiến độ.</p><button className="secondary" type="button" onClick={() => chooseRecovery(false)}>Dùng bản trên hệ thống</button><button className="secondary" type="button" onClick={() => chooseRecovery(true)}>Khôi phục bản trên thiết bị</button></div>}
+    {localError && <p>{localError}</p>}
+    {error && <div className="form-error">{error} <button type="button" onClick={retry}>Thử đồng bộ lại</button> <button type="button" onClick={() => window.location.reload()}>Tải bản trên hệ thống</button>{!localError && <button type="button" onClick={onBack}>Thoát, giữ bản trên thiết bị</button>}</div>}
+  </div>;
 
   if (state.finished) return (
     <div className="quiz-study">
-      <button className="back-button" onClick={onBack}>← Trở về khóa học</button>
+      <button className="back-button" onClick={() => { void leave(); }}>← Lưu & trở về khóa học</button>
+      {saveNotice}
       <section className="quiz-result">
         <div className="result-score"><strong>{stats.correct}/{total}</strong><span>câu đúng trong lượt {state.round}</span></div>
         <div>
@@ -37,7 +46,7 @@ export default function QuizStudyPlayer({ quiz, onBack }: { quiz: StudyQuiz; onB
           <div className="result-actions">
             {!!stats.wrongIds.length && <button className="primary" onClick={() => dispatch({ type: "retry" })}>Ôn lại {stats.wrongIds.length} câu sai</button>}
             <button className="secondary" onClick={() => dispatch({ type: "restart" })}>Ôn lại toàn bộ</button>
-            <button className="secondary" onClick={onBack}>Về khóa học</button>
+            <button className="secondary" onClick={() => { void leave(); }}>Về khóa học</button>
           </div>
           <p className="study-note">Phiên ôn tập không ghi vào lịch sử điểm quiz.</p>
         </div>
@@ -56,9 +65,10 @@ export default function QuizStudyPlayer({ quiz, onBack }: { quiz: StudyQuiz; onB
   return (
     <div className="quiz-session quiz-study">
       <div className="quiz-session-topbar">
-        <button className="back-button" onClick={leave}>← Trở về khóa học</button>
+        <button className="back-button" onClick={() => { void leave(); }}>← Lưu & trở về khóa học</button>
         <span className="quiz-session-type">Ôn tập tức thì · Không giới hạn thời gian</span>
       </div>
+      {saveNotice}
       <header className="quiz-session-header">
         <div>
           <span className="eyebrow">ÔN TẬP TỨC THÌ · LƯỢT {state.round}</span>
@@ -75,6 +85,7 @@ export default function QuizStudyPlayer({ quiz, onBack }: { quiz: StudyQuiz; onB
         <main className="quiz-question-panel">
           <div className="quiz-question-meta"><span>Câu {state.currentIndex + 1} / {total}{question.answers.length > 1 ? " · Chọn nhiều đáp án" : " · Chọn một đáp án"}</span>{question.chapterTitle && <b>{question.chapterTitle}</b>}</div>
           <h2 ref={headingRef} tabIndex={-1}>{question.prompt}</h2>
+          <QuestionReportButton key={question.id} quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} />
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${state.currentIndex + 1}`}>
             {question.options.map((option, index) => {
               const selected = response?.selected.includes(index) ?? false;
@@ -117,7 +128,7 @@ export default function QuizStudyPlayer({ quiz, onBack }: { quiz: StudyQuiz; onB
             })}
           </div>
           <button className="primary study-summary" disabled={stats.checked !== total} onClick={() => dispatch({ type: "finish" })}>Xem kết quả lượt này</button>
-          <p className="study-note">Tiến độ chỉ giữ trong phiên đang mở. Tải lại hoặc rời trang sẽ bắt đầu lại; không ảnh hưởng bản nháp hay điểm quiz.</p>
+          <p className="study-note">Tiến độ ôn tập được lưu riêng cho tài khoản, có bản dự phòng trên thiết bị khi mất mạng. Không ảnh hưởng bản nháp hay điểm quiz.</p>
         </aside>
       </div>
     </div>

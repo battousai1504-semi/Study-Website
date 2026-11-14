@@ -34,6 +34,8 @@ type QuestionRow = {
   option: string | null;
   optionPosition: number | null;
   isCorrect: number | null;
+  openReportCount: number;
+  myReportJson: string | null;
 };
 
 export async function GET(request: Request) {
@@ -65,7 +67,7 @@ export async function GET(request: Request) {
              (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
              (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id = ?) AS userAttemptCount,
              j.status AS importStatus, j.progress AS importProgress,
-             (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id AND cq.review_status = 'needs_review') AS importWarningCount
+             (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id AND (cq.review_status = 'needs_review' OR (EXISTS (SELECT 1 FROM course_question_reports r WHERE r.question_id = cq.id AND r.status = 'open') OR EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = cq.bank_question_id AND r.status = 'open')))) AS importWarningCount
       FROM course_quizzes q
       JOIN courses c ON c.id = q.course_id
       LEFT JOIN users creator ON creator.id = q.created_by
@@ -85,13 +87,17 @@ export async function GET(request: Request) {
              cq.chapter_id AS chapterId, ch.title AS chapterTitle,
              cq.bank_question_id AS bankQuestionId, cq.confidence,
              cq.review_status AS reviewStatus, cq.warnings,
-             ao.content AS option, ao.position AS optionPosition, ao.is_correct AS isCorrect
+             ao.content AS option, ao.position AS optionPosition, ao.is_correct AS isCorrect,
+             ((SELECT COUNT(*) FROM course_question_reports r WHERE r.question_id = cq.id AND r.status = 'open') + (SELECT COUNT(*) FROM course_question_reports r WHERE r.bank_question_id = cq.bank_question_id AND r.status = 'open' AND r.question_id != cq.id)) AS openReportCount,
+             CASE WHEN own.id IS NOT NULL THEN json_object('id', own.id, 'status', own.status, 'reason', own.reason,
+               'details', own.details, 'resolutionNote', own.resolution_note) END AS myReportJson
       FROM course_questions cq
       LEFT JOIN chapters ch ON ch.id = cq.chapter_id
       LEFT JOIN course_answer_options ao ON ao.question_id = cq.id
+      LEFT JOIN course_question_reports own ON own.question_id = cq.id AND own.user_id = ?
       WHERE cq.quiz_id = ?
-      ORDER BY cq.position, cq.id, ao.position
-    `).bind(quizId).all<QuestionRow>();
+      ORDER BY cq.position, cq.id, ao.position, ao.id
+    `).bind(user.id, quizId).all<QuestionRow>();
 
     const questions = new Map<number, {
       id: number;
@@ -107,6 +113,8 @@ export async function GET(request: Request) {
       confidence: number;
       reviewStatus: "ready" | "needs_review";
       warnings: string[];
+      openReportCount: number;
+      myReportJson: string | null;
       options: { content: string; position: number; isCorrect: boolean }[];
     }>();
     for (const row of rows.results) {
@@ -124,6 +132,8 @@ export async function GET(request: Request) {
         confidence: row.confidence,
         reviewStatus: row.reviewStatus,
         warnings: (() => { try { return JSON.parse(row.warnings) as string[]; } catch { return []; } })(),
+        openReportCount: Number(row.openReportCount),
+        myReportJson: row.myReportJson,
         options: [],
       };
       if (row.option !== null && row.optionPosition !== null) {
@@ -145,6 +155,8 @@ export async function GET(request: Request) {
           chapterId: question.chapterId,
           chapterTitle: question.chapterTitle,
           isMultipleSelect: correctIndices.length > 1,
+          openReportCount: question.openReportCount,
+          ...(user.role === "learner" ? { myReport: question.myReportJson ? JSON.parse(question.myReportJson) : null } : {}),
           ...(study ? { answers: correctIndices } : {}),
           ...(user.role === "admin" ? {
             answers: correctIndices,
@@ -152,8 +164,8 @@ export async function GET(request: Request) {
             sourceDocumentId: question.sourceDocumentId,
             sourceNumber: question.sourceNumber,
             confidence: question.confidence,
-            reviewStatus: question.reviewStatus,
-            warnings: question.warnings,
+            reviewStatus: question.openReportCount ? "needs_review" : question.reviewStatus,
+            warnings: [...question.warnings, ...(question.openReportCount ? ["Learner đã báo câu này có vấn đề. Xem và xử lý báo cáo trước khi duyệt."] : [])],
             bankQuestionId: question.bankQuestionId,
           } : {}),
         };

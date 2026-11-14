@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Quiz, QuizDraft } from "@/app/types";
 import { api, ApiError } from "@/app/lib/api-client";
 import { createDraftSaveQueue } from "@/app/lib/draft-save";
+import QuestionReportButton, { useQuestionReports } from "./QuestionReportButton";
 
 type SubmitResult = {
   score: number;
@@ -22,6 +23,7 @@ export default function QuizPlayer({
   onBack: () => void;
   onComplete: () => Promise<void>;
 }) {
+  const { reports, reported } = useQuestionReports(quiz.questions);
   const initialAnswers = initialDraft?.answers ?? {};
   const [answers, setAnswers] = useState<Record<number, number[]>>(initialAnswers);
   const answersRef = useRef<Record<number, number[]>>(initialAnswers);
@@ -229,6 +231,7 @@ export default function QuizPlayer({
                   <strong>Giải thích</strong><br />{question.explanation}
                 </div>
               )}
+              <QuestionReportButton quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} />
             </article>
           );
         })}
@@ -282,6 +285,7 @@ export default function QuizPlayer({
             {currentQuestion.chapterTitle && <b>{currentQuestion.chapterTitle}</b>}
           </div>
           <h2>{currentQuestion.prompt}</h2>
+          <QuestionReportButton key={currentQuestion.id} quizId={quiz.id} question={currentQuestion} report={reports[currentQuestion.id] ?? null} onReported={reported} />
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${currentIndex + 1}`}>
             {currentQuestion.options.map((option, optionIndex) => {
               const selectedArr = answers[currentQuestion.id] ?? [];

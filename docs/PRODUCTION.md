@@ -2,6 +2,8 @@
 
 Đích production hiện tại là Cloudflare Workers riêng, không phải GPT Sites. File `.openai/hosting.json` giữ metadata của đợt hosting cũ; không dùng project ID đó để phát hành bản production này.
 
+**Quy tắc phát hành:** chỉ phát triển/kiểm thử local trước. Chủ dự án phải xác nhận cho đúng bản hiện tại trước khi deploy hoặc chạy migration remote; quyền phát hành từ các lần trước không được kế thừa. Bản lưu tiến độ ôn tập/report và migration `0015_study_progress_question_reports.sql` đã phát hành ngày **14/11/2026**, sau khi chủ dự án kiểm tra và cho phép; xem [hướng dẫn tính năng và kiểm tra](STUDY_PROGRESS_REPORTS.md).
+
 | Tài nguyên | Giá trị |
 | --- | --- |
 | Website | https://site-creator-vinext-starter.battousai1504.workers.dev |
@@ -132,3 +134,14 @@ Tham khảo: [D1 quota enforcement](https://developers.cloudflare.com/changelog/
 - 90 test đạt; production build, TypeScript, lint phần sửa và dry-run đạt. Hồi quy xác nhận giải thích đi xuyên suốt import → duyệt → ngân hàng → thêm vào quiz → API ôn tập, và cache cũ không che mất giải thích mới.
 - Sau deploy: trang chủ 200, ba assets JS/CSS khớp byte bản build; API trích xuất AI, lưu import và ôn tập trả 401 khi chưa đăng nhập. Browser host chưa khả dụng, chưa xác nhận thao tác import trong phiên Admin thật hoặc chất lượng Gemini trên toàn bộ file người dùng.
 - Hướng dẫn: [PDF_IMPORT.md](PDF_IMPORT.md). Các quiz nhập trước đây không tự được bổ sung lời giải; cần nhập từ nguồn hoặc sửa theo quy tắc bảo vệ lịch sử bài làm.
+
+## Lưu tiến độ ôn tập và báo cáo câu hỏi — ngày 14/11/2026
+
+- Chủ dự án đã kiểm tra local và cho phép deploy/đồng bộ Git cho riêng bản này. Version production: `c8da62d9-8e0e-48a6-b485-d0605654f5af`; version trước để rollback code: `6f210e96-7639-4156-a36d-856059fd7070`.
+- Ôn tập lưu vị trí, lựa chọn, phản hồi, lượt ôn sai và kết quả lần đầu theo learner/quiz. Checkpoint trên thiết bị kết hợp đồng bộ server có revision; xung đột không ghi đè âm thầm. Bản nháp và điểm quiz chính thức dùng luồng riêng.
+- Learner gửi báo cáo câu hỏi trong ôn tập, làm bài hoặc xem kết quả. Admin có hàng đợi và ghi chú đối chiếu; câu liên quan vào **Cần duyệt**, không thể bỏ qua bằng duyệt nhanh/hàng loạt hoặc xuất bản. Không tự thay đáp án hay điểm bài cũ.
+- Backup riêng: `.wrangler/backups/studyflow-before-progress-reports-2026-11-14.sql` và bản `.portable.sql`, quyền file 600, được Git bỏ qua. Phục hồi thử SQLite đạt `quick_check`, không có vi phạm FK; bản portable bảo toàn 793 literal chứa NUL, giữ nguyên backup raw.
+- Đã đối chiếu hai bảng còn thiếu rồi áp dụng riêng `0015_study_progress_question_reports.sql`; không chạy lại migration lịch sử. Thêm hai bảng và sáu chỉ mục, không cập nhật/xóa bản ghi hiện có. Sau migration, schema khớp file và `PRAGMA quick_check` đạt. Rollback code không xóa hai bảng mới; code cũ không cung cấp chức năng tiến độ/report này.
+- Bộ regression 109 test đã đạt trong quá trình phát triển và bộ test đầy đủ chạy lại đạt với cấu hình production. TypeScript và dry-run đạt. Lint phần sửa không có lỗi, còn cảnh báo dependency `openQuiz` có sẵn; không khẳng định lint toàn dự án sạch.
+- Sau deploy: trang chủ 200; ba assets JS/CSS khớp byte với build; GET/PUT tiến độ, POST báo cáo, GET/PATCH báo cáo Admin, bootstrap, quiz ôn tập và nháp đều trả 401 khi chưa đăng nhập. Luồng đăng nhập/lưu/khôi phục/report/duyệt/nộp bài đã kiểm tra qua HTTP local bằng tài khoản giả lập trong DB tạm.
+- Giữ Worker, D1, R2, cấu hình placement Singapore, provider/model và secrets hiện có; không đổi gói dịch vụ. Không dùng credential thật hoặc tạo phiên Admin production để thử. Browser automation host không khả dụng nên chưa kiểm thử tự động thao tác trên phiên production có đăng nhập; dùng checklist [STUDY_PROGRESS_REPORTS.md](STUDY_PROGRESS_REPORTS.md) để kiểm tra lại.

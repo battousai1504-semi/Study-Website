@@ -1,4 +1,4 @@
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, uniqueIndex, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 // Kept for backward-compatible migration from the MVP snapshot model.
 // v1.1 no longer reads or writes this table.
@@ -202,6 +202,36 @@ export const courseQuizDrafts = sqliteTable("course_quiz_drafts", {
   primaryKey({ columns: [table.userId, table.quizId] }),
   index("idx_course_quiz_drafts_user_updated").on(table.userId, table.updatedAt),
   index("idx_course_quiz_drafts_quiz_id").on(table.quizId),
+]);
+
+export const courseStudyProgress = sqliteTable("course_study_progress", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  quizId: integer("quiz_id").notNull().references(() => courseQuizzes.id, { onDelete: "cascade" }),
+  snapshotJson: text("snapshot_json").notNull(),
+  revision: integer("revision").notNull().default(1),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.quizId] }), index("idx_study_progress_quiz").on(table.quizId)]);
+
+export const courseQuestionReports = sqliteTable("course_question_reports", {
+  id: text("id").primaryKey(),
+  questionId: integer("question_id").notNull().references(() => courseQuestions.id, { onDelete: "cascade" }),
+  bankQuestionId: integer("bank_question_id").references(() => questionBankItems.id, { onDelete: "set null" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  reason: text("reason", { enum: ["wrong_answer", "unclear", "missing_content", "explanation", "other"] }).notNull(),
+  details: text("details").notNull().default(""),
+  snapshotJson: text("snapshot_json").notNull(),
+  status: text("status", { enum: ["open", "resolved"] }).notNull().default("open"),
+  resolutionNote: text("resolution_note").notNull().default(""),
+  revision: integer("revision").notNull().default(1),
+  resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  uniqueIndex("idx_question_reports_question_user").on(table.questionId, table.userId),
+  index("idx_question_reports_bank_status").on(table.bankQuestionId, table.status),
+  index("idx_question_reports_user").on(table.userId),
+  index("idx_question_reports_resolver").on(table.resolvedBy),
+  index("idx_question_reports_status_updated").on(table.status, table.updatedAt, table.id),
 ]);
 
 export const quizImportJobs = sqliteTable("quiz_import_jobs", {

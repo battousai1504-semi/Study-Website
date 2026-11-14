@@ -57,7 +57,7 @@ export async function GET(request: Request) {
          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                      AND (e.expires_at IS NULL OR e.expires_at > ?))`;
     const quizBindings = user.role === "admin" ? [] : [user.id, user.id, now];
-    const [courses, documents, chapters, quizzes, learners, history, enrollments, notificationReads] = await Promise.all([
+    const [courses, documents, chapters, quizzes, learners, history, enrollments, notificationReads, reportCount] = await Promise.all([
       includeCourses ? db.prepare(courseQuery).bind(...courseBindings).all<CourseRow>() : Promise.resolve({ results: [] as CourseRow[] }),
       includeCourses ? db.prepare(`
         SELECT d.id, d.course_id AS courseId, d.name, d.size, d.created_at AS createdAt,
@@ -74,7 +74,7 @@ export async function GET(request: Request) {
         FROM chapters ch
         JOIN courses c ON c.id = ch.course_id
         LEFT JOIN question_bank_items b ON b.chapter_id = ch.id
-          ${user.role === "admin" ? "" : `AND b.review_status = 'ready' AND EXISTS (
+          ${user.role === "admin" ? "" : `AND b.review_status = 'ready' AND NOT EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = b.id AND r.status = 'open') AND EXISTS (
             SELECT 1 FROM course_questions cq
             JOIN course_quizzes q ON q.id = cq.quiz_id
             WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice' AND q.is_archived = 0
@@ -94,7 +94,7 @@ export async function GET(request: Request) {
                (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id = ?) AS userAttemptCount,
                (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id) AS questionCount,
                j.status AS importStatus, j.progress AS importProgress,
-               (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id AND cq.review_status = 'needs_review') AS importWarningCount
+               (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id AND (cq.review_status = 'needs_review' OR (EXISTS (SELECT 1 FROM course_question_reports r WHERE r.question_id = cq.id AND r.status = 'open') OR EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = cq.bank_question_id AND r.status = 'open')))) AS importWarningCount
         FROM course_quizzes q JOIN courses c ON c.id = q.course_id
         LEFT JOIN users creator ON creator.id = q.created_by
         LEFT JOIN quiz_import_jobs j ON j.quiz_id = q.id
@@ -126,6 +126,9 @@ export async function GET(request: Request) {
         : Promise.resolve({ results: [] as EnrollmentRow[] }),
       db.prepare("SELECT notification_id AS notificationId FROM user_notification_reads WHERE user_id = ?")
         .bind(user.id).all<{ notificationId: string }>(),
+      includeCourses && user.role === "admin" ? db.prepare(`SELECT COUNT(*) AS count,
+        (SELECT 'admin-report-' || id || '-' || revision FROM course_question_reports WHERE status = 'open' ORDER BY updated_at DESC, id DESC LIMIT 1) AS notificationId
+        FROM course_question_reports WHERE status = 'open'`).first<{ count: number; notificationId: string | null }>() : Promise.resolve({ count: 0, notificationId: null }),
     ]);
 
     const coursePayload = courses.results.map((course) => ({
@@ -154,6 +157,7 @@ export async function GET(request: Request) {
       user,
       readNotificationIds: notificationReads.results.map((row) => row.notificationId),
       ...(includeCourses ? { courses: coursePayload } : {}),
+      ...(includeCourses ? { questionReportCount: Number(reportCount?.count ?? 0), questionReportNotificationId: reportCount?.notificationId ?? null } : {}),
       ...(includeLearners ? { learners: learners.results.map((learner) => ({
         ...learner,
         mustChangePassword: Boolean(learner.mustChangePassword),

@@ -25,6 +25,7 @@ import ToastContainer, { type Toast } from "@/app/components/ui/ToastContainer";
 // Admin views
 import AdminHome from "@/app/components/admin/AdminHome";
 import AdminCourses from "@/app/components/admin/AdminCourses";
+import QuestionReports from "@/app/components/admin/QuestionReports";
 import AdminSettings from "@/app/components/admin/AdminSettings";
 import LearnerManager from "@/app/components/admin/LearnerManager";
 
@@ -38,6 +39,7 @@ import CourseDetail from "@/app/components/course/CourseDetail";
 // Quiz
 import QuizPlayer from "@/app/components/quiz/QuizPlayer";
 import QuizStudyPlayer from "@/app/components/quiz/QuizStudyPlayer";
+import type { SavedStudyProgress } from "@/app/lib/study-progress";
 
 // Flashcards
 import FlashcardManager from "@/app/flashcard-manager";
@@ -69,7 +71,7 @@ export default function StudyFlowApp() {
   const [view, setView] = useState<View>("home");
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
-  const [studyQuiz, setStudyQuiz] = useState<StudyQuiz | null>(null);
+  const [studyQuiz, setStudyQuiz] = useState<{ quiz: StudyQuiz; progress: SavedStudyProgress | null } | null>(null);
   const [activeDraft, setActiveDraft] = useState<QuizDraft | null>(null);
   const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
   const [importDocument, setImportDocument] = useState<DocumentItem | null>(null);
@@ -95,7 +97,7 @@ export default function StudyFlowApp() {
         if (cancelled || !payload) return;
         setUser(payload.user);
         setNotificationReads({ userId: payload.user.id, ids: new Set(payload.readNotificationIds ?? []) });
-        setData({ courses: payload.courses, learners: payload.learners, quizHistory: payload.quizHistory });
+        setData({ courses: payload.courses, learners: payload.learners, quizHistory: payload.quizHistory, questionReportCount: payload.questionReportCount ?? 0, questionReportNotificationId: payload.questionReportNotificationId ?? null });
       })
       .catch((error) => {
         if (!cancelled) setBootstrapError(error instanceof Error ? error.message : "Không thể kết nối StudyFlow.");
@@ -131,6 +133,8 @@ export default function StudyFlowApp() {
       courses: payload.courses ?? current.courses,
       learners: payload.learners ?? current.learners,
       quizHistory: payload.quizHistory ?? current.quizHistory,
+      questionReportCount: payload.questionReportCount ?? current.questionReportCount,
+      questionReportNotificationId: payload.questionReportNotificationId !== undefined ? payload.questionReportNotificationId : current.questionReportNotificationId,
     }));
     return payload;
   }
@@ -164,10 +168,13 @@ export default function StudyFlowApp() {
     setBusy(true);
     try {
       if (mode === "study") {
-        const payload = await api<{ quiz: StudyQuiz }>(`/api/quizzes?quizId=${quizId}&mode=study`);
+        const [payload, progressPayload] = await Promise.all([
+          api<{ quiz: StudyQuiz }>(`/api/quizzes?quizId=${quizId}&mode=study`),
+          api<{ progress: SavedStudyProgress | null }>(`/api/study-progress?quizId=${quizId}`),
+        ]);
         setActiveQuiz(null);
         setActiveDraft(null);
-        setStudyQuiz(payload.quiz);
+        setStudyQuiz({ quiz: payload.quiz, progress: progressPayload.progress });
         return;
       }
       const [quiz, draftPayload] = await Promise.all([
@@ -183,7 +190,7 @@ export default function StudyFlowApp() {
         setActiveQuiz(quiz);
       }
     } catch (error) {
-      showNotice(error instanceof Error ? error.message : "Không thể tải quiz.");
+      showNotice(error instanceof Error ? error.message : "Không thể tải quiz.", "error");
     } finally {
       setBusy(false);
     }
@@ -345,19 +352,24 @@ export default function StudyFlowApp() {
   const sidebarBadges = useMemo(() => {
     if (isAdmin) {
       return {
-        courses: warningCount > 0 ? `${warningCount} cần duyệt` : "",
+        courses: warningCount > 0 ? `${warningCount} cần duyệt` : data.questionReportCount ? `${data.questionReportCount} báo cáo` : "",
       };
     }
     return {
       courses: newQuizzes.length > 0 ? `${newQuizzes.length} mới` : "",
     };
-  }, [isAdmin, warningCount, newQuizzes.length]);
+  }, [isAdmin, warningCount, newQuizzes.length, data.questionReportCount]);
 
   const notifications = useMemo<TopbarNotification[]>(() => {
     const list: TopbarNotification[] = [];
     if (!user) return list;
 
     if (isAdmin) {
+      if (data.questionReportCount && data.questionReportNotificationId) {
+        list.push({ id: data.questionReportNotificationId, title: "Learner báo câu hỏi có vấn đề",
+          message: `${data.questionReportCount} báo cáo đang chờ giáo viên đối chiếu.`, type: "warning",
+          unread: !readNotificationIds.has(data.questionReportNotificationId), onClick: () => navigate("reports") });
+      }
       if (warningCount > 0) {
         list.push({
           id: "admin-warnings",
@@ -408,7 +420,7 @@ export default function StudyFlowApp() {
     }
 
     return list;
-  }, [user, isAdmin, warningCount, data.quizHistory, newQuizzes, readNotificationIds]);
+  }, [user, isAdmin, warningCount, data.quizHistory, data.questionReportCount, data.questionReportNotificationId, newQuizzes, readNotificationIds]);
 
   // Keep authentication screens below every hook so transitions preserve hook order.
   if (loading) return <LoadingScreen theme={theme} onTheme={toggleTheme} />;
@@ -460,6 +472,7 @@ export default function StudyFlowApp() {
           {view === "courses" && (isAdmin
             ? <AdminCourses
                 data={data}
+                onOpenReports={() => navigate("reports")}
                 onCreate={() => setModal("new-course")}
                 onOpen={openCourse}
                 onEdit={(course) => { setEditingCourse(course); setModal("edit-course"); }}
@@ -469,6 +482,13 @@ export default function StudyFlowApp() {
                 }}
               />
             : <LearnerCourses courses={data.courses} onOpen={openCourse} />)}
+
+          {view === "reports" && isAdmin && <>
+            <button className="back-button" onClick={() => navigate("courses")}>← Trở về khóa học</button>
+            <QuestionReports onResolved={async () => { await refresh("courses"); }} onOpenQuiz={(quizId, courseId) => {
+              setSelectedCourseId(courseId); setEditingQuiz(null); setView("course"); void openQuiz(quizId, "edit");
+            }} />
+          </>}
 
           {/* Learners (Admin only) */}
           {view === "learners" && isAdmin && (
@@ -536,7 +556,7 @@ export default function StudyFlowApp() {
                   onNotice={showNotice}
                 />
               : studyQuiz
-                ? <QuizStudyPlayer key={studyQuiz.id} quiz={studyQuiz} onBack={() => setStudyQuiz(null)} />
+                ? <QuizStudyPlayer key={`${user.id}-${studyQuiz.quiz.id}`} learnerId={user.id} quiz={studyQuiz.quiz} initialProgress={studyQuiz.progress} onBack={() => setStudyQuiz(null)} />
               : activeQuiz
                 ? <QuizPlayer
                     quiz={activeQuiz}

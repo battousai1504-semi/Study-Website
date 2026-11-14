@@ -95,6 +95,7 @@ test("every API method reports database quota as 503 before any protected action
     "@/db/runtime": { getDatabase() { throw quota; } },
     "@/db/password": {}, "@/db/setup": {},
     "@google/genai": {}, "@/lib/ai-errors": {}, "@/lib/quiz-extraction": {},
+    "@/app/lib/study-progress": {},
   };
   let checked = 0;
   for (const path of await readdir(new URL("../app/api/", import.meta.url), { recursive: true })) {

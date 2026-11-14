@@ -15,7 +15,7 @@ export async function GET(request: Request) {
       SELECT b.id, b.course_id AS courseId, b.chapter_id AS chapterId,
              ch.title AS chapterTitle, b.prompt, b.explanation,
              b.source_page AS sourcePage, b.source_number AS sourceNumber,
-             b.confidence, b.review_status AS reviewStatus, b.warnings,
+             b.confidence, CASE WHEN EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = b.id AND r.status = 'open') THEN 'needs_review' ELSE b.review_status END AS reviewStatus, b.warnings,
              b.created_at AS createdAt
       FROM question_bank_items b
       LEFT JOIN chapters ch ON ch.id = b.chapter_id

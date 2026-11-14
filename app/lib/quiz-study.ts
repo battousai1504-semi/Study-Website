@@ -27,7 +27,7 @@ export function studyRoundStats(state: StudyState) {
   return { checked: checkedIds.length, correct: checkedIds.length - wrongIds.length, wrongIds };
 }
 
-// Study state lives only in this player. It never touches exam drafts or submits attempts.
+// Study state is persisted separately. It never touches exam drafts or submits attempts.
 export function reduceStudy(state: StudyState, action: StudyAction, questions: StudyQuestion[]): StudyState {
   if (action.type === "restart") return createStudyState(questions);
   if (action.type === "retry") {

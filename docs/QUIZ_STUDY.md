@@ -14,9 +14,11 @@ Mỗi lượt chỉ tính lần kiểm tra đầu của từng câu. Điểm lư
 
 ## Dữ liệu và giới hạn
 
-- Tiến độ chỉ nằm trong bộ nhớ của phiên đang mở. Tải lại, đóng hoặc rời trang sẽ mất tiến độ ôn tập.
+- Bản lưu tiến độ/report đã phát hành ngày **14/11/2026**, sau khi chủ dự án duyệt. Tiến độ theo learner/quiz giữ vị trí, đáp án, phản hồi, lượt ôn lại và kết quả lần đầu. Chi tiết: [STUDY_PROGRESS_REPORTS.md](STUDY_PROGRESS_REPORTS.md).
+- Checkpoint trên thiết bị được ghi ngay; server đồng bộ sau khoảng 2 giây không đổi hoặc khi rời/ẩn màn hình. Lỗi mạng/quota hiển thị rõ; trường hợp hai bản chưa đồng bộ khác nhau cho learner chọn bản cần khôi phục.
+- Sửa câu/đáp án chỉ làm mất phản hồi của câu đã đổi, giữ các câu không đổi. Các phiên chỉ nằm trong bộ nhớ trước bản cập nhật này đã bị đóng thì không có dữ liệu để khôi phục.
 - Không tạo quiz/câu hỏi mới, không lưu hoặc xóa bản nháp làm bài, không nộp lượt thi và không thay đổi lịch sử điểm, badge quiz mới hay thông báo.
-- Một lần tải `GET /api/quizzes?quizId=<id>&mode=study` lấy câu hỏi và đáp án. Các lần chọn, kiểm tra, chuyển câu và ôn lại đều xử lý tại trình duyệt, không gọi AI và không ghi database.
+- Một lần tải `GET /api/quizzes?quizId=<id>&mode=study` lấy câu hỏi và đáp án. Tính đúng/sai xử lý tại trình duyệt, không gọi AI. `/api/study-progress` đồng bộ snapshot ôn tập riêng, bỏ qua bản giống lần lưu trước.
 - Backend áp dụng cùng quyền truy cập quiz: đăng nhập hợp lệ, đã đổi mật khẩu bắt buộc, khóa học và quiz đã xuất bản, quiz chưa lưu trữ, quyền học còn hạn. Đề cá nhân chỉ chủ sở hữu được truy cập.
 - Quiz rỗng, câu chưa duyệt hoặc thiếu nội dung/đáp án hợp lệ sẽ bị từ chối để tránh học nhầm. Admin cần sửa và duyệt nội dung.
 - Response dùng `Cache-Control: private, no-store`. Luồng làm bài thông thường không trả chỉ số đáp án đúng cho learner.
@@ -26,4 +28,4 @@ Mỗi lượt chỉ tính lần kiểm tra đầu của từng câu. Điểm lư
 
 `npm test` bao gồm kiểm tra máy trạng thái ôn tập, phản hồi được render, ranh giới tài khoản, câu nhiều đáp án, ôn lại câu sai và tải nội dung quiz 506 câu bằng hai truy vấn chỉ đọc (ngoài truy vấn xác thực). Kiểm tra thủ công bằng tài khoản learner: thử cả hai nút **Làm bài / Ôn tập**, quay lại câu cũ, hoàn thành một lượt, ôn lại câu sai, và mở lại bản nháp làm bài để xác nhận dữ liệu giữ nguyên.
 
-Tính năng này không cần migration hoặc thay đổi dữ liệu production.
+Phiên bản ôn tập ban đầu không cần migration. Bản lưu tiến độ/report bổ sung migration `0015_study_progress_question_reports.sql`, đã áp dụng trên production ngày 14/11/2026 sau khi backup được kiểm chứng và chủ dự án cho phép phát hành. Các lần phát hành tiếp theo vẫn cần được duyệt riêng.

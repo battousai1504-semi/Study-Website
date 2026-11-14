@@ -3,7 +3,7 @@
 
 export type Role = "admin" | "learner";
 export type Theme = "dark" | "light";
-export type View = "home" | "courses" | "learners" | "progress" | "course" | "settings" | "flashcardManager" | "flashcardPlayer";
+export type View = "home" | "courses" | "learners" | "progress" | "course" | "reports" | "settings" | "flashcardManager" | "flashcardPlayer";
 export type Modal =
   | "new-course"
   | "edit-course"
@@ -48,6 +48,16 @@ export type Question = {
   chapterId?: number | null;
   chapterTitle?: string | null;
   bankQuestionId?: number | null;
+  openReportCount?: number;
+  myReport?: LearnerQuestionReport | null;
+};
+
+export type LearnerQuestionReport = {
+  id: string;
+  status: "open" | "resolved";
+  reason: "wrong_answer" | "unclear" | "missing_content" | "explanation" | "other";
+  details: string;
+  resolutionNote: string;
 };
 
 export type Quiz = {
@@ -118,6 +128,8 @@ export type AppData = {
   courses: Course[];
   learners: Learner[];
   quizHistory: QuizHistory[];
+  questionReportCount?: number;
+  questionReportNotificationId?: string | null;
 };
 
 export type QuizDraft = {

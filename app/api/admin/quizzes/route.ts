@@ -189,6 +189,15 @@ export async function PATCH(request: Request) {
     await findQuiz(db, quizId);
     const now = new Date().toISOString();
 
+    if (["publish", "approve", "approve-many"].includes(body.action ?? "")) {
+      const ids = body.action === "approve" ? [Number(body.questionId)] : body.questionIds;
+      const filter = body.action === "publish" ? "" : "AND cq.id IN (SELECT value FROM json_each(?))";
+      const reported = await db.prepare(`SELECT cq.id FROM course_questions cq WHERE cq.quiz_id = ? ${filter}
+        AND (EXISTS (SELECT 1 FROM course_question_reports r WHERE r.question_id = cq.id AND r.status = 'open') OR EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = cq.bank_question_id AND r.status = 'open')) LIMIT 1
+      `).bind(quizId, ...(body.action === "publish" ? [] : [JSON.stringify(Array.isArray(ids) && ids.length <= 1500 ? ids : [])])).first();
+      if (reported) reject("Còn báo cáo của learner cần đối chiếu. Hãy xử lý trong mục Báo cáo câu hỏi trước khi duyệt hoặc xuất bản.", 409);
+    }
+
     if (body.action === "meta") {
       const title = String(body.title ?? "").trim();
       if (!title) return Response.json({ error: "Tên quiz không được để trống." }, { status: 400 });

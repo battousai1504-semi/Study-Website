@@ -7,6 +7,9 @@ import { loadModule } from "./helpers/load-module.mjs";
 
 const study = await loadModule(new URL("../app/lib/quiz-study.ts", import.meta.url));
 const { createStudyState, reduceStudy, studyRoundStats } = study;
+const reportComponent = await loadModule(new URL("../app/components/quiz/QuestionReportButton.tsx", import.meta.url), {}, {
+  react: React, "react/jsx-runtime": jsx, "@/app/lib/api-client": {},
+});
 const questions = [
   { id: 10, prompt: "Single answer", options: ["Incorrect", "Correct"], answers: [1], explanation: "Because it is correct." },
   { id: 20, prompt: "Multiple answers", options: ["One", "Two", "Three"], answers: [0, 2], explanation: "Both are required." },
@@ -77,9 +80,11 @@ test("wrong-answer rounds shrink independently while first-round correctness rem
 
 async function renderState(state) {
   const { default: Player } = await loadModule(new URL("../app/components/quiz/QuizStudyPlayer.tsx", import.meta.url), {}, {
-    react: { ...React, useReducer: () => [state, () => {}] },
+    react: React,
     "react/jsx-runtime": jsx,
     "@/app/lib/quiz-study": study,
+    "@/app/lib/use-study-progress": { useStudyProgress: () => ({ state, dispatch() {}, save: async () => true, status: "saved", error: "", localError: "", contentChanged: false, retry() {} }) },
+    "./QuestionReportButton": reportComponent,
   });
   return renderToStaticMarkup(React.createElement(Player, { quiz: { id: 1, title: "Study quiz", questions }, onBack() {} }));
 }

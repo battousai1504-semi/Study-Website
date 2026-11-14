@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       )
       SELECT questionId, prompt, explanation, bankQuestionId, chapterId,
              sourceDocumentId, sourcePage, sourceNumber
-      FROM ranked WHERE recencyRank = 1 AND isCorrect = 0
+      FROM ranked WHERE recencyRank = 1 AND isCorrect = 0 AND NOT EXISTS (SELECT 1 FROM course_question_reports reported WHERE reported.question_id = ranked.questionId AND reported.status = 'open') AND NOT EXISTS (SELECT 1 FROM course_question_reports reported WHERE reported.bank_question_id = ranked.bankQuestionId AND reported.status = 'open')
       ORDER BY RANDOM() LIMIT ?
     `).bind(user.id, courseId, questionCount).all<WrongQuestionRow>();
     if (!wrongQuestions.results.length) {

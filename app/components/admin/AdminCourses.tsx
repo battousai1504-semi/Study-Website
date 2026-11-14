@@ -11,12 +11,14 @@ export default function AdminCourses({
   onOpen,
   onEdit,
   onDelete,
+  onOpenReports,
 }: {
   data: AppData;
   onCreate: () => void;
   onOpen: (course: Course) => void;
   onEdit: (course: Course) => void;
   onDelete: (course: Course) => void;
+  onOpenReports: () => void;
 }) {
   return (
     <>
@@ -24,7 +26,7 @@ export default function AdminCourses({
         eyebrow="QUẢN LÝ HỌC LIỆU"
         title="Khóa học"
         copy="Mỗi khóa học chứa trực tiếp tài liệu PDF và quiz — đúng với cấu trúc gọn của giai đoạn đầu."
-        action={<button className="primary" onClick={onCreate}>＋ Tạo khóa học</button>}
+        action={<div className="item-actions"><button className="secondary" onClick={onOpenReports}>Báo cáo câu hỏi{data.questionReportCount ? ` (${data.questionReportCount} cần duyệt)` : ""}</button><button className="primary" onClick={onCreate}>＋ Tạo khóa học</button></div>}
       />
       {data.courses.length ? (
         <div className="course-grid admin-course-grid">

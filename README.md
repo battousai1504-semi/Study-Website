@@ -41,6 +41,7 @@ Course PDF → Parse & inspect → Optional AI assistance → Review → Publish
 | Review individual questions or approve a selected batch | Receive server-graded results with answers and explanations |
 | Request AI-assisted extraction and proposed solutions | Revisit wrong answers and view personal progress |
 | Publish reviewed quizzes for self-study | Get instant feedback in study mode and retry incorrect answers |
+| Review learner question reports with source snapshots | Resume study sessions and report questionable questions |
 | Create, update, deactivate, and reset learner accounts | Keep notification read state across sign-ins |
 
 Existing flashcard editing and spaced-repetition flows remain available. **Further flashcard development is paused** while production reliability and the quiz experience take priority.
@@ -58,7 +59,15 @@ Existing flashcard editing and spaced-repetition flows remain available. **Furth
 
 Choose **Ôn tập** beside a quiz to practise without a timer. Single-answer questions reveal feedback on selection; multiple-answer questions use an explicit check button. Correct answers and explanations remain visible when revisiting a question. Each round ends with a summary and an option to retry only incorrect answers; the first round's score stays unchanged.
 
-Study progress is held in memory for the open session. Leaving or reloading starts over. Study mode does not save exam drafts, submit attempts, or change official scores and notifications. It loads the answer key once after the same server-side access checks as the quiz, then grades locally without per-answer database writes or AI calls. Answer keys can therefore be inspected in the browser: this mode is designed for self-study, not secure examinations.
+Study progress syncs to the learner account separately from exam drafts, with an immediate device checkpoint when the network is unavailable. Returning to the same quiz restores answers, checked feedback, position, the current retry round, and the first-round result. Unchanged snapshots skip server writes; changed state is debounced and saves are serialized. Conflicting device versions require an explicit recovery choice. Changes to a question or its answer key invalidate that question's saved response while preserving unaffected progress.
+
+Study mode does not submit attempts or change official quiz scores. It loads the answer key after the same server-side access checks as the quiz, then grades locally without AI calls. Answer keys can therefore be inspected in the browser: this mode is designed for self-study, not secure examinations.
+
+### Learner reports and review
+
+Learners can report a question during a quiz, while studying, or when reviewing results. Administrators receive a report notification and can review the learner's reason together with a snapshot of the question, original answer order, and explanation. Linked bank questions appear in **Cần duyệt** and are excluded from newly generated practice sets until outstanding reports are reviewed. Existing study sessions remain available with a warning.
+
+Report review is separate from import approval: bulk approval cannot silently close reports. Administrators record a review note, which the reporting learner can see on returning. Submitted quiz history stays protected; editing an attempted quiz still requires a copy. See the [local review guide](docs/STUDY_PROGRESS_REPORTS.md).
 
 ## Architecture
 
@@ -160,6 +169,8 @@ The regression suite covers account boundaries, quiz review and grading, instant
 ## Operations & deployment
 
 The current production application is hosted independently on **Cloudflare Workers**. [`wrangler.studyflow.jsonc`](wrangler.studyflow.jsonc) is its deployment configuration; historical GPT Sites metadata is retained for reference.
+
+**Release approval is required for each deployment.** Develop and verify locally, let the project owner review, and publish only after explicit approval for the current release. Study-progress persistence and question reports were released on November 14, 2026, after owner approval; migration `0015_study_progress_question_reports.sql` is applied to this installation. Other installations must inspect their schema and apply missing migrations after a verified backup. The development workflow never applies remote migrations. See the [release record](docs/PRODUCTION.md) and [feature guide](docs/STUDY_PROGRESS_REPORTS.md).
 
 To validate a production-targeted build:
 
