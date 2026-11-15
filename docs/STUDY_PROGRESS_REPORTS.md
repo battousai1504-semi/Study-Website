@@ -2,6 +2,8 @@
 
 **Đã phát hành ngày 14/11/2026**, sau khi chủ dự án kiểm tra local và cho phép deploy/đồng bộ Git. Version: `c8da62d9-8e0e-48a6-b485-d0605654f5af`. Migration 0015 đã áp dụng sau khi backup được phục hồi thử thành công. Xem [biên bản phát hành](PRODUCTION.md).
 
+**Hotfix ngày 15/11/2026:** version `c331675a-9f99-4d35-9d54-126cf94023bd` đồng bộ duyệt câu hỏi/report và bỏ nhập lý do giáo viên. Không cần migration. Các hướng dẫn dưới đây phản ánh hotfix này.
+
 ## Chạy local
 
 ```bash
@@ -38,9 +40,9 @@ Giáo viên/Admin mở **Khóa học → Báo cáo câu hỏi** hoặc thông b�
 1. Đọc lý do, mô tả và mở snapshot nội dung lúc learner báo cáo.
 2. Đối chiếu PDF nếu có; mở quiz để sửa khi cần.
 3. Quiz có lịch sử làm bài phải tạo bản sao như trước. Bản cũ không tự được thay thế: ẩn quiz cũ và xuất bản bản đã sửa khi phù hợp.
-4. Ghi kết quả đối chiếu tối thiểu 5 ký tự rồi xác nhận đã duyệt. Learner xem được ghi chú khi mở lại quiz.
+4. Nhấn **Lưu & xác nhận câu hỏi**, **Duyệt đạt câu này** hoặc duyệt các câu đã chọn: các báo cáo hiện có của câu/ngân hàng liên quan được chuyển sang đã duyệt trong cùng giao dịch. Cũng có thể nhấn **Xác nhận đã duyệt báo cáo** cho một report riêng. Không cần nhập lý do của giáo viên.
 
-Report mở là một hàng đợi duyệt riêng, không tự thay nội dung/đáp án hoặc ghi lại điểm bài cũ. Trạng thái cần duyệt và badge được tính từ cả cờ import và các report mở. Nút duyệt nhanh/hàng loạt không được bỏ qua report; xuất bản bị chặn cho đến khi các report liên quan được đối chiếu. Đóng report không tự xóa các lỗi import khác.
+Trạng thái cần duyệt và badge được tính từ cả cờ import và các report mở. Duyệt câu hỏi và report đã được đồng bộ: chỉ câu hợp lệ được xác nhận; câu bị từ chối không đóng report. Revision bảo vệ report mới/mở lại trong lúc lưu, nên các report đó vẫn chờ duyệt. Xuất bản vẫn bị chặn khi còn report mở. Xác nhận riêng một report không tự xóa các lỗi import khác, sửa nội dung/đáp án hay ghi lại điểm bài cũ. Ghi chú giáo viên cũ vẫn đọc được; giao diện mới không yêu cầu nhập thêm.
 
 Câu có report mở vẫn đọc được trong quiz đang có, với cảnh báo cho learner. Câu đó tạm không được đưa vào đề cá nhân/đề ôn câu sai tạo mới. Không xóa câu hoặc làm mất phiên ôn tập hiện có.
 
@@ -54,9 +56,9 @@ Danh sách report phân trang 20 mục, có tab đã duyệt và nút làm mới
 4. Tắt mạng, chọn đáp án rồi tải lại sau khi bật mạng: bản trên thiết bị được phục hồi. Thử hai tab và xác nhận cảnh báo xung đột, không ghi đè âm thầm.
 5. Báo một câu sai từ **Ôn tập**, **Làm bài**, và phần xem kết quả. Chọn lý do khác phải nhập mô tả đủ dài; gửi trùng không tạo thêm report.
 6. Admin mở thông báo/list report và bộ lọc **Cần duyệt**; đối chiếu đúng nội dung, thứ tự đáp án và lời giải.
-7. Thử duyệt nhanh/hàng loạt/xuất bản khi report còn mở: không được bỏ qua.
-8. Sửa hoặc tạo bản sao nếu đã có lượt làm; ghi kết quả đối chiếu. Learner mở lại để xem phản hồi giáo viên.
-9. Nếu hai learner cùng báo một câu, duyệt một report không đóng report còn lại. Report mở lại không thể bị màn hình giáo viên cũ đóng nhầm.
+7. Lưu và xác nhận/duyệt nhanh/duyệt hàng loạt câu hợp lệ: report liên quan biến khỏi tab cần duyệt, xuất hiện trong tab đã duyệt, badge giảm. Câu không hợp lệ vẫn chờ; xuất bản bị chặn nếu còn report mở.
+8. Sửa hoặc tạo bản sao nếu đã có lượt làm; xác nhận duyệt không cần nhập lý do. Learner mở lại để xem trạng thái đã duyệt. Report treo từ bản cũ có thể xử lý bằng lưu/xác nhận lại câu hoặc nút xác nhận report; không tự đóng hàng loạt dựa vào suy đoán từ dữ liệu cũ.
+9. Nếu hai learner cùng báo một câu, xác nhận riêng một report không đóng report còn lại; duyệt câu hỏi xử lý các report liên quan đã tồn tại lúc bắt đầu lưu. Report mới/mở lại trong lúc lưu không bị đóng nhầm.
 10. Bản nháp **Làm bài**, điểm quiz và lịch sử nộp trước đây giữ nguyên.
 
 ## Migration

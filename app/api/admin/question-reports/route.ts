@@ -43,14 +43,13 @@ export async function PATCH(request: Request) {
   try {
     const { db, user } = await requireAdmin(request);
     const raw = await request.text();
-    if (raw.length > 6000) return json({ error: "Ghi chú quá dài." }, 413);
+    if (raw.length > 6000) return json({ error: "Yêu cầu quá dài." }, 413);
     let body;
     try { body = JSON.parse(raw); } catch { return json({ error: "Yêu cầu không hợp lệ." }, 400); }
-    if (typeof body?.id !== "string" || body.id.length > 100 || !body.id || (!Number.isSafeInteger(body?.expectedRevision) || body.expectedRevision < 1)
-      || typeof body?.resolutionNote !== "string" || body.resolutionNote.trim().length < 5 || body.resolutionNote.length > 2000) return json({ error: "Ghi rõ kết quả đối chiếu, từ 5 đến 2.000 ký tự." }, 400);
-    const report = await db.prepare(`UPDATE course_question_reports SET status = 'resolved', resolution_note = ?, resolved_by = ?, revision = revision + 1, updated_at = ?
+    if (typeof body?.id !== "string" || body.id.length > 100 || !body.id || (!Number.isSafeInteger(body?.expectedRevision) || body.expectedRevision < 1)) return json({ error: "Báo cáo hoặc phiên duyệt không hợp lệ." }, 400);
+    const report = await db.prepare(`UPDATE course_question_reports SET status = 'resolved', resolution_note = '', resolved_by = ?, revision = revision + 1, updated_at = ?
       WHERE id = ? AND status = 'open' AND revision = ? RETURNING id
-    `).bind(body.resolutionNote.trim(), user.id, new Date().toISOString(), body.id, body.expectedRevision).first();
+    `).bind(user.id, new Date().toISOString(), body.id, body.expectedRevision).first();
     if (!report) return json({ error: "Báo cáo đã thay đổi hoặc đã được duyệt. Hãy tải lại danh sách." }, 409);
     return json({ ok: true });
   } catch (error) {

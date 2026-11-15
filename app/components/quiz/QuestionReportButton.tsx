@@ -39,7 +39,7 @@ export default function QuestionReportButton({ quizId, question, report, onRepor
 
   return <section className="question-report" aria-label="Báo cáo câu hỏi">
     {(!!question.openReportCount || report?.status === "open") && <p className="question-report-warning">Câu này có báo cáo đang chờ giáo viên đối chiếu. Hãy kiểm tra lại tài liệu nếu thấy đáp án chưa hợp lý.</p>}
-    {report?.status === "resolved" && <p role="status">Giáo viên đã xem báo cáo: {report.resolutionNote}</p>}
+    {report?.status === "resolved" && <p role="status">Giáo viên đã duyệt báo cáo.{report.resolutionNote && <> {report.resolutionNote}</>}</p>}
     <button type="button" className="secondary" disabled={busy || report?.status === "open"} aria-expanded={open} onClick={() => setOpen(!open)}>
       {report?.status === "open" ? "Đã báo cáo · chờ duyệt" : report?.status === "resolved" ? "Báo cáo lại câu này" : "⚑ Báo câu hỏi có vấn đề"}
     </button>

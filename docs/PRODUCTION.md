@@ -145,3 +145,15 @@ Tham khảo: [D1 quota enforcement](https://developers.cloudflare.com/changelog/
 - Bộ regression 109 test đã đạt trong quá trình phát triển và bộ test đầy đủ chạy lại đạt với cấu hình production. TypeScript và dry-run đạt. Lint phần sửa không có lỗi, còn cảnh báo dependency `openQuiz` có sẵn; không khẳng định lint toàn dự án sạch.
 - Sau deploy: trang chủ 200; ba assets JS/CSS khớp byte với build; GET/PUT tiến độ, POST báo cáo, GET/PATCH báo cáo Admin, bootstrap, quiz ôn tập và nháp đều trả 401 khi chưa đăng nhập. Luồng đăng nhập/lưu/khôi phục/report/duyệt/nộp bài đã kiểm tra qua HTTP local bằng tài khoản giả lập trong DB tạm.
 - Giữ Worker, D1, R2, cấu hình placement Singapore, provider/model và secrets hiện có; không đổi gói dịch vụ. Không dùng credential thật hoặc tạo phiên Admin production để thử. Browser automation host không khả dụng nên chưa kiểm thử tự động thao tác trên phiên production có đăng nhập; dùng checklist [STUDY_PROGRESS_REPORTS.md](STUDY_PROGRESS_REPORTS.md) để kiểm tra lại.
+
+## Hotfix đồng bộ duyệt câu hỏi và báo cáo — ngày 15/11/2026
+
+- Chủ dự án yêu cầu hotfix và deploy cho riêng bản này. Version: `c331675a-9f99-4d35-9d54-126cf94023bd`; version trước để rollback code: `c8da62d9-8e0e-48a6-b485-d0605654f5af`.
+- Nguyên nhân: editor chỉ lưu trạng thái câu hỏi/ngân hàng, không chuyển các report liên quan sang đã duyệt; hàng đợi report và cờ cần duyệt vì vậy không thống nhất.
+- Lưu và xác nhận, duyệt đơn và duyệt hàng loạt câu hợp lệ đồng thời đóng các report hiện có theo câu/ngân hàng trong cùng transaction. Câu bị từ chối và report mới/mở lại trong lúc lưu vẫn chờ duyệt. Hàng đợi trong editor tải lại khi số report đổi. Báo cáo riêng vẫn có thể xác nhận độc lập.
+- Bỏ textarea và yêu cầu nhập lý do giáo viên. API vẫn kiểm tra Admin và revision; các ghi chú cũ vẫn đọc được. Giữ khóa sửa nội dung quiz có lịch sử nộp, không thay điểm cũ hoặc tự sửa các bản đề cá nhân đã tạo.
+- Không migration hoặc tự động đóng report cũ dựa trên suy đoán. Report đã treo trước hotfix cần lưu/xác nhận lại câu hoặc xác nhận report một lần. Xác nhận riêng report không xóa cờ lỗi import khác của câu.
+- Backup trước phát hành: `.wrangler/backups/studyflow-before-review-sync-2026-11-15.sql` và bản portable, quyền 600, không đưa vào Git. Phục hồi thử SQLite đạt kiểm tra toàn vẹn/FK; bảo toàn 793 literal chứa NUL.
+- Toàn bộ regression, production build, TypeScript, lint các file sửa và dry-run đạt. Bổ sung năm regression về đóng report trực tiếp/ngân hàng, duyệt đơn/hàng loạt, rollback, report đồng thời và query plan. Các truy vấn mới dùng chỉ mục theo câu/ngân hàng/ID; không quét toàn bộ report mở.
+- Giữ nguyên Worker/D1/R2, cấu hình Singapore, secrets và provider/model. Kiểm tra production chỉ dùng HTTP công khai, không dùng credential thật hoặc tạo phiên Admin.
+- Sau deploy: trang chủ HTTP 200; ba assets JS/CSS khớp byte bản build; API tiến độ, gửi report, danh sách/xác nhận report Admin, sửa/duyệt quiz và bootstrap trả 401 khi chưa đăng nhập. Chưa kiểm thử thao tác trên một phiên production có đăng nhập thật.

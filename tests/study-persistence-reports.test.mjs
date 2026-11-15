@@ -297,8 +297,8 @@ test("only Admin resolves reports, outstanding sibling reports retain review sta
   const list = await getJson(f.adminReports, "");
   assert.equal(list.reports.length, 2);
   const report = list.reports[0];
-  const resolution = { id: report.id, expectedRevision: report.revision, resolutionNote: "Đã đối chiếu nguồn, nội dung này đúng." };
-  assert.equal((await mutate(f.adminReports, "PATCH", { ...resolution, resolutionNote: "" })).status, 400);
+  const resolution = { id: report.id, expectedRevision: report.revision };
+  assert.equal((await mutate(f.adminReports, "PATCH", { ...resolution, expectedRevision: 0 })).status, 400);
   assert.equal((await mutate(f.adminReports, "PATCH", resolution)).status, 200);
   assert.equal((await mutate(f.adminReports, "PATCH", resolution)).status, 409);
   assert.equal((await getJson(f.quiz, "?quizId=1")).quiz.questions[0].reviewStatus, "needs_review");
@@ -308,7 +308,7 @@ test("only Admin resolves reports, outstanding sibling reports retain review sta
   f.login(report.learnerUsername);
   const own = (await getJson(f.quiz, "?quizId=1")).quiz.questions[0].myReport;
   assert.equal(own.status, "resolved");
-  assert.equal(own.resolutionNote, resolution.resolutionNote);
+  assert.equal(own.resolutionNote, "");
   assert.equal((await send(f)).status, 200);
   f.login("admin");
   assert.equal((await mutate(f.adminReports, "PATCH", resolution)).status, 409, "Same-millisecond reopen still has a distinct revision");
@@ -368,4 +368,92 @@ test("the pending migration adds both isolated features without changing existin
   assert.deepEqual(f.sqlite.prepare("SELECT * FROM users").all(), users);
   assert.deepEqual(f.sqlite.prepare("SELECT * FROM course_quiz_attempts").all(), attempts);
   assert.equal(f.sqlite.prepare("PRAGMA foreign_key_check").all().length, 0);
+});
+
+test("save and confirm resolves direct and bank-linked reports with the question and refreshes queue/badges", async (t) => {
+  const f = await fixture(t);
+  await send(f);
+  f.login('b'); await send(f);
+  f.login('a'); await send(f, { quizId: 3, questionId: 3 });
+  await send(f, { quizId: 5, questionId: 5 }); // inaccessible draft, not a report
+  f.sqlite.exec("INSERT INTO course_question_reports(id,question_id,user_id,reason,snapshot_json,created_at,updated_at) VALUES('unrelated',5,'a','unclear','{}','',''); DELETE FROM course_quiz_attempts WHERE quiz_id=1; UPDATE course_questions SET review_status='needs_review' WHERE id=1");
+  f.login('admin');
+  const response = await mutate(f.edit, 'PATCH', { quizId: 1, action: 'question', questionId: 1, prompt: 'Corrected question', options: ['Yes','No'], answers: [0], explanation: 'Corrected explanation' });
+  assert.equal(response.status, 200);
+  assert.equal((await getJson(f.adminReports, '?quizId=1')).reports.length, 0);
+  const closed = (await getJson(f.adminReports, '?status=resolved&quizId=1')).reports;
+  assert.equal(closed.length, 3);
+  assert.ok(closed.every(r => r.resolutionNote === '' && r.revision === 2));
+  assert.equal(f.sqlite.prepare("SELECT resolved_by FROM course_question_reports WHERE question_id=3").get().resolved_by, 'admin');
+  assert.equal(f.sqlite.prepare("SELECT status FROM course_question_reports WHERE id='unrelated'").get().status, 'open');
+  const quiz = (await getJson(f.quiz, '?quizId=1')).quiz;
+  assert.equal(quiz.questions[0].reviewStatus, 'ready');
+  assert.equal(quiz.questions[0].openReportCount, 0);
+  assert.equal((await getJson(f.bootstrap, '?section=courses')).questionReportCount, 1);
+  f.login('a');
+  assert.equal((await getJson(f.quiz, '?quizId=3&mode=study')).quiz.questions[0].myReport.status, 'resolved');
+});
+
+test("single and bulk review resolve reports only for valid approved questions", async (t) => {
+  const f = await fixture(t);
+  await send(f);
+  f.sqlite.exec("DELETE FROM course_quiz_attempts WHERE quiz_id=1");
+  f.login('admin');
+  assert.equal((await mutate(f.edit, 'PATCH', { quizId: 1, action: 'approve', questionId: 1 })).status, 200);
+  assert.equal((await getJson(f.adminReports, '')).reports.length, 0);
+  f.login('a'); await send(f);
+  f.sqlite.exec("INSERT INTO course_questions(id,quiz_id,prompt,position) VALUES(6,1,'Incomplete',1); INSERT INTO course_question_reports(id,question_id,user_id,reason,snapshot_json,created_at,updated_at) VALUES('invalid',6,'a','missing_content','{}','','')");
+  f.login('admin');
+  const response = await mutate(f.edit, 'PATCH', { quizId: 1, action: 'approve-many', questionIds: [1,6] });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.approvedIds, [1]);
+  assert.equal(result.rejected[0].id, 6);
+  assert.deepEqual((await getJson(f.adminReports, '')).reports.map(r => r.id), ['invalid']);
+  assert.equal((await mutate(f.edit, 'PATCH', { quizId: 1, action: 'publish' })).status, 409);
+});
+
+test("failed question save rolls back question, bank, options and report resolution together", async (t) => {
+  const f = await fixture(t);
+  await send(f);
+  f.sqlite.exec("DELETE FROM course_quiz_attempts WHERE quiz_id=1; CREATE TRIGGER fail_save BEFORE UPDATE ON course_quizzes BEGIN SELECT RAISE(ABORT,'injected failure'); END");
+  f.login('admin');
+  const response = await mutate(f.edit, 'PATCH', { quizId: 1, action: 'question', questionId: 1, prompt: 'Must roll back', options: ['New','Other'], answers: [1] });
+  assert.equal(response.status, 500);
+  assert.equal(f.sqlite.prepare('SELECT prompt FROM course_questions WHERE id=1').get().prompt, 'Question 1');
+  assert.equal(f.sqlite.prepare('SELECT prompt FROM question_bank_items WHERE id=1').get().prompt, 'Source');
+  assert.equal(f.sqlite.prepare('SELECT content FROM course_answer_options WHERE question_id=1 ORDER BY position LIMIT 1').get().content, 'Correct');
+  assert.equal(f.sqlite.prepare('SELECT status,revision FROM course_question_reports').get().status, 'open');
+  assert.equal(f.sqlite.prepare('SELECT revision FROM course_question_reports').get().revision, 1);
+});
+
+test("review cannot close a concurrently reopened report or a new report arriving during the save", async (t) => {
+  const f = await fixture(t);
+  await send(f);
+  f.sqlite.exec('DELETE FROM course_quiz_attempts WHERE quiz_id=1');
+  const batch = f.db.batch.bind(f.db);
+  f.db.batch = async (statements) => {
+    f.sqlite.exec("UPDATE course_question_reports SET revision=revision+2 WHERE user_id='a'; INSERT INTO course_question_reports(id,question_id,bank_question_id,user_id,reason,snapshot_json,created_at,updated_at) VALUES('arrived',1,1,'b','unclear','{}','','')");
+    return batch(statements);
+  };
+  f.login('admin');
+  assert.equal((await mutate(f.edit, 'PATCH', { quizId: 1, action: 'question', questionId: 1, prompt: 'Reviewed', options: ['Yes','No'], answers: [0] })).status, 200);
+  assert.equal((await getJson(f.adminReports, '')).reports.length, 2);
+  assert.equal((await getJson(f.quiz, '?quizId=1')).quiz.questions[0].reviewStatus, 'needs_review');
+});
+
+test("synchronized review uses indexed report probes rather than scanning all open reports", async (t) => {
+  const f = await fixture(t);
+  await send(f);
+  f.sqlite.exec('DELETE FROM course_quiz_attempts WHERE quiz_id=1');
+  f.login('admin'); f.resetMetrics();
+  assert.equal((await mutate(f.edit, 'PATCH', { quizId: 1, action: 'approve', questionId: 1 })).status, 200);
+  const capture = f.metrics.statements.find(sql => sql.includes('SELECT r.id, r.revision'));
+  const update = f.metrics.statements.find(sql => sql.includes("UPDATE course_question_reports SET status = 'resolved'"));
+  const capturePlan = f.sqlite.prepare('EXPLAIN QUERY PLAN '+capture).all(1,'[1]',1,'[1]').map(r => r.detail).join('\n');
+  const updatePlan = f.sqlite.prepare('EXPLAIN QUERY PLAN '+update).all('admin','now','[{"id":"example","revision":1}]').map(r => r.detail).join('\n');
+  assert.match(capturePlan, /SEARCH r USING INDEX idx_question_reports_question_user/);
+  assert.match(capturePlan, /SEARCH r USING INDEX idx_question_reports_bank_status/);
+  assert.doesNotMatch(capturePlan+'\n'+updatePlan, /SCAN (?:r|course_question_reports)\b|idx_question_reports_status_updated/);
+  assert.match(updatePlan, /SEARCH course_question_reports USING INTEGER PRIMARY KEY/);
 });

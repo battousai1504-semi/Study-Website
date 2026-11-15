@@ -67,7 +67,7 @@ Study mode does not submit attempts or change official quiz scores. It loads the
 
 Learners can report a question during a quiz, while studying, or when reviewing results. Administrators receive a report notification and can review the learner's reason together with a snapshot of the question, original answer order, and explanation. Linked bank questions appear in **Cần duyệt** and are excluded from newly generated practice sets until outstanding reports are reviewed. Existing study sessions remain available with a warning.
 
-Report review is separate from import approval: bulk approval cannot silently close reports. Administrators record a review note, which the reporting learner can see on returning. Submitted quiz history stays protected; editing an attempted quiz still requires a copy. See the [local review guide](docs/STUDY_PROGRESS_REPORTS.md).
+Saving and confirming a question, approving it individually, or approving a valid bulk selection also resolves the existing reports linked to those questions or their bank source, in the same transaction. Administrators can also confirm an individual report directly without writing a review note. Concurrently reopened or newly arriving reports remain pending. Submitted quiz history stays protected; editing an attempted quiz still requires a copy. See the [review guide](docs/STUDY_PROGRESS_REPORTS.md).
 
 ## Architecture
 

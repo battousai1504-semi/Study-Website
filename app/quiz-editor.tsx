@@ -101,8 +101,8 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
   }), [filter, quiz.questions, search]);
   
   const warningCount = quiz.questions.filter((question) => question.reviewStatus === "needs_review").length;
-  const selectedReviewIds = quiz.questions.filter((q) => q.reviewStatus === "needs_review" && !q.openReportCount && reviewSelection.has(q.id)).map((q) => q.id);
-  const visibleReviewIds = filtered.filter((q) => q.reviewStatus === "needs_review" && !q.openReportCount).map((q) => q.id);
+  const selectedReviewIds = quiz.questions.filter((q) => q.reviewStatus === "needs_review" && reviewSelection.has(q.id)).map((q) => q.id);
+  const visibleReviewIds = filtered.filter((q) => q.reviewStatus === "needs_review").map((q) => q.id);
   const visibleSelectedCount = visibleReviewIds.filter((id) => reviewSelection.has(id)).length;
   const allVisibleSelected = visibleReviewIds.length > 0 && visibleSelectedCount === visibleReviewIds.length;
   const activeRejected = reviewRejected.filter((item) => quiz.questions.some((q) => q.id === item.id && q.reviewStatus === "needs_review"));
@@ -344,7 +344,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
       {error && <div className="form-error editor-error">{error}</div>}
       {quiz.questions.some((question) => question.openReportCount) && <details className="editor-report-queue" open={showReports} onToggle={(event) => setShowReports(event.currentTarget.open)}>
         <summary>Có báo cáo learner cần đối chiếu · Mở danh sách báo cáo</summary>
-        {showReports && <QuestionReports quizId={quiz.id} onResolved={onRefresh} />}
+        {showReports && <QuestionReports key={quiz.questions.map((q) => `${q.id}:${q.openReportCount ?? 0}`).join(",")} quizId={quiz.id} onResolved={onRefresh} />}
       </details>}
 
       <div className="quiz-editor-layout">
@@ -376,7 +376,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
               return (
                 <div key={question.id} className={`question-index-row ${!quiz.attemptCount ? "selectable" : ""}`}>
                   {!quiz.attemptCount && <input type="checkbox" aria-label={`Chọn câu ${position} để duyệt`}
-                    checked={question.reviewStatus === "needs_review" && reviewSelection.has(question.id)} disabled={busy || question.reviewStatus !== "needs_review" || !!question.openReportCount}
+                    checked={question.reviewStatus === "needs_review" && reviewSelection.has(question.id)} disabled={busy || question.reviewStatus !== "needs_review"}
                     onChange={(event) => { const checked = event.target.checked; setReviewSelection((previous) => { const next = new Set(previous); if (checked) next.add(question.id); else next.delete(question.id); return next; }); }} />}
                 <button
                   className={`question-index-button ${selected?.id === question.id ? "active" : ""} ${question.reviewStatus === "needs_review" ? "warning" : ""}`}
@@ -453,7 +453,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
 
               {selected.sourceDocumentId && <p><a href={`/api/documents?id=${encodeURIComponent(selected.sourceDocumentId)}#page=${selected.sourcePage ?? 1}`} target="_blank" rel="noreferrer">Đối chiếu PDF tại trang nguồn ↗</a></p>}
 
-              {selected.reviewStatus === "needs_review" && !selected.openReportCount && !quiz.attemptCount && (
+              {selected.reviewStatus === "needs_review" && !quiz.attemptCount && (
                 <div style={{ padding: '0.75rem', background: 'rgba(234, 179, 8, 0.1)', border: '1px solid rgba(234, 179, 8, 0.3)', borderRadius: '6px', marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '0.9rem', color: '#eab308' }}>⚠️ Câu này đang được đánh dấu cần xem lại. Bạn có thể kiểm tra nội dung hoặc duyệt nhanh nếu đã chính xác.</span>
                   <button

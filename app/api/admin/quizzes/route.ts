@@ -3,6 +3,25 @@ import { requireAdmin } from "@/db/authz";
 
 type Database = Awaited<ReturnType<typeof requireAdmin>>["db"];
 
+// Capture only reports that exist when this review begins. Revision checks keep
+// a concurrent reopen/new report pending instead of silently acknowledging it.
+async function reportResolution(db: Database, quizId: number, questionIds: number[], userId: string, now: string) {
+  const ids = JSON.stringify(questionIds);
+  const reports = await db.prepare(`SELECT r.id, r.revision FROM course_question_reports r INDEXED BY idx_question_reports_question_user
+    WHERE r.status = 'open' AND r.question_id IN
+      (SELECT id FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?)))
+    UNION SELECT r.id, r.revision FROM course_question_reports r INDEXED BY idx_question_reports_bank_status
+    WHERE r.status = 'open' AND r.bank_question_id IN
+      (SELECT bank_question_id FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?)))
+  `).bind(quizId, ids, quizId, ids).all<{ id: string; revision: number }>();
+  return db.prepare(`UPDATE course_question_reports SET status = 'resolved', resolution_note = '',
+    resolved_by = ?, revision = revision + 1, updated_at = ?
+    WHERE rowid IN (SELECT r.rowid FROM json_each(?) captured CROSS JOIN course_question_reports r
+      WHERE r.id = json_extract(captured.value, '$.id')
+      AND r.revision = json_extract(captured.value, '$.revision') AND r.status = 'open')
+  `).bind(userId, now, JSON.stringify(reports.results));
+}
+
 function reject(message: string, status = 400): never {
   throw Response.json({ error: message }, { status });
 }
@@ -167,7 +186,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
+    const { db, user } = await requireAdmin(request);
     const body = await request.json() as {
       quizId?: number;
       action?: "question" | "meta" | "publish" | "unpublish" | "move" | "approve" | "approve-many";
@@ -189,13 +208,11 @@ export async function PATCH(request: Request) {
     await findQuiz(db, quizId);
     const now = new Date().toISOString();
 
-    if (["publish", "approve", "approve-many"].includes(body.action ?? "")) {
-      const ids = body.action === "approve" ? [Number(body.questionId)] : body.questionIds;
-      const filter = body.action === "publish" ? "" : "AND cq.id IN (SELECT value FROM json_each(?))";
-      const reported = await db.prepare(`SELECT cq.id FROM course_questions cq WHERE cq.quiz_id = ? ${filter}
+    if (body.action === "publish") {
+      const reported = await db.prepare(`SELECT cq.id FROM course_questions cq WHERE cq.quiz_id = ?
         AND (EXISTS (SELECT 1 FROM course_question_reports r WHERE r.question_id = cq.id AND r.status = 'open') OR EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = cq.bank_question_id AND r.status = 'open')) LIMIT 1
-      `).bind(quizId, ...(body.action === "publish" ? [] : [JSON.stringify(Array.isArray(ids) && ids.length <= 1500 ? ids : [])])).first();
-      if (reported) reject("Còn báo cáo của learner cần đối chiếu. Hãy xử lý trong mục Báo cáo câu hỏi trước khi duyệt hoặc xuất bản.", 409);
+      `).bind(quizId).first();
+      if (reported) reject("Còn báo cáo của learner cần đối chiếu. Hãy lưu và xác nhận câu hỏi hoặc duyệt báo cáo trước khi xuất bản.", 409);
     }
 
     if (body.action === "meta") {
@@ -266,6 +283,7 @@ export async function PATCH(request: Request) {
           .bind(now, quizId, ...chunk, quizId));
       }
       if (approvedIds.length) {
+        statements.push(await reportResolution(db, quizId, approvedIds, user.id, now));
         statements.push(db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, quizId));
         await db.batch(statements);
       }
@@ -305,21 +323,23 @@ export async function PATCH(request: Request) {
         reject("Không thể duyệt: câu hỏi cần nội dung, 2–8 lựa chọn đầy đủ và ít nhất một đáp án đúng.");
       }
 
-      await db.prepare(`
+      const statements = [db.prepare(`
         UPDATE course_questions
         SET review_status = 'ready', warnings = '[]', confidence = 100
         WHERE id = ? AND quiz_id = ?
-      `).bind(questionId, quizId).run();
+      `).bind(questionId, quizId)];
 
       if (q.bankQuestionId) {
-        await db.prepare(`
+        statements.push(db.prepare(`
           UPDATE question_bank_items
           SET review_status = 'ready', warnings = '[]', confidence = 100, updated_at = ?
           WHERE id = ?
-        `).bind(now, q.bankQuestionId).run();
+        `).bind(now, q.bankQuestionId));
       }
 
-      await db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, quizId).run();
+      statements.push(await reportResolution(db, quizId, [questionId], user.id, now));
+      statements.push(db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, quizId));
+      await db.batch(statements);
       return Response.json({ ok: true });
     }
 
@@ -349,6 +369,7 @@ export async function PATCH(request: Request) {
       if (!chapter) return Response.json({ error: "Chương không thuộc khóa học này." }, { status: 400 });
     }
     let bankQuestionId = exists.bankQuestionId;
+    const resolveReports = await reportResolution(db, quizId, [questionId], user.id, now);
     const createdBankItem = !bankQuestionId;
     if (!bankQuestionId) {
       const created = await db.prepare(`
@@ -378,6 +399,7 @@ export async function PATCH(request: Request) {
         ...options.map((option, index) => db.prepare(`
           INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
         `).bind(questionId, option, answers.includes(index) ? 1 : 0, index)),
+        resolveReports,
         db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId),
       ]);
     } catch (error) {
