@@ -12,6 +12,8 @@ const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS course_quizzes (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published')), kind TEXT NOT NULL DEFAULT 'manual' CHECK(kind IN ('full','manual','practice')), created_by TEXT REFERENCES users(id) ON DELETE SET NULL, duration_minutes INTEGER NOT NULL DEFAULT 0, source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, is_archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS question_bank_items (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, source_page INTEGER, source_number INTEGER, confidence INTEGER NOT NULL DEFAULT 100, review_status TEXT NOT NULL DEFAULT 'ready' CHECK(review_status IN ('ready','needs_review')), warnings TEXT NOT NULL DEFAULT '[]', import_job_id TEXT, import_position INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS question_bank_archives (bank_question_id INTEGER PRIMARY KEY NOT NULL REFERENCES question_bank_items(id) ON DELETE CASCADE, archived_by TEXT REFERENCES users(id) ON DELETE SET NULL, archived_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_question_bank_archives_actor ON question_bank_archives(archived_by)`,
   `CREATE TABLE IF NOT EXISTS question_bank_options (id INTEGER PRIMARY KEY AUTOINCREMENT, bank_question_id INTEGER NOT NULL REFERENCES question_bank_items(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS course_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, bank_question_id INTEGER REFERENCES question_bank_items(id) ON DELETE SET NULL, chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL, source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, source_page INTEGER, source_number INTEGER, confidence INTEGER NOT NULL DEFAULT 100, review_status TEXT NOT NULL DEFAULT 'ready' CHECK(review_status IN ('ready','needs_review')), warnings TEXT NOT NULL DEFAULT '[]')`,
   `CREATE TABLE IF NOT EXISTS course_answer_options (id INTEGER PRIMARY KEY AUTOINCREMENT, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0)`,
@@ -118,7 +120,39 @@ async function ensureColumn(db: D1DatabaseLike, table: string, column: string, d
   }
 }
 
+const adminWorkflowSchema = `-- Additive Admin workflow upgrade; apply remotely only with approval for this release.
+CREATE TABLE IF NOT EXISTS course_archives (
+  course_id INTEGER PRIMARY KEY NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  archived_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  archived_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_course_archives_actor ON course_archives(archived_by);
+CREATE TABLE IF NOT EXISTS learner_access_versions (
+  user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 0,
+  operation_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_audit_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_actor ON admin_audit_events(actor_id, id);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_entity ON admin_audit_events(entity_type, id);
+CREATE TABLE IF NOT EXISTS login_rate_limits (
+  key TEXT PRIMARY KEY NOT NULL,
+  attempts INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  operation_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_rate_expiry ON login_rate_limits(expires_at);
+`;
+
 export async function prepareDatabase(db: D1DatabaseLike) {
+  // New additive tables are created after their parent tables below.
   for (const statement of schemaStatements.slice(0, 4)) await db.prepare(statement).run();
   await ensureColumn(db, "users", "username", "TEXT");
   await ensureColumn(db, "users", "password_hash", "TEXT");
@@ -143,6 +177,8 @@ export async function prepareDatabase(db: D1DatabaseLike) {
   await ensureColumn(db, "course_questions", "review_status", "TEXT NOT NULL DEFAULT 'ready'");
   await ensureColumn(db, "course_questions", "warnings", "TEXT NOT NULL DEFAULT '[]'");
   await ensureColumn(db, "enrollments", "expires_at", "TEXT");
+
+  for (const statement of adminWorkflowSchema.replace(/--[^\n]*/g, "").split(";").filter((part) => part.trim())) await db.prepare(statement).run();
 
   const admin = await db.prepare(
     "SELECT id, password_hash AS passwordHash FROM users WHERE username = ?",

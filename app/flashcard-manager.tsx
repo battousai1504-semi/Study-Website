@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch as fetch } from "@/app/lib/api-client";
+
 import { useState, useRef, useEffect, useMemo, DragEvent } from "react";
 import { extractText } from "unpdf";
 import { reorderVisibleCards } from "@/app/lib/flashcard-order";

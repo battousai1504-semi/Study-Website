@@ -10,7 +10,7 @@
     <img alt="Node.js requirement" src="https://img.shields.io/badge/Node.js-%E2%89%A522.13-5FA04E?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" />
   </p>
   <p>
-    <a href="https://site-creator-vinext-starter.battousai1504.workers.dev">Live application</a>
+    <a href="https://studyflow.battousai1504.workers.dev">Live application</a>
     &nbsp;·&nbsp; <a href="#getting-started">Getting started</a>
     &nbsp;·&nbsp; <a href="#architecture">Architecture</a>
     &nbsp;·&nbsp; <a href="#operations--deployment">Operations</a>
@@ -54,6 +54,28 @@ Existing flashcard editing and spaced-repetition flows remain available. **Furth
 - **Explicit approval.** AI-assisted imports require review. Proposed solutions populate the editor for inspection and saving; they do not approve or publish a question automatically.
 - **Protected history.** Quizzes with submitted attempts are locked for editing. Administrators create an editable copy to revise their content.
 - **Server-side access and grading.** The backend checks learner access and grades exam submissions. Ordinary learner quiz details omit correct-answer indices.
+
+### Reuse questions from the course bank
+
+Create or open a quiz, then choose **Thêm câu từ ngân hàng**. Search by question text or original question number, filter by chapter or review status, select the questions, and confirm **Thêm N câu vào quiz**. Existing questions are excluded. Selection stays intact when you load another page or change filters; the footer identifies selections outside the visible list. Expand a question to inspect its answers and explanation before adding it.
+
+The picker loads 30 questions at a time and can reach the complete bank rather than a truncated 300-question subset. **Select loaded questions** affects only the currently displayed rows. Adding copies the selected source content into the quiz, preserves explanations and review requirements, and returns the quiz to draft. Quizzes with submitted attempts remain locked. Importing a PDF or saving a manually authored question in the editor creates bank source material; a standalone bank authoring/version-management screen is not yet available.
+
+The picker redesign and editor-state reset when copying a quiz for report review were **released on November 17, 2026, after owner approval**. The [workflow audit](docs/WORKFLOW_AUDIT_2026-11-16.md) contains the full flow inventory, verification evidence, and proposals that remain outside this release. See the [production release record](docs/PRODUCTION.md) for deployment and rollback details.
+
+### Manage bank sources
+
+Choose **Quản lý ngân hàng câu hỏi** in a course, also reachable from the quiz picker through **Quản lý / xóa câu nguồn**. Administrators can remove individual sources or a selected batch, inspect the confirmation, and restore them from **Đã xóa · có thể khôi phục**. Selection persists across filters and pages; confirmations identify hidden selections.
+
+Removal is reversible. Existing quizzes, attempts, scores, study progress, and reports keep their source links and snapshots. Removed sources are excluded from new bank selections and generated practice sets; saving an existing quiz does not restore them. Course counts also include sources without a chapter and exclude removed sources. Creating and editing source content still uses imports and the quiz editor.
+
+**Released on November 17, 2026, after owner approval.** The additive migration `0016_question_bank_archives.sql` is applied to this production installation. Other installations must inspect their schema before applying it. See [bank management](docs/QUESTION_BANK_MANAGEMENT.md) for behavior, local review steps, verification, and release details. The November 23 repository synchronization includes this previously deployed feature.
+
+### Admin workflows — released November 23, 2026
+
+The Admin workspace simplifies login, adds recoverable course archiving, separates learner profile/lock/reset actions, generates unique temporary credentials, previews course-access changes with conflict protection, and improves keyboard search, navigation, notifications, report retries, and the Admin audit log. Unsaved forms remain visible when an expired session is recovered; failed mutations require an explicit retry.
+
+**Released after owner approval on November 23, 2026.** Production version: `42a29bc0-3e72-47b1-894b-238950eaac19`. Additive migration `0017_admin_workflows.sql` is applied to this installation; existing study records are preserved. A fresh private backup passed a restore/integrity check before migration. Verification passed: **156 regression tests**, TypeScript, packaging dry-run, **12 local browser scenarios**, and **64 public production HTTP/asset checks** across both hosts. Authenticated mutations were tested with isolated local accounts, not real production content. See the [Admin workflow guide](docs/ADMIN_WORKFLOWS_2026-11-23.md) for all ten flows, acceptance steps and limitations. `npm run check:release` runs the local release gate without publishing or changing remote data. This repository synchronization also includes the previously deployed quiz-delete, favicon, short-address and question-bank improvements.
 
 ### Instant-feedback study mode
 
@@ -160,6 +182,7 @@ For the complete extraction and review workflows, see [PDF imports](docs/PDF_IMP
 | `npm test` | Audit database indexes, build, and run regression tests |
 | `npx tsc --noEmit` | Check TypeScript types |
 | `npm run lint` | Run ESLint |
+| `npm run check:release` | Test/type-check and dry-run the production build without publishing |
 | `npm run db:audit` | Check foreign-key index coverage in bootstrap schemas |
 | `npm run db:usage` | Read production D1 query insights; requires Cloudflare authentication |
 | `npm run db:generate` | Generate a Drizzle migration after schema changes |
@@ -170,7 +193,7 @@ The regression suite covers account boundaries, quiz review and grading, instant
 
 The current production application is hosted independently on **Cloudflare Workers**. [`wrangler.studyflow.jsonc`](wrangler.studyflow.jsonc) is its deployment configuration; historical GPT Sites metadata is retained for reference.
 
-**Release approval is required for each deployment.** Develop and verify locally, let the project owner review, and publish only after explicit approval for the current release. Study-progress persistence and question reports were released on November 14, 2026, after owner approval; migration `0015_study_progress_question_reports.sql` is applied to this installation. Other installations must inspect their schema and apply missing migrations after a verified backup. The development workflow never applies remote migrations. See the [release record](docs/PRODUCTION.md) and [feature guide](docs/STUDY_PROGRESS_REPORTS.md).
+**Release approval is required for each deployment and Git push. Update this README with every push.** Develop and verify locally, let the project owner review, and publish only after explicit approval for the current release. Study-progress persistence and question reports were released on November 14, 2026, after owner approval; migration `0015_study_progress_question_reports.sql` is applied to this installation. Other installations must inspect their schema and apply missing migrations after a verified backup. The development workflow never applies remote migrations. See the [release record](docs/PRODUCTION.md) and [feature guide](docs/STUDY_PROGRESS_REPORTS.md).
 
 To validate a production-targeted build:
 
@@ -218,6 +241,8 @@ Detailed operational guides are currently maintained in Vietnamese.
 | --- | --- |
 | [Production runbook](docs/PRODUCTION.md) | Deployment target, configuration, release history, and rollback |
 | [Database operations](docs/DATABASE_OPERATIONS.md) | Index coverage, transaction guarantees, quotas, and backup recovery |
+| [Quiz deletion and UI/UX review](docs/QUIZ_DELETE_UI_REVIEW.md) | Released deletion/favicon fixes, UI findings, and the shorter production address |
+| [Workflow audit — November 16](docs/WORKFLOW_AUDIT_2026-11-16.md) | Complete flow inventory, released bank redesign, verification, and priorities |
 | [PDF import workflow](docs/PDF_IMPORT.md) | Parsing, optional AI extraction, provenance, and review |
 | [Quiz review & AI solutions](docs/QUIZ_REVIEW.md) | Bulk approval, proposed answers, and validation rules |
 | [Instant-feedback study](docs/QUIZ_STUDY.md) | Immediate feedback, multiple-answer checks, retries, and session limits |

@@ -11,6 +11,10 @@ export function missingForeignKeyIndexes(sqlite) {
     const indexes = sqlite.prepare(`PRAGMA index_list(${quote(name)})`).all()
       .filter((index) => !index.partial)
       .map((index) => sqlite.prepare(`PRAGMA index_info(${quote(index.name)})`).all().map((column) => column.name));
+    // An INTEGER PRIMARY KEY aliases rowid; SQLite exposes no separate index.
+    const primary = sqlite.prepare(`PRAGMA table_info(${quote(name)})`).all().filter((column) => column.pk);
+    const hasPrimaryIndex = sqlite.prepare(`PRAGMA index_list(${quote(name)})`).all().some((index) => index.origin === "pk");
+    if (primary.length === 1 && primary[0].type.toUpperCase() === "INTEGER" && !hasPrimaryIndex) indexes.push([primary[0].name]);
     const groups = new Map();
     for (const key of sqlite.prepare(`PRAGMA foreign_key_list(${quote(name)})`).all()) {
       const group = groups.get(key.id) ?? [];

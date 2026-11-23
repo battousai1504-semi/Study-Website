@@ -9,9 +9,9 @@ export async function GET(request: Request) {
     if (!id) return Response.json({ error: "Thiếu mã tài liệu." }, { status: 400 });
     const document = await db.prepare(`
       SELECT d.object_key AS objectKey, d.name, d.content_type AS contentType,
-             d.is_visible_to_learners AS isVisibleToLearners, d.course_id AS courseId, c.status
+             d.is_visible_to_learners AS isVisibleToLearners, d.course_id AS courseId, c.status, EXISTS (SELECT 1 FROM course_archives a WHERE a.course_id = c.id) AS isArchived
       FROM documents d JOIN courses c ON c.id = d.course_id WHERE d.id = ?
-    `).bind(id).first<{ objectKey: string; name: string; contentType: string; isVisibleToLearners: number; courseId: number; status: "draft" | "published" }>();
+    `).bind(id).first<{ objectKey: string; name: string; contentType: string; isVisibleToLearners: number; courseId: number; status: "draft" | "published"; isArchived: number }>();
     if (!document) {
       return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
     }
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
         SELECT 1 FROM enrollments
         WHERE user_id = ? AND course_id = ? AND (expires_at IS NULL OR expires_at > ?)
       `).bind(user.id, document.courseId, new Date().toISOString()).first();
-      if (document.status !== "published" || !document.isVisibleToLearners || !access) {
+      if (document.isArchived || document.status !== "published" || !document.isVisibleToLearners || !access) {
         return Response.json({ error: "Bạn không có quyền xem tài liệu này." }, { status: 403 });
       }
     }

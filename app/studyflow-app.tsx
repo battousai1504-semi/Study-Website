@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useState, useEffect, useMemo } from "react";
+import { FormEvent, useCallback, useState, useEffect, useMemo, useRef } from "react";
 import QuizEditor from "./quiz-editor";
 import QuizImportModal from "./quiz-import-modal";
 import PracticeQuizModal from "./practice-quiz-modal";
@@ -12,6 +12,13 @@ import type { AppData, Course, DocumentItem, Learner, Modal, Quiz, QuizDraft, St
 import { api, fileToBase64 } from "@/app/lib/api-client";
 
 // Auth screens
+import SessionRecovery from "@/app/components/auth/SessionRecovery";
+import AccessEditor from "@/app/components/admin/AccessEditor";
+import AdminActionDialog from "@/app/components/admin/AdminActionDialog";
+import CredentialsDialog from "@/app/components/admin/CredentialsDialog";
+import SearchModal from "@/app/components/modals/SearchModal";
+import { RequestSequence } from "@/app/lib/request-sequence";
+import { parseRoute, writeRoute } from "@/app/lib/navigation";
 import LoadingScreen from "@/app/components/auth/LoadingScreen";
 import LoginScreen from "@/app/components/auth/LoginScreen";
 import ChangePasswordScreen from "@/app/components/auth/ChangePasswordScreen";
@@ -79,6 +86,14 @@ export default function StudyFlowApp() {
   const [modal, setModal] = useState<Modal>(null);
   const [editingLearner, setEditingLearner] = useState<Learner | null>(null);
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
+  const [modalError, setModalError] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [credentials, setCredentials] = useState<{ username: string; temporaryPassword: string } | null>(null);
+  const [action, setAction] = useState<{ title: string; copy: string; label: string; confirm: () => Promise<void> } | null>(null);
+  const [quizRequests] = useState(() => new RequestSequence());
+  const sessionEpoch = useRef(0);
+  const routedUser = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [notificationReads, setNotificationReads] = useState<{ userId: string | null; ids: Set<string> }>({ userId: null, ids: new Set() });
@@ -106,24 +121,31 @@ export default function StudyFlowApp() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    const expired = () => { if (user) setSessionExpired(true); };
+    const search = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && user && !document.querySelector("main[inert]") && !document.querySelector("dialog[open]")) { e.preventDefault(); setSearchOpen(true); } };
+    window.addEventListener("studyflow:session-expired", expired); window.addEventListener("keydown", search);
+    return () => { window.removeEventListener("studyflow:session-expired", expired); window.removeEventListener("keydown", search); };
+  }, [user]);
+
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
     document.documentElement.dataset.theme = next;
-    localStorage.setItem("studyflow-theme", next);
+    try { localStorage.setItem("studyflow-theme", next); } catch { /* Theme remains usable without storage. */ }
   }
 
   const showNotice = useCallback((message: string, type: "success" | "warning" | "error" | "info" = "success") => {
     const id = crypto.randomUUID();
-    setToasts((prev) => [...prev, { id, message, type }]);
+    setToasts((prev) => [...prev.filter((t) => t.message !== message), { id, message, type }].slice(-2));
   }, []);
 
-  function dismissToast(id: string) {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }
+  const dismissToast = useCallback((id: string) => { setToasts((prev) => prev.filter((t) => t.id !== id)); }, []);
 
   async function refresh(section?: "courses" | "learners" | "history") {
+    const epoch = sessionEpoch.current;
     const payload = await api<{ user: User; readNotificationIds: string[] } & Partial<AppData>>(`/api/bootstrap${section ? `?section=${section}` : ""}`);
+    if (epoch !== sessionEpoch.current) return null;
     setUser(payload.user);
     setNotificationReads((current) => ({
       userId: payload.user.id,
@@ -154,17 +176,17 @@ export default function StudyFlowApp() {
       } : current);
       return true;
     } catch (error) {
-      showNotice(error instanceof Error ? error.message : "Chưa lưu được trạng thái đã đọc. Vui lòng thử lại.", "error");
-      return false;
+      return error instanceof Error ? error.message : "Chưa lưu được trạng thái đã đọc. Vui lòng thử lại.";
     }
   }
 
-  async function loadQuiz(quizId: number) {
+  const loadQuiz = useCallback(async (quizId: number) => {
     const payload = await api<{ quiz: Quiz }>(`/api/quizzes?quizId=${quizId}`);
     return payload.quiz;
-  }
+  }, []);
 
-  async function openQuiz(quizId: number, mode: "play" | "edit" | "study") {
+  const openQuiz = useCallback(async (quizId: number, mode: "play" | "edit" | "study", track = true) => {
+    const requestId = quizRequests.next();
     setBusy(true);
     try {
       if (mode === "study") {
@@ -172,8 +194,11 @@ export default function StudyFlowApp() {
           api<{ quiz: StudyQuiz }>(`/api/quizzes?quizId=${quizId}&mode=study`),
           api<{ progress: SavedStudyProgress | null }>(`/api/study-progress?quizId=${quizId}`),
         ]);
+        if (!quizRequests.isCurrent(requestId)) return;
         setActiveQuiz(null);
         setActiveDraft(null);
+        setSelectedCourseId(payload.quiz.courseId); setView("course");
+        if (track) writeRoute({ view: "course", courseId: payload.quiz.courseId, quizId, mode });
         setStudyQuiz({ quiz: payload.quiz, progress: progressPayload.progress });
         return;
       }
@@ -183,6 +208,9 @@ export default function StudyFlowApp() {
           ? api<{ draft: QuizDraft | null }>(`/api/quiz-drafts?quizId=${quizId}`)
           : Promise.resolve({ draft: null }),
       ]);
+      if (!quizRequests.isCurrent(requestId)) return;
+      setSelectedCourseId(quiz.courseId); setView("course");
+      if (track) writeRoute({ view: "course", courseId: quiz.courseId, quizId, mode });
       setStudyQuiz(null);
       if (mode === "edit") setEditingQuiz(quiz);
       else {
@@ -194,44 +222,41 @@ export default function StudyFlowApp() {
     } finally {
       setBusy(false);
     }
-  }
+  }, [loadQuiz, showNotice, user, quizRequests]);
 
-  async function logout() {
-    await api("/api/auth/logout", { method: "POST" });
-    setUser(null);
-    setNotificationReads({ userId: null, ids: new Set() });
-    setData(emptyData);
-    setView("home");
-    setSelectedCourseId(null);
-    setActiveQuiz(null);
-    setStudyQuiz(null);
-    setActiveDraft(null);
-    setEditingQuiz(null);
-    setImportDocument(null);
-    setShowPracticeBuilder(false);
+  function clearSession() {
+    sessionEpoch.current++; quizRequests.cancel(); setToasts([]); setSearchOpen(false); setBusy(false);
+    setUser(null); setSessionExpired(false); setCredentials(null); setAction(null); setModal(null); setModalError(""); setEditingCourse(null); setEditingLearner(null);
+    setNotificationReads({ userId: null, ids: new Set() }); setData(emptyData); setView("home"); setSelectedCourseId(null);
+    setActiveQuiz(null); setStudyQuiz(null); setActiveDraft(null); setEditingQuiz(null); setImportDocument(null); setShowPracticeBuilder(false);
+    routedUser.current = null; writeRoute({ view: "home" }, true);
   }
+  async function logout() { await api("/api/auth/logout", { method: "POST" }); clearSession(); }
 
-  function navigate(nextView: View) {
+  const navigate = useCallback((nextView: View, track = true) => {
+    quizRequests.cancel();
+    if (track) writeRoute({ view: nextView });
     setView(nextView);
     setActiveQuiz(null);
     setStudyQuiz(null);
     setActiveDraft(null);
     setEditingQuiz(null);
     setImportDocument(null);
-  }
+  }, [quizRequests]);
 
   async function mutate(url: string, method: string, body: unknown, success: string, refreshSection?: "courses" | "learners" | "history") {
-    setBusy(true);
+    setBusy(true); setModalError("");
     try {
       await api(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      if (refreshSection) await refresh(refreshSection);
       setModal(null);
       setEditingCourse(null);
       setEditingLearner(null);
       showNotice(success);
+      if (refreshSection) { try { await refresh(refreshSection); } catch { showNotice("Thao tác đã lưu, nhưng chưa tải lại được danh sách. Bấm Tải lại dữ liệu; không cần gửi lại.", "warning"); } }
       return true;
     } catch (error) {
-      showNotice(error instanceof Error ? error.message : "Không thể hoàn tất thao tác.");
+      const message = error instanceof Error ? error.message : "Không thể hoàn tất thao tác.";
+      if (modal) setModalError(message); else showNotice(message, "error");
       return false;
     } finally {
       setBusy(false);
@@ -240,6 +265,8 @@ export default function StudyFlowApp() {
 
   async function submitModal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    setModalError("");
     const form = new FormData(event.currentTarget);
     if (modal === "new-course" || modal === "edit-course") {
       await mutate("/api/admin/content", modal === "new-course" ? "POST" : "PATCH", {
@@ -278,24 +305,18 @@ export default function StudyFlowApp() {
       }
     }
     if (modal === "new-learner" || modal === "edit-learner") {
-      const body = modal === "new-learner"
-        ? { username: String(form.get("username")), displayName: String(form.get("displayName")) }
-        : {
-          userId: editingLearner?.id,
-          username: String(form.get("username")),
-          displayName: String(form.get("displayName")),
-          resetPassword: form.get("resetPassword") === "on",
-          isActive: form.get("isActive") === "on",
-        };
-      await mutate("/api/admin/users", modal === "new-learner" ? "POST" : "PATCH", body,
-        modal === "new-learner" ? "Đã tạo tài khoản học viên." : "Đã cập nhật học viên.", "learners");
-    }
-    if (modal === "learner-access" && editingLearner) {
-      const access = data.courses.filter((course) => form.get(`access-${course.id}`) === "on").map((course) => ({
-        courseId: course.id,
-        expiresAt: String(form.get(`expiry-${course.id}`) ?? "") || null,
-      }));
-      await mutate("/api/admin/course-access", "PUT", { userId: editingLearner.id, access }, "Đã cập nhật khóa học và thời hạn cho learner.", "learners");
+      setBusy(true);
+      try {
+        const result = await api<{ username: string; temporaryPassword?: string }>("/api/admin/users", {
+          method: modal === "new-learner" ? "POST" : "PATCH", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...(editingLearner ? { userId: editingLearner.id } : {}), username: String(form.get("username")), displayName: String(form.get("displayName")) }),
+        });
+        setModal(null); setEditingLearner(null);
+        if (result.temporaryPassword) setCredentials({ username: result.username, temporaryPassword: result.temporaryPassword });
+        showNotice("Đã lưu tài khoản học viên.");
+        try { await refresh("learners"); } catch { showNotice("Tài khoản đã lưu; chưa tải lại được danh sách. Hãy bấm Tải lại dữ liệu.", "warning"); }
+      } catch (e) { setModalError(e instanceof Error ? e.message : "Chưa lưu được học viên."); }
+      finally { setBusy(false); }
     }
     if (modal === "upload") {
       setBusy(true);
@@ -325,6 +346,9 @@ export default function StudyFlowApp() {
   }
 
   function openCourse(course: Course) {
+    quizRequests.cancel();
+    if (course.isArchived) { showNotice("Khôi phục khóa học trước khi mở học liệu.", "info"); return; }
+    writeRoute({ view: "course", courseId: course.id });
     setSelectedCourseId(course.id);
     setView("course");
     setActiveQuiz(null);
@@ -333,6 +357,41 @@ export default function StudyFlowApp() {
     setEditingQuiz(null);
     setImportDocument(null);
     setShowPracticeBuilder(false);
+  }
+
+  useEffect(() => {
+    if (!user || user.mustChangePassword || loading) return;
+    let cancelled = false;
+    const apply = async () => {
+      const route = parseRoute(window.location.hash);
+      if (user.role !== "admin" && ["learners", "settings", "reports"].includes(route.view)) { navigate("home", false); writeRoute({ view: "home" }, true); return; }
+      if (route.courseId) {
+        const course = data.courses.find((c) => c.id === route.courseId && !c.isArchived);
+        if (!course) { navigate("courses", false); writeRoute({ view: "courses" }, true); showNotice("Khóa học không khả dụng hoặc bạn chưa có quyền truy cập.", "warning"); return; }
+        navigate("course", false); setSelectedCourseId(course.id);
+        if (route.quizId && route.mode) {
+          if (!course.quizzes.some((q) => q.id === route.quizId) || (user.role !== "admin" && route.mode === "edit")) { writeRoute({ view: "course", courseId: course.id }, true); showNotice("Quiz không khả dụng trong khóa học này.", "warning"); return; }
+          if (!cancelled) await openQuiz(route.quizId, route.mode, false);
+        }
+      } else navigate(route.view, false);
+    };
+    if (routedUser.current !== user.id) { routedUser.current = user.id; void apply(); }
+    const pop = () => { void apply(); };
+    window.addEventListener("popstate", pop);
+    return () => { cancelled = true; window.removeEventListener("popstate", pop); };
+  }, [user, loading, data.courses, navigate, openQuiz, showNotice]);
+
+  async function savedRefresh(section: "courses" | "learners") {
+    try { await refresh(section); } catch { showNotice("Thay đổi đã lưu. Chưa tải lại được danh sách; hãy bấm Tải lại dữ liệu.", "warning"); }
+  }
+  function learnerAction(learner: Learner, reset = false) {
+    setAction({ title: reset ? `Đặt lại mật khẩu @${learner.username}?` : `${learner.isActive ? "Khóa" : "Mở"} tài khoản @${learner.username}?`,
+      copy: reset ? "Các phiên đăng nhập hiện tại sẽ kết thúc. Mật khẩu ngẫu nhiên mới hiển thị sau khi xác nhận; học viên phải đổi lại. Lịch sử và quyền học được giữ nguyên." : learner.isActive ? "Học viên không thể đăng nhập hoặc tiếp tục dùng phiên hiện tại. Điểm, tiến độ và quyền học được giữ để mở lại sau." : "Học viên sẽ có thể đăng nhập lại. Quyền học và thời hạn cũ vẫn áp dụng.",
+      label: reset ? "Tạo mật khẩu tạm mới" : learner.isActive ? "Khóa tài khoản" : "Mở tài khoản", confirm: async () => {
+        const result = await api<{ username: string; temporaryPassword?: string }>("/api/admin/users", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: learner.id, action: reset ? "reset-password" : "set-active", isActive: !learner.isActive }) });
+        if (result.temporaryPassword) setCredentials({ username: result.username, temporaryPassword: result.temporaryPassword });
+        await savedRefresh("learners"); showNotice(reset ? "Đã đặt lại mật khẩu." : "Đã cập nhật trạng thái tài khoản.");
+      } });
   }
 
   const isAdmin = user?.role === "admin";
@@ -346,7 +405,13 @@ export default function StudyFlowApp() {
   }, [data.courses]);
 
   const warningCount = useMemo(() => {
-    return data.courses.flatMap((c) => c.quizzes).reduce((sum, q) => sum + (q.importWarningCount || 0), 0);
+    return data.courses.filter((c) => !c.isArchived).flatMap((c) => c.quizzes).reduce((sum, q) => sum + (q.importWarningCount || 0), 0);
+  }, [data.courses]);
+
+  const warningNotificationId = useMemo(() => {
+    const signature = data.courses.filter((c) => !c.isArchived).flatMap((c) => c.quizzes).filter((q) => q.importWarningCount).map((q) => `${q.id}:${q.updatedAt}:${q.importWarningCount}`).sort().join("|");
+    let hash = 2166136261; for (const char of signature) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    return `admin-warnings-${(hash >>> 0).toString(36)}`;
   }, [data.courses]);
 
   const sidebarBadges = useMemo(() => {
@@ -372,11 +437,11 @@ export default function StudyFlowApp() {
       }
       if (warningCount > 0) {
         list.push({
-          id: "admin-warnings",
+          id: warningNotificationId,
           title: "Câu hỏi cần duyệt",
           message: `Hệ thống có ${warningCount} câu hỏi cần duyệt lại trong các khóa học.`,
           type: "warning",
-          unread: !readNotificationIds.has("admin-warnings"),
+          unread: !readNotificationIds.has(warningNotificationId),
           onClick: () => navigate("courses"),
         });
       }
@@ -420,7 +485,7 @@ export default function StudyFlowApp() {
     }
 
     return list;
-  }, [user, isAdmin, warningCount, data.quizHistory, data.questionReportCount, data.questionReportNotificationId, newQuizzes, readNotificationIds]);
+  }, [user, isAdmin, warningCount, warningNotificationId, data.quizHistory, data.questionReportCount, data.questionReportNotificationId, newQuizzes, readNotificationIds, navigate, openQuiz]);
 
   // Keep authentication screens below every hook so transitions preserve hook order.
   if (loading) return <LoadingScreen theme={theme} onTheme={toggleTheme} />;
@@ -451,7 +516,7 @@ export default function StudyFlowApp() {
   // ── Main app shell ────────────────────────────────────────────────────────────
   return (
     <NavigationShell>
-      <Sidebar user={user} view={view} badges={sidebarBadges} onNav={navigate} onLogout={logout} />
+      <Sidebar user={user} view={view} badges={sidebarBadges} onNav={navigate} onLogout={() => setAction({ title: "Đăng xuất StudyFlow?", copy: "Hãy lưu các biểu mẫu và nội dung đang soạn trước khi đăng xuất. Bài học đã đồng bộ vẫn được giữ.", label: "Đăng xuất", confirm: logout })} />
       <main className="main">
         <Topbar
           key={user.id}
@@ -459,9 +524,11 @@ export default function StudyFlowApp() {
           theme={theme}
           onTheme={toggleTheme}
           notifications={notifications}
+          onSearch={() => setSearchOpen(true)}
           onReadNotifications={markNotificationsRead}
         />
         <div className="page-wrap">
+          <div className="data-toolbar"><span>Dữ liệu theo phiên hiện tại</span><button className="text-button" disabled={busy} onClick={async () => { setBusy(true); try { const loaded = await refresh(); if (loaded) showNotice("Đã tải lại dữ liệu.", "info"); } catch (e) { showNotice(e instanceof Error ? e.message : "Chưa tải lại được.", "error"); } finally { setBusy(false); } }}>Tải lại dữ liệu</button></div>
           <ErrorBoundary>
             {/* Home */}
           {view === "home" && (isAdmin
@@ -476,10 +543,8 @@ export default function StudyFlowApp() {
                 onCreate={() => setModal("new-course")}
                 onOpen={openCourse}
                 onEdit={(course) => { setEditingCourse(course); setModal("edit-course"); }}
-                onDelete={async (course) => {
-                  if (confirm(`Xóa khóa học "${course.title}" và toàn bộ tài liệu, quiz?`))
-                    await mutate("/api/admin/content", "DELETE", { entity: "course", id: course.id }, "Đã xóa khóa học.", "courses");
-                }}
+                onDelete={(course) => setAction({ title: `Lưu trữ khóa ${course.code}?`, copy: `${course.title}: ${course.documents.length} tài liệu, ${course.quizzes.length} quiz, ${data.learners.filter((l) => l.courseAccess.some((a) => a.courseId === course.id)).length} học viên có quyền. Khóa sẽ ẩn với học viên. Tài liệu, câu hỏi, bài làm, điểm và tiến độ được giữ nguyên; bạn có thể khôi phục sau.`, label: "Lưu trữ khóa học", confirm: async () => { await api("/api/admin/content", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ entity: "course", id: course.id }) }); await savedRefresh("courses"); showNotice("Đã lưu trữ khóa học."); } })}
+                onRestore={(course) => setAction({ title: `Khôi phục khóa ${course.code}?`, copy: "Khóa học trở về bản nháp. Kiểm tra học liệu và quyền học trước khi mở lại cho học viên.", label: "Khôi phục về bản nháp", confirm: async () => { await api("/api/admin/content", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ entity: "course", id: course.id, action: "restore" }) }); await savedRefresh("courses"); showNotice("Đã khôi phục về bản nháp."); } })}
               />
             : <LearnerCourses courses={data.courses} onOpen={openCourse} />)}
 
@@ -497,10 +562,8 @@ export default function StudyFlowApp() {
               onCreate={() => setModal("new-learner")}
               onAccess={(learner) => { setEditingLearner(learner); setModal("learner-access"); }}
               onEdit={(learner) => { setEditingLearner(learner); setModal("edit-learner"); }}
-              onDelete={async (learner) => {
-                if (confirm(`Xóa tài khoản @${learner.username}?`))
-                  await mutate("/api/admin/users", "DELETE", { userId: learner.id }, "Đã xóa tài khoản học viên.", "learners");
-              }}
+              onToggle={(learner) => learnerAction(learner)}
+              onReset={(learner) => learnerAction(learner, true)}
             />
           )}
 
@@ -545,9 +608,10 @@ export default function StudyFlowApp() {
           {view === "course" && selectedCourse && (
             editingQuiz
               ? <QuizEditor
+                  key={editingQuiz.id}
                   quiz={editingQuiz}
                   chapters={selectedCourse.chapters}
-                  onBack={() => setEditingQuiz(null)}
+                  onBack={() => { setEditingQuiz(null); writeRoute({ view: "course", courseId: selectedCourse.id }); }}
                   onRefresh={async () => {
                     const [quiz] = await Promise.all([loadQuiz(editingQuiz.id), refresh("courses")]);
                     setEditingQuiz(quiz);
@@ -556,12 +620,12 @@ export default function StudyFlowApp() {
                   onNotice={showNotice}
                 />
               : studyQuiz
-                ? <QuizStudyPlayer key={`${user.id}-${studyQuiz.quiz.id}`} learnerId={user.id} quiz={studyQuiz.quiz} initialProgress={studyQuiz.progress} onBack={() => setStudyQuiz(null)} />
+                ? <QuizStudyPlayer key={`${user.id}-${studyQuiz.quiz.id}`} learnerId={user.id} quiz={studyQuiz.quiz} initialProgress={studyQuiz.progress} onBack={() => { setStudyQuiz(null); writeRoute({ view: "course", courseId: selectedCourse.id }); }} />
               : activeQuiz
                 ? <QuizPlayer
                     quiz={activeQuiz}
                     initialDraft={activeDraft}
-                    onBack={() => { setActiveQuiz(null); setActiveDraft(null); }}
+                    onBack={() => { setActiveQuiz(null); setActiveDraft(null); writeRoute({ view: "course", courseId: selectedCourse.id }); }}
                     onComplete={async () => {
                       setActiveDraft(null);
                       await Promise.all([refresh("history"), refresh("courses")]);
@@ -570,7 +634,7 @@ export default function StudyFlowApp() {
                 : <CourseDetail
                     course={selectedCourse}
                     admin={isAdmin}
-                    onBack={() => setView("courses")}
+                    onBack={() => navigate("courses")}
                     onQuiz={(quiz) => { void openQuiz(quiz.id, "play"); }}
                     onStudyQuiz={(quiz) => { void openQuiz(quiz.id, "study"); }}
                     onEditQuiz={(quizId) => { void openQuiz(quizId, "edit"); }}
@@ -578,6 +642,7 @@ export default function StudyFlowApp() {
                     onCreatePractice={() => setShowPracticeBuilder(true)}
                     onUpload={() => setModal("upload")}
                     onCreateQuiz={() => setModal("new-quiz")}
+                    onBankChanged={async () => { await refresh("courses"); }}
                     onToggleDocument={async (document) => {
                       await mutate("/api/upload", "PATCH", { id: document.id, isVisibleToLearners: !document.isVisibleToLearners },
                         document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu.", "courses");
@@ -613,14 +678,21 @@ export default function StudyFlowApp() {
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       {busy && <div className="toast" role="status" aria-live="polite">Đang xử lý...</div>}
 
-      {modal && (
+      {action && <AdminActionDialog title={action.title} label={action.label} onClose={() => setAction(null)} onConfirm={action.confirm}>{action.copy}</AdminActionDialog>}
+      {credentials && !action && <CredentialsDialog username={credentials.username} password={credentials.temporaryPassword} onClose={() => setCredentials(null)} />}
+      {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} role={user.role} courses={data.courses} onSelectCourse={openCourse} onSelectQuiz={(quiz, course) => { setSelectedCourseId(course.id); void openQuiz(quiz.id, isAdmin ? "edit" : "play"); }} />}
+      {sessionExpired && <SessionRecovery user={user} onRecovered={() => { setSessionExpired(false); showNotice("Đã đăng nhập lại. Nội dung đang mở được giữ; thử lại thao tác chưa lưu.", "info"); }} onLeave={clearSession} />}
+      {modal === "learner-access" && editingLearner && <AccessEditor learner={editingLearner} courses={data.courses} onClose={() => { setModal(null); setEditingLearner(null); }} onSaved={async () => { setModal(null); setEditingLearner(null); showNotice("Đã lưu quyền học."); await savedRefresh("learners"); }} />}
+      {modal && modal !== "learner-access" && (
         <EditorModal
+          key={`${modal}-${editingCourse?.id ?? editingLearner?.id ?? selectedCourse?.id ?? "new"}`}
           type={modal}
-          course={selectedCourse ?? editingCourse}
+          error={modalError}
+          course={modal === "new-course" || modal === "edit-course" ? editingCourse : selectedCourse}
           courses={data.courses}
           learner={editingLearner}
           busy={busy}
-          onClose={() => { setModal(null); setEditingCourse(null); setEditingLearner(null); }}
+          onClose={() => { setModal(null); setModalError(""); setEditingCourse(null); setEditingLearner(null); }}
           onSubmit={submitModal}
         />
       )}
@@ -634,6 +706,7 @@ export default function StudyFlowApp() {
             const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]);
             setImportDocument(null);
             setEditingQuiz(quiz);
+            writeRoute({ view: "course", courseId: quiz.courseId, quizId: quiz.id, mode: "edit" });
             showNotice(message);
           }}
         />
@@ -651,6 +724,7 @@ export default function StudyFlowApp() {
             setStudyQuiz(null);
             setActiveDraft(null);
             setActiveQuiz(quiz);
+            writeRoute({ view: "course", courseId: quiz.courseId, quizId: quiz.id, mode: "play" });
             showNotice(message);
           }}
         />

@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch as fetch } from "@/app/lib/api-client";
+
 import { FormEvent, useMemo, useRef, useState } from "react";
 import { parseQuizPdf, renderQuizPdfPages, type ParsedQuizQuestion } from "@/lib/pdf-quiz-parser";
 import { mergeAiQuestions, planAiBatches, type AiExtractionResult } from "@/lib/quiz-extraction";

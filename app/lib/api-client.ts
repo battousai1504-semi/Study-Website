@@ -1,16 +1,22 @@
 // Shared API utilities for StudyFlow client
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string) {
+  constructor(message: string, public status: number, public code?: string, public retryAfter?: number) {
     super(message);
     this.name = "ApiError";
   }
 }
 
+export async function authenticatedFetch(url: string, init?: RequestInit) {
+  const response = await globalThis.fetch(url, init);
+  if (response.status === 401 && !url.startsWith("/api/auth/") && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("studyflow:session-expired"));
+  return response;
+}
+
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+  const response = await authenticatedFetch(url, init);
   const payload = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string };
-  if (!response.ok) throw new ApiError(payload.error ?? "Đã có lỗi xảy ra.", response.status, payload.code);
+  if (!response.ok) throw new ApiError(payload.error ?? "Đã có lỗi xảy ra.", response.status, payload.code, Number(response.headers.get("retry-after")) || undefined);
   return payload;
 }
 

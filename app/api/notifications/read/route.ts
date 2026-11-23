@@ -14,7 +14,7 @@ export async function PATCH(request: Request) {
     }
     const ids = body && typeof body === "object" && "notificationIds" in body ? body.notificationIds : null;
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100 || ids.some((id) =>
-      typeof id !== "string" || id.length > 160 || !/^(?:quiz-\d+|(?:admin-)?hist-[a-zA-Z0-9_-]+|admin-warnings|admin-report-[a-zA-Z0-9_-]+-[1-9]\d*)$/.test(id)
+      typeof id !== "string" || id.length > 160 || !/^(?:quiz-\d+|(?:admin-)?hist-[a-zA-Z0-9_-]+|admin-warnings(?:-[a-zA-Z0-9_-]+)?|admin-report-[a-zA-Z0-9_-]+-[1-9]\d*)$/.test(id)
     )) {
       return Response.json({ error: "Danh sách thông báo không hợp lệ." }, { status: 400 });
     }

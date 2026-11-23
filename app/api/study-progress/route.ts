@@ -10,7 +10,7 @@ async function accessible(request: Request, quizId: number) {
   if (auth.user.role !== "learner") throw json({ error: "Chỉ learner có tiến độ ôn tập." }, 403);
   if (!Number.isSafeInteger(quizId) || quizId < 1) throw json({ error: "Quiz không hợp lệ." }, 400);
   const quiz = await auth.db.prepare(`SELECT q.id FROM course_quizzes q JOIN courses c ON c.id = q.course_id
-    WHERE q.id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published'
+    WHERE q.id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id)
     AND (q.kind != 'practice' OR q.created_by = ?)
     AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = ? AND (e.expires_at IS NULL OR e.expires_at > ?))
   `).bind(quizId, auth.user.id, auth.user.id, new Date().toISOString()).first();
@@ -49,7 +49,7 @@ export async function PUT(request: Request) {
     // Reuse the already authenticated session; do not scan question/option rows
     // per checkpoint. Self-study data never participates in official grading.
     const allowed = await auth.db.prepare(`SELECT q.id FROM course_quizzes q JOIN courses c ON c.id = q.course_id
-      WHERE q.id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published'
+      WHERE q.id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id)
       AND (q.kind != 'practice' OR q.created_by = ?)
       AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = ? AND (e.expires_at IS NULL OR e.expires_at > ?))
     `).bind(body.quizId, auth.user.id, auth.user.id, new Date().toISOString()).first();

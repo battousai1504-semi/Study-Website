@@ -18,7 +18,7 @@ export default function CourseCard({
     <article className="course-card">
       <div className="course-accent" style={{ "--course-color": course.color } as React.CSSProperties}>
         <span>{course.code}</span>
-        <b>{course.status === "published" ? "ĐANG MỞ" : "ĐÃ ẨN"}</b>
+        <b>{course.isArchived ? "ĐÃ LƯU TRỮ" : course.status === "published" ? "ĐANG MỞ" : "BẢN NHÁP / ẨN"}</b>
       </div>
       <div className="course-card-body">
         <span className="eyebrow">{course.documents.length} TÀI LIỆU · {course.quizzes.length} QUIZ</span>
@@ -31,7 +31,7 @@ export default function CourseCard({
               : "Quyền học không thời hạn"}
           </div>
         )}
-        <button className="primary wide" onClick={onOpen}>
+        <button className="primary wide" onClick={onOpen} disabled={course.isArchived}>
           {admin ? "Quản lý học liệu" : "Vào khóa học"} →
         </button>
         {actions && <div className="card-actions">{actions}</div>}

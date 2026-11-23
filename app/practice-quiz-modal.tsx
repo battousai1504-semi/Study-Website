@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch as fetch } from "@/app/lib/api-client";
+
 import { FormEvent, useState } from "react";
 
 type Chapter = { id: number; title: string; questionCount: number };

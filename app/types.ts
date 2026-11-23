@@ -76,6 +76,7 @@ export type Quiz = {
   importStatus?: "processing" | "review" | "failed" | null;
   importProgress?: number | null;
   importWarningCount?: number | null;
+  updatedAt?: string;
   questions: Question[];
 };
 
@@ -107,6 +108,7 @@ export type Course = {
   color: string;
   status: "draft" | "published";
   accessExpiresAt: string | null;
+  isArchived?: boolean;
   documents: DocumentItem[];
   chapters: Chapter[];
   bankQuestionCount: number;

@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "site-creator-vinext-starter",
+  "account_id": "a6ff50cc8aebd9c2154c11b21f447a7b",
+  "main": "worker/legacy-proxy.ts",
+  "compatibility_date": "2026-08-14",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true
+}

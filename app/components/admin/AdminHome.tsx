@@ -16,6 +16,7 @@ export default function AdminHome({
   onLearners: () => void;
   onCreate: () => void;
 }) {
+  data = { ...data, courses: data.courses.filter((c) => !c.isArchived) };
   const documents = data.courses.reduce((total, course) => total + course.documents.length, 0);
   const quizzes = data.courses.reduce((total, course) => total + course.quizzes.length, 0);
 

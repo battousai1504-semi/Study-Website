@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import QuestionBankPicker from "@/app/components/modals/QuestionBankPicker";
 import type { Course, DocumentItem, Quiz } from "@/app/types";
 import { formatBytes } from "@/app/lib/api-client";
 import Empty from "@/app/components/ui/Empty";
@@ -15,6 +17,7 @@ export default function CourseDetail({
   onCreatePractice,
   onUpload,
   onCreateQuiz,
+  onBankChanged,
   onToggleDocument,
   onDeleteDocument,
   onDeleteQuiz,
@@ -32,6 +35,7 @@ export default function CourseDetail({
   onCreatePractice: () => void;
   onUpload: () => void;
   onCreateQuiz: () => void;
+  onBankChanged: () => Promise<void>;
   onToggleDocument: (document: DocumentItem) => void;
   onDeleteDocument: (id: string) => void;
   onDeleteQuiz: (quiz: Quiz) => void;
@@ -39,6 +43,7 @@ export default function CourseDetail({
   onOpenFlashcardManager: () => void;
   onOpenFlashcardPlayer: () => void;
 }) {
+  const [manageBank, setManageBank] = useState(false);
   return (
     <>
       <button className="back-button" onClick={onBack}>← Quay lại danh sách khóa học</button>
@@ -48,6 +53,7 @@ export default function CourseDetail({
           <span className="eyebrow">{admin ? "CHẾ ĐỘ QUẢN TRỊ" : "KHÓA HỌC CỦA BẠN"}</span>
           <h1>{course.title}</h1>
           <p>{course.description || "Tài liệu và quiz của khóa học được tập hợp tại đây."}</p>
+          {admin && <button className="secondary" onClick={() => setManageBank(true)}>Quản lý ngân hàng câu hỏi</button>}
           {!admin && <button className="primary course-practice" disabled={!course.bankQuestionCount} onClick={onCreatePractice}>Tạo đề luyện tập →</button>}
         </div>
         <div className="banner-counts">
@@ -60,6 +66,7 @@ export default function CourseDetail({
       <nav className="course-sections" aria-label="Nội dung khóa học">
         <a href="#course-documents">Tài liệu <span>{course.documents.length}</span></a>
         <a href="#course-quizzes">Quiz <span>{course.quizzes.length}</span></a>
+        <a href="#course-question-bank">Ngân hàng câu hỏi</a>
         <a href="#course-flashcards">Flashcard</a>
       </nav>
       <div className="course-content-grid">
@@ -201,15 +208,15 @@ export default function CourseDetail({
           </div>
         </section>
       </div>
-      <details className="question-bank-details">
+      <details id="course-question-bank" className="question-bank-details">
         <summary>Ngân hàng câu hỏi theo chương <span>{course.bankQuestionCount} câu · {course.chapters.length} chương</span></summary>
       <section className="question-bank-panel">
         <div>
           <span className="eyebrow">NGÂN HÀNG CÂU HỎI</span>
-          <h2>{course.bankQuestionCount} câu đã được phân loại</h2>
+          <h2>{course.bankQuestionCount} câu trong ngân hàng</h2>
           <p>
             {admin
-              ? "Câu hỏi nhập từ PDF được lưu theo chương và đồng bộ khi bạn duyệt quiz đầy đủ."
+              ? "Nhập từ PDF hoặc soạn và lưu câu trong Quiz Editor để đưa vào ngân hàng. Để dùng lại: mở quiz → Thêm câu từ ngân hàng → chọn câu → Thêm vào quiz."
               : "Tự chọn chương, số câu và thời gian để tạo một đề luyện tập riêng."}
           </p>
         </div>
@@ -221,6 +228,7 @@ export default function CourseDetail({
             </span>
           ))}
         </div>
+        {admin && <div className="bank-picker-course-actions"><button className="secondary" onClick={() => setManageBank(true)}>Quản lý / xóa câu ngân hàng</button><button className="primary" onClick={onCreateQuiz}>Tạo quiz từ ngân hàng</button><a href="#course-quizzes">Chọn quiz có sẵn</a></div>}
         {!admin && (
           <button className="primary" disabled={!course.bankQuestionCount} onClick={onCreatePractice}>
             ✦ Tạo đề luyện tập
@@ -229,6 +237,8 @@ export default function CourseDetail({
       </section>
 
       </details>
+      {manageBank && admin && <QuestionBankPicker mode="manage" courseId={course.id} chapters={course.chapters}
+        onClose={() => setManageBank(false)} onChanged={onBankChanged} />}
     </>
   );
 }

@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       .map(Number).filter((id) => Number.isInteger(id) && id > 0))].slice(0, 50);
     const course = await db.prepare(`
       SELECT c.id, c.title FROM courses c JOIN enrollments e ON e.course_id = c.id
-      WHERE c.id = ? AND c.status = 'published' AND e.user_id = ?
+      WHERE c.id = ? AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id) AND e.user_id = ?
         AND (e.expires_at IS NULL OR e.expires_at > ?)
     `).bind(courseId, user.id, new Date().toISOString()).first<{ id: number; title: string }>();
     if (!course) return Response.json({ error: "Bạn chưa được cấp quyền hoặc quyền học khóa này đã hết hạn." }, { status: 403 });
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
              b.source_document_id AS sourceDocumentId, b.source_page AS sourcePage,
              b.source_number AS sourceNumber
       FROM question_bank_items b
-      WHERE b.course_id = ? AND b.review_status = 'ready' AND NOT EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = b.id AND r.status = 'open') ${chapterFilter}
+      WHERE b.course_id = ? AND NOT EXISTS (SELECT 1 FROM question_bank_archives a WHERE a.bank_question_id = b.id) AND b.review_status = 'ready' AND NOT EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = b.id AND r.status = 'open') ${chapterFilter}
         AND EXISTS (SELECT 1 FROM question_bank_options o WHERE o.bank_question_id = b.id AND o.is_correct = 1)
         AND EXISTS (
           SELECT 1 FROM course_questions cq

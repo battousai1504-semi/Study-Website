@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import type { User } from "@/app/types";
 import { api } from "@/app/lib/api-client";
+import AuditLog from "./AuditLog";
 import PageHeading from "@/app/components/ui/PageHeading";
 
 export default function AdminSettings({
@@ -12,12 +13,17 @@ export default function AdminSettings({
   user: User;
   onNotice: (message: string) => void;
 }) {
+  const [tab, setTab] = useState("security");
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => { if (!dirty) return; const guard = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener("beforeunload", guard); return () => window.removeEventListener("beforeunload", guard); }, [dirty]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const element = event.currentTarget;
+    const form = new FormData(element);
     const newPassword = String(form.get("newPassword"));
     if (newPassword !== String(form.get("confirmPassword"))) {
       return setError("Mật khẩu xác nhận chưa khớp.");
@@ -30,7 +36,7 @@ export default function AdminSettings({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ currentPassword: form.get("currentPassword"), newPassword }),
       });
-      (event.target as HTMLFormElement).reset();
+      element.reset(); setDirty(false);
       onNotice("Đã đổi mật khẩu thành công.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Không thể đổi mật khẩu.");
@@ -46,7 +52,8 @@ export default function AdminSettings({
         title="Quản trị hệ thống"
         copy="Thay đổi mật khẩu đăng nhập Admin của bạn."
       />
-      <div className="settings-layout">
+      <div className="admin-filters" role="group" aria-label="Mục cài đặt"><button className={tab === "security" ? "primary" : "secondary"} onClick={() => setTab("security")}>Bảo mật tài khoản</button><button className={tab === "audit" ? "primary" : "secondary"} onClick={() => setTab("audit")}>Nhật ký quản trị</button></div>
+      <div hidden={tab !== "security"} className="settings-layout">
         <section className="panel settings-panel">
           <div className="panel-head">
             <div>
@@ -61,7 +68,7 @@ export default function AdminSettings({
               <small>@{user.username} · Admin</small>
             </div>
           </div>
-          <form className="settings-form" onSubmit={submit}>
+          <form className="settings-form" onChange={() => setDirty(true)} onSubmit={submit}><fieldset className="admin-fields" disabled={busy}>
             <label>
               Mật khẩu hiện tại
               <input name="currentPassword" type="password" autoComplete="current-password" placeholder="Nhập mật khẩu hiện tại" required />
@@ -75,8 +82,8 @@ export default function AdminSettings({
               Xác nhận mật khẩu mới
               <input name="confirmPassword" type="password" autoComplete="new-password" placeholder="Nhập lại mật khẩu mới" required />
             </label>
-            {error && <div className="form-error">{error}</div>}
-            <div className="settings-actions">
+            {error && <div role="alert" className="form-error">{error}</div>}
+            </fieldset><div className="settings-actions">
               <button className="primary" disabled={busy}>
                 {busy ? "Đang lưu..." : "Đổi mật khẩu"}
               </button>
@@ -84,6 +91,7 @@ export default function AdminSettings({
           </form>
         </section>
       </div>
+      {tab === "audit" && <AuditLog />}
     </>
   );
 }

@@ -138,7 +138,7 @@ export async function GET(request: Request) {
         JOIN course_quizzes q ON q.id = d.quiz_id
         JOIN courses c ON c.id = q.course_id
         JOIN enrollments e ON e.course_id = c.id AND e.user_id = d.user_id
-        WHERE d.user_id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published'
+        WHERE d.user_id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id)
           AND (q.kind != 'practice' OR q.created_by = d.user_id)
           AND (e.expires_at IS NULL OR e.expires_at > ?)
         ORDER BY d.updated_at DESC LIMIT 8

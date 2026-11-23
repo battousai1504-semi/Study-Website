@@ -53,7 +53,7 @@ export async function GET(request: Request) {
     }
 
     const learnerVisibility = `
-      AND q.status = 'published' AND c.status = 'published' AND q.is_archived = 0
+      AND q.status = 'published' AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id) AND q.is_archived = 0
       AND (q.kind != 'practice' OR q.created_by = ?)
       AND EXISTS (
         SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id

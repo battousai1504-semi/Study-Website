@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <title>StudyFlow</title>
-  <rect width="64" height="64" rx="17" fill="#6846D8"/>
-  <path d="M14 18c7-1 12 1 18 5 6-4 11-6 18-5v27c-7-1-12 1-18 5-6-4-11-6-18-5V18Z" stroke="#FFF" stroke-width="3.2" stroke-linejoin="round"/>
-  <path d="M32 23v27M21 29c9 0 9 10 16 10 4 0 5-4 7-7" stroke="#FFF" stroke-width="3.2" stroke-linecap="round"/>
-  <circle cx="44" cy="28" r="2.6" fill="#D9CCFF"/>
+  <rect width="64" height="64" rx="16" fill="#6846D8"/>
+  <path d="M13 17c7-1 13 1 19 5 6-4 12-6 19-5v28c-7-1-13 1-19 5-6-4-12-6-19-5V17Z" stroke="#FFF" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M32 22v28M21 29c8 0 8 10 15 10 4 0 6-4 8-7" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
 </svg>

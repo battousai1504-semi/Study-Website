@@ -1,8 +1,8 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import type { Role, Theme, User } from "@/app/types";
-import { api } from "@/app/lib/api-client";
+import { FormEvent, useEffect, useState } from "react";
+import type { Theme, User } from "@/app/types";
+import { api, ApiError } from "@/app/lib/api-client";
 import StudyFlowBrand from "@/app/components/ui/StudyFlowBrand";
 import ThemeButton from "@/app/components/ui/ThemeButton";
 
@@ -17,23 +17,27 @@ export default function LoginScreen({
   onLogin: (user: User) => Promise<void>;
   initialError?: string;
 }) {
-  const [role, setRole] = useState<Role>("admin");
+  const [retrySeconds, setRetrySeconds] = useState(0);
+  useEffect(() => { if (!retrySeconds) return; const timer = window.setInterval(() => setRetrySeconds((s) => Math.max(0, s - 1)), 1000); return () => window.clearInterval(timer); }, [retrySeconds]);
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (busy || retrySeconds) return;
     setBusy(true);
     setError("");
     try {
       const payload = await api<{ user: User }>("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ role, username: form.get("username"), password: form.get("password") }),
+        body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
       });
       await onLogin(payload.user);
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 429) setRetrySeconds(caught.retryAfter ?? 60);
       setError(caught instanceof Error ? caught.message : "Không thể đăng nhập.");
     } finally {
       setBusy(false);
@@ -67,27 +71,15 @@ export default function LoginScreen({
         <form className="login-card" onSubmit={submit}>
           <span className="eyebrow">CHÀO MỪNG TRỞ LẠI</span>
           <h2>Đăng nhập StudyFlow</h2>
-          <p>Chọn đúng cổng đăng nhập dành cho tài khoản của bạn.</p>
-          <div className="role-tabs">
-            <button type="button" className={role === "admin" ? "active" : ""} onClick={() => { setRole("admin"); setError(""); }}>
-              <span>◆</span><strong>Admin</strong><small>Quản trị hệ thống</small>
-            </button>
-            <button type="button" className={role === "learner" ? "active" : ""} onClick={() => { setRole("learner"); setError(""); }}>
-              <span>●</span><strong>Learner</strong><small>Học và làm quiz</small>
-            </button>
-          </div>
-          <label>Tên đăng nhập<input name="username" key={role} autoComplete="username" placeholder="Nhập tên đăng nhập" required /></label>
-          <label>Mật khẩu<input name="password" type="password" autoComplete="current-password" placeholder="Nhập mật khẩu" required /></label>
+          <p>Dùng tài khoản được cấp. StudyFlow tự mở đúng không gian của bạn.</p>
+          <label>Tên đăng nhập<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={80} placeholder="Nhập tên đăng nhập" required /></label>
+          <label>Mật khẩu<input name="password" type={visible ? "text" : "password"} autoComplete="current-password" maxLength={1024} placeholder="Nhập mật khẩu" required /></label>
+          <button type="button" className="text-button" aria-pressed={visible} onClick={() => setVisible((v) => !v)}>{visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}</button>
           {(error || initialError) && <div className="form-error" role="alert">{error || initialError}</div>}
-          <button className="primary wide" disabled={busy}>
-            {busy ? "Đang xác thực..." : `Đăng nhập với vai trò ${role === "admin" ? "Admin" : "Learner"}`} <span>→</span>
+          <button className="primary wide" disabled={busy || retrySeconds > 0}>
+            {busy ? "Đang xác thực..." : retrySeconds ? `Thử lại sau ${retrySeconds}s` : "Đăng nhập"} <span>→</span>
           </button>
-          {role === "learner" && (
-            <div className="login-help">
-              <strong>Learner không thể tự đăng ký</strong>
-              <span>Vui lòng dùng tài khoản và mật khẩu tạm do Admin cung cấp.</span>
-            </div>
-          )}
+          <div className="login-help"><strong>Quên mật khẩu hoặc chưa có tài khoản?</strong><span>Liên hệ người quản lý khóa học để cấp tài khoản hoặc đặt lại mật khẩu. Không gửi mật khẩu hiện tại cho người khác.</span></div>
         </form>
       </section>
     </main>

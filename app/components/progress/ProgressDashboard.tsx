@@ -66,6 +66,7 @@ export default function ProgressDashboard({
   onOpenQuiz: (quizId: number, courseId: number) => void;
   onRetryWrong: (courseId: number) => Promise<void>;
 }) {
+  const [retry, setRetry] = useState(0);
   const [progress, setProgress] = useState<ProgressData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -78,7 +79,7 @@ export default function ProgressDashboard({
       .catch((caught) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Không thể tải tiến độ."); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [role]);
+  }, [role, retry]);
 
   if (loading) return (
     <section className="panel progress-loading">
@@ -89,7 +90,7 @@ export default function ProgressDashboard({
   if (error || !progress) return (
     <>
       <PageHeading eyebrow="TIẾN ĐỘ HỌC TẬP" title="Chưa thể tải báo cáo" copy={error || "Vui lòng thử lại sau."} />
-      <div className="form-error">{error}</div>
+      <div role="alert" className="form-error">{error}</div><button className="secondary" onClick={() => { setLoading(true); setError(""); setRetry((n) => n + 1); }}>Thử tải lại báo cáo</button>
     </>
   );
 

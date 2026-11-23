@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     const questionCount = Math.max(1, Math.min(80, Math.floor(Number(body.questionCount) || 40)));
     const course = await db.prepare(`
       SELECT c.id, c.title FROM courses c JOIN enrollments e ON e.course_id = c.id
-      WHERE c.id = ? AND c.status = 'published' AND e.user_id = ?
+      WHERE c.id = ? AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id) AND e.user_id = ?
         AND (e.expires_at IS NULL OR e.expires_at > ?)
     `).bind(courseId, user.id, new Date().toISOString()).first<{ id: number; title: string }>();
     if (!course) return Response.json({ error: "Bạn không còn quyền học khóa này." }, { status: 403 });

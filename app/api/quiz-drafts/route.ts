@@ -16,7 +16,7 @@ async function requireAccessibleQuiz(db: D1DatabaseLike, userId: string, quizId:
     FROM course_quizzes q
     JOIN courses c ON c.id = q.course_id
     JOIN enrollments e ON e.course_id = c.id AND e.user_id = ?
-    WHERE q.id = ? AND q.status = 'published' AND c.status = 'published' AND q.is_archived = 0
+    WHERE q.id = ? AND q.status = 'published' AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id) AND q.is_archived = 0
       AND (q.kind != 'practice' OR q.created_by = ?)
       AND (e.expires_at IS NULL OR e.expires_at > ?)
   `).bind(userId, quizId, userId, new Date().toISOString()).first<{ id: number }>();

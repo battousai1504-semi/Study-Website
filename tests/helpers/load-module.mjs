@@ -12,6 +12,8 @@ export async function loadModule(url, auth = {}, dependencies = {}) {
     if (Object.hasOwn(dependencies, name)) return dependencies[name];
     if (name === "@/db/authz") return auth;
     if (name === "@/lib/database-errors") return databaseErrors;
+    if (name === "@/lib/admin-workflows") return adminWorkflows;
+    if (name === "@/lib/login-limits") return loginLimits;
     throw new Error(`Unexpected test dependency: ${name}`);
   };
   new Function("require", "module", "exports", outputText)(require, compiledModule, compiledModule.exports);
@@ -19,3 +21,7 @@ export async function loadModule(url, auth = {}, dependencies = {}) {
 }
 
 const databaseErrors = await loadModule(new URL("../../lib/database-errors.ts", import.meta.url));
+
+const adminWorkflows = await loadModule(new URL("../../lib/admin-workflows.ts", import.meta.url));
+const password = await loadModule(new URL("../../db/password.ts", import.meta.url));
+const loginLimits = await loadModule(new URL("../../lib/login-limits.ts", import.meta.url), {}, { "@/db/password": password });

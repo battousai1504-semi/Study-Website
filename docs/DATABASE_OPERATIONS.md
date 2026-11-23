@@ -2,7 +2,7 @@
 
 ## Kết quả rà soát ngày 11/11/2026
 
-Production dùng Cloudflare D1 riêng `studyflow-d1`, binding `DB`, cùng Worker `site-creator-vinext-starter`. Không chuyển hosting, đổi database, reset tài khoản hoặc nâng gói dịch vụ.
+Production dùng Cloudflare D1 riêng `studyflow-d1`, binding `DB`, cùng Worker `studyflow` (tên trước đây: `site-creator-vinext-starter`). Đổi tên giữ nguyên ID Worker và D1; địa chỉ cũ dùng cầu nối không có binding database riêng. Không chuyển hosting, đổi database, reset tài khoản hoặc nâng gói dịch vụ.
 
 Đã đối chiếu metadata thật sau migration: **19 bảng ứng dụng, 36 quan hệ khóa ngoại, 53 chỉ mục (kể cả unique/primary key)**. Không còn quan hệ thiếu chỉ mục ở đầu cột khóa ngoại. Cấu trúc các chỉ mục trong migration khớp production. `PRAGMA quick_check` đạt và `PRAGMA foreign_key_check` trả về 0 lỗi trên production; bản backup trước thay đổi cũng đạt.
 

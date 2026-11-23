@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch as fetch } from "@/app/lib/api-client";
+
 import { useState, useEffect } from "react";
 
 type Flashcard = {

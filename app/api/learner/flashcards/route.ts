@@ -8,7 +8,11 @@ export async function GET(request: Request) {
     const courseId = Number(url.searchParams.get("courseId"));
     if (!courseId) return Response.json({ error: "Thiếu courseId." }, { status: 400 });
 
-    const now = new Date().toISOString();
+    const access = await db.prepare(`SELECT 1 FROM courses c WHERE c.id = ? AND c.status = 'published'
+      AND NOT EXISTS (SELECT 1 FROM course_archives a WHERE a.course_id = c.id)
+      AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = ? AND (e.expires_at IS NULL OR e.expires_at > ?))`)
+      .bind(courseId, user.id, new Date().toISOString()).first();
+    if (!access) return Response.json({ error: "Bạn không có quyền học khóa này hoặc quyền đã hết hạn." }, { status: 403 });
 
     // Lấy tất cả flashcard của khoá học (đã published), kèm thông tin review của user hiện tại
     const flashcards = await db.prepare(`
@@ -44,6 +48,14 @@ export async function POST(request: Request) {
     if (!body.flashcardId || !body.difficulty) {
       return Response.json({ error: "Dữ liệu không hợp lệ." }, { status: 400 });
     }
+
+    if (!["again", "hard", "good", "easy"].includes(body.difficulty)) return Response.json({ error: "Đánh giá không hợp lệ." }, { status: 400 });
+    const access = await db.prepare(`SELECT 1 FROM course_flashcards f JOIN courses c ON c.id = f.course_id
+      WHERE f.id = ? AND f.status = 'published' AND c.status = 'published'
+      AND NOT EXISTS (SELECT 1 FROM course_archives a WHERE a.course_id = c.id)
+      AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = ? AND (e.expires_at IS NULL OR e.expires_at > ?))`)
+      .bind(body.flashcardId, user.id, new Date().toISOString()).first();
+    if (!access) return Response.json({ error: "Bạn không còn quyền học thẻ này." }, { status: 403 });
 
     // Lấy trạng thái hiện tại
     const current = await db.prepare(`

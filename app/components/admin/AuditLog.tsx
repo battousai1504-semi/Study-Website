@@ -1,0 +1,16 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api } from "@/app/lib/api-client";
+type Event = { id: number; action: string; entityType: string; entityId: string; actorName: string | null; createdAt: string };
+const labels: Record<string, string> = { "course.create": "Tạo khóa học", "course.update": "Sửa / ẩn khóa học", "course.publish": "Mở khóa học", "course.archive": "Lưu trữ khóa học", "course.restore": "Khôi phục khóa học", "learner.create": "Tạo học viên", "learner.update": "Sửa học viên", "learner.reset": "Đặt lại mật khẩu", "learner.lock": "Khóa tài khoản", "learner.unlock": "Mở tài khoản", "access.update": "Cập nhật quyền học", "quiz.publish": "Xuất bản quiz", "quiz.unpublish": "Ẩn quiz", "quiz.delete": "Xóa quiz" };
+export default function AuditLog() {
+  const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState<Event[]>([]), [cursor, setCursor] = useState<number | null>(null), [filter, setFilter] = useState("all"), [busy, setBusy] = useState(false), [error, setError] = useState(""), [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    api<{ events: Event[]; nextCursor: number | null }>(`/api/admin/audit?action=${filter}`).then((r) => { if (current) { setLoading(false); setEvents(r.events); setCursor(r.nextCursor); setError(""); } }).catch((e) => { if (current) { setLoading(false); setError(e.message); } });
+    return () => { current = false; };
+  }, [filter, retry]);
+  async function more() { if (!cursor || busy) return; setBusy(true); setError(""); try { const r = await api<{ events: Event[]; nextCursor: number | null }>(`/api/admin/audit?action=${filter}&cursor=${cursor}`); setEvents((old) => [...old, ...r.events]); setCursor(r.nextCursor); } catch (e) { setError(e instanceof Error ? e.message : "Chưa tải được."); } finally { setBusy(false); } }
+  return <section className="panel admin-audit"><h2>Nhật ký quản trị</h2><p>Ghi các thao tác khóa học, tài khoản, quyền học và xuất bản/xóa quiz từ bản nâng cấp này. Không ghi mật khẩu hoặc nội dung câu hỏi.</p><div className="admin-filters"><label>Nhóm thao tác<select aria-label="Nhóm thao tác" value={filter} disabled={busy} onChange={(e) => { setLoading(true); setEvents([]); setCursor(null); setFilter(e.target.value); }}><option value="all">Tất cả</option><option value="course">Khóa học</option><option value="learner">Tài khoản</option><option value="access">Quyền học</option><option value="quiz">Quiz</option></select></label><button className="secondary" disabled={busy} onClick={() => { setLoading(true); setRetry((n) => n + 1); }}>Tải lại nhật ký</button></div>{error && <p className="form-error" role="alert">{error}</p>}<ol className="audit-list">{events.map((e) => <li key={e.id}><strong>{labels[e.action] ?? e.action}</strong><span>{e.actorName ?? "Tài khoản không còn tồn tại"} · {e.entityType} #{e.entityId}</span><time dateTime={e.createdAt}>{new Date(e.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time></li>)}</ol>{loading && <p role="status">Đang tải nhật ký…</p>}{!loading && !events.length && !error && <p role="status">Chưa có thao tác được ghi trong danh sách này.</p>}{cursor && <button className="secondary" disabled={busy} onClick={() => void more()}>{busy ? "Đang tải…" : "Tải thêm 25 thao tác"}</button>}</section>;
+}

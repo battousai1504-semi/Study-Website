@@ -1,25 +1,30 @@
 import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
-import { getDocumentBucket } from "@/db/runtime";
+import { audit, privateJson as json, readBody } from "@/lib/admin-workflows";
 
 type Entity = "course" | "quiz";
 
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireAdmin(request);
-    const body = await request.json() as Record<string, unknown> & { entity?: Entity };
+    const body = await readBody(request);
     const now = new Date().toISOString();
     if (body.entity === "course") {
       const code = String(body.code ?? "").trim().toUpperCase();
       const title = String(body.title ?? "").trim();
+      const status = body.status ?? "draft";
+      if (!["draft", "published"].includes(String(status)) || !/^#[0-9a-f]{6}$/i.test(String(body.color ?? "#8b5cf6"))) return json({ error: "Trạng thái hoặc màu khóa học không hợp lệ." }, 400);
+      if (code.length > 32 || title.length > 160 || String(body.description ?? "").length > 4000) return json({ error: "Mã tối đa 32, tên 160 và mô tả 4.000 ký tự." }, 400);
       if (!code || !title) return Response.json({ error: "Vui lòng nhập mã và tên khóa học." }, { status: 400 });
       const exists = await db.prepare("SELECT id FROM courses WHERE code = ?").bind(code).first();
       if (exists) return Response.json({ error: "Mã khóa học đã tồn tại." }, { status: 409 });
-      await db.prepare(`
-        INSERT INTO courses (code, title, description, color, status, created_by, position, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'published', ?, COALESCE((SELECT MAX(position) + 1 FROM courses), 0), ?, ?)
-      `).bind(code, title, String(body.description ?? "").trim(), String(body.color ?? "#8b5cf6"), user.id, now, now).run();
-      return Response.json({ ok: true });
+      await db.batch([
+        db.prepare(`INSERT INTO courses (code, title, description, color, status, created_by, position, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, COALESCE((SELECT MAX(position) + 1 FROM courses), 0), ?, ?)`)
+          .bind(code, title, String(body.description ?? "").trim(), String(body.color ?? "#8b5cf6"), status, user.id, now, now),
+        db.prepare("INSERT INTO admin_audit_events (actor_id, action, entity_type, entity_id, created_at) SELECT ?, 'course.create', 'course', CAST(id AS TEXT), ? FROM courses WHERE code = ?").bind(user.id, now, code),
+      ]);
+      return json({ ok: true });
     }
     if (body.entity === "quiz") {
       const courseId = Number(body.courseId);
@@ -88,38 +93,36 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
-    const body = await request.json() as {
-      entity?: Entity;
-      id?: number;
-      code?: string;
-      title?: string;
-      description?: string;
-      color?: string;
-      status?: "draft" | "published";
-    };
+    const { db, user } = await requireAdmin(request);
+    const body = await readBody(request) as { entity?: Entity; id?: number; code?: string; title?: string; description?: string; color?: string; status?: "draft" | "published"; action?: string };
     if (!body.id || !body.entity) return Response.json({ error: "Thiếu nội dung cần cập nhật." }, { status: 400 });
     if (body.entity === "course") {
-      if (!body.title?.trim() || !body.code?.trim()) return Response.json({ error: "Mã và tên khóa học không được để trống." }, { status: 400 });
-      const duplicate = await db.prepare("SELECT id FROM courses WHERE code = ? AND id != ?")
-        .bind(body.code.trim().toUpperCase(), body.id).first();
-      if (duplicate) return Response.json({ error: "Mã khóa học đã tồn tại." }, { status: 409 });
-      await db.prepare(`
-        UPDATE courses SET code = ?, title = ?, description = ?, color = ?, status = ?, updated_at = ?
-        WHERE id = ?
-      `).bind(
-        body.code.trim().toUpperCase(),
-        body.title.trim(),
-        body.description?.trim() ?? "",
-        body.color ?? "#8b5cf6",
-        body.status ?? "published",
-        new Date().toISOString(),
-        body.id,
-      ).run();
-    } else if (body.entity === "quiz" && body.title?.trim()) {
-      await db.prepare("UPDATE course_quizzes SET title = ?, status = ?, updated_at = ? WHERE id = ?")
-        .bind(body.title.trim(), body.status ?? "published", new Date().toISOString(), body.id).run();
-    }
+      if (!Number.isSafeInteger(body.id) || body.id! < 1) return json({ error: "Khóa học không hợp lệ." }, 400);
+      const existing = await db.prepare("SELECT id FROM courses WHERE id = ?").bind(body.id).first();
+      if (!existing) return json({ error: "Không tìm thấy khóa học." }, 404);
+      if (body.action === "restore") {
+        if (!await db.prepare("SELECT 1 FROM course_archives WHERE course_id = ?").bind(body.id).first()) return json({ error: "Khóa đã được khôi phục. Tải lại danh sách để kiểm tra trạng thái hiện tại." }, 409);
+        await db.batch([
+          db.prepare("DELETE FROM course_archives WHERE course_id = ?").bind(body.id),
+          db.prepare("UPDATE courses SET status = 'draft', updated_at = ? WHERE id = ?").bind(new Date().toISOString(), body.id),
+          audit(db, user.id, "course.restore", "course", body.id!),
+        ]);
+        return json({ ok: true });
+      }
+      if (await db.prepare("SELECT 1 FROM course_archives WHERE course_id = ?").bind(body.id).first()) return json({ error: "Khôi phục khóa học trước khi chỉnh sửa." }, 409);
+      if (typeof body.code !== "string" || typeof body.title !== "string" || !body.title.trim() || !body.code.trim()
+        || body.description !== undefined && typeof body.description !== "string" || body.code.length > 32 || body.title.length > 160 || String(body.description ?? "").length > 4000
+        || !["draft", "published"].includes(body.status ?? "") || !/^#[0-9a-f]{6}$/i.test(body.color ?? "")) return json({ error: "Kiểm tra mã, tên, màu và trạng thái khóa học." }, 400);
+      const duplicate = await db.prepare("SELECT id FROM courses WHERE code = ? AND id != ?").bind(body.code.trim().toUpperCase(), body.id).first();
+      if (duplicate) return json({ error: "Mã khóa học đã tồn tại." }, 409);
+      await db.batch([
+        db.prepare(`UPDATE courses SET code = ?, title = ?, description = ?, color = ?, status = ?, updated_at = ? WHERE id = ?`)
+          .bind(body.code.trim().toUpperCase(), body.title.trim(), body.description?.trim() ?? "", body.color, body.status, new Date().toISOString(), body.id),
+        audit(db, user.id, body.status === "published" ? "course.publish" : "course.update", "course", body.id!),
+      ]);
+    } else if (body.entity === "quiz" && typeof body.title === "string" && body.title.trim()) {
+      return json({ error: "Dùng trình soạn quiz để sửa, duyệt và xuất bản đúng quy trình." }, 400);
+    } else return json({ error: "Nội dung cập nhật không hợp lệ." }, 400);
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
@@ -132,19 +135,20 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
-    const body = await request.json() as { entity?: Entity; id?: number };
-    if (!body.entity || !body.id) return Response.json({ error: "Thiếu nội dung cần xóa." }, { status: 400 });
+    const { db, user } = await requireAdmin(request);
+    const body = await readBody(request);
+    if (!["course", "quiz"].includes(String(body.entity)) || !Number.isSafeInteger(body.id) || Number(body.id) < 1) return json({ error: "Nội dung không hợp lệ." }, 400);
     if (body.entity === "course") {
-      const documents = await db.prepare("SELECT object_key AS objectKey FROM documents WHERE course_id = ?")
-        .bind(body.id).all<{ objectKey: string }>();
-      const bucket = getDocumentBucket();
-      await db.prepare("DELETE FROM courses WHERE id = ?").bind(body.id).run();
-      for (const document of documents.results) {
-        await bucket.delete(document.objectKey).catch(() => console.error("Unable to clean up deleted course file"));
-      }
+      if (!await db.prepare("SELECT id FROM courses WHERE id = ?").bind(body.id).first()) return json({ error: "Không tìm thấy khóa học." }, 404);
+      await db.batch([
+        db.prepare("INSERT INTO course_archives (course_id, archived_by, archived_at) VALUES (?, ?, ?) ON CONFLICT(course_id) DO NOTHING").bind(body.id, user.id, new Date().toISOString()),
+        db.prepare("UPDATE courses SET status = 'draft', updated_at = ? WHERE id = ?").bind(new Date().toISOString(), body.id),
+        audit(db, user.id, "course.archive", "course", Number(body.id)),
+      ]);
     } else {
-      await db.prepare("DELETE FROM course_quizzes WHERE id = ?").bind(body.id).run();
+      // Keep attempted quizzes and their dependent learning records intact.
+      if (await db.prepare("SELECT 1 FROM course_quiz_attempts WHERE quiz_id = ? LIMIT 1").bind(body.id).first()) return json({ error: "Quiz có bài làm. Hãy ẩn quiz thay vì xóa lịch sử." }, 409);
+      await db.batch([db.prepare("DELETE FROM course_quizzes WHERE id = ?").bind(body.id), audit(db, user.id, "quiz.delete", "quiz", Number(body.id))]);
     }
     return Response.json({ ok: true });
   } catch (error) {

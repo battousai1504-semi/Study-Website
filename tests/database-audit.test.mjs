@@ -116,11 +116,11 @@ test("every API method reports database quota as 503 before any protected action
 
 test("a failed D1 delete cannot remove a still-referenced PDF from R2", async () => {
   const deleted = [];
-  const db = { prepare() { return { bind() { return this; }, async first() { return { objectKey: "synthetic.pdf" }; }, async all() { return { results: [{ objectKey: "synthetic.pdf" }] }; }, async run() { throw new Error("Your account has exceeded D1's free tier daily row read limit."); } }; } };
+  const db = { prepare() { return { bind() { return this; }, async first() { throw new Error("Your account has exceeded D1's free tier daily row read limit."); }, async all() { return { results: [{ objectKey: "synthetic.pdf" }] }; }, async run() { throw new Error("Your account has exceeded D1's free tier daily row read limit."); } }; } };
   const dependencies = { "@/db/runtime": { getDocumentBucket: () => ({ delete: async key => { deleted.push(key); } }) } };
   for (const path of ["../app/api/upload/route.ts", "../app/api/admin/content/route.ts"]) {
     const route = await loadModule(new URL(path, import.meta.url), { requireAdmin: async () => ({ db }) }, dependencies);
-    const response = await route.DELETE(new Request("https://test/delete", { method: "DELETE", body: JSON.stringify({ id: "synthetic", entity: "course" }) }));
+    const response = await route.DELETE(new Request("https://test/delete", { method: "DELETE", body: JSON.stringify({ id: path.includes("content") ? 1 : "synthetic", entity: "course" }) }));
     assert.equal(response.status, 503); assert.deepEqual(deleted, []);
   }
 });
@@ -135,4 +135,15 @@ test("portable D1 backups preserve embedded PDF NUL bytes, quotes and comment bo
   assert.deepEqual(sqlite.prepare("SELECT hex(value) AS value FROM sample").all().map(r => r.value), ["610062", "697427730076616C6964", "756E6368616E676564"]);
   assert.equal(portableBackupSql(result.sql).sql, result.sql);
   assert.throws(() => portableBackupSql("CREATE TABLE\0bad(value TEXT)"), /NUL outside/);
+});
+
+
+test("the rowid primary key covers an FK without a redundant explicit index", t => {
+  const sqlite = new DatabaseSync(":memory:"); t.after(() => sqlite.close());
+  sqlite.exec("CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE archive(parent_id INTEGER PRIMARY KEY REFERENCES parent(id))");
+  assert.deepEqual(missingForeignKeyIndexes(sqlite), []);
+  const plan = sqlite.prepare("EXPLAIN QUERY PLAN SELECT rowid FROM archive WHERE parent_id = ?").all(1).map(r => r.detail).join(" ");
+  assert.match(plan, /INTEGER PRIMARY KEY/);
+  sqlite.exec("CREATE TABLE unindexed(parent_id INTEGER REFERENCES parent(id))");
+  assert.deepEqual(missingForeignKeyIndexes(sqlite), [{ table: "unindexed", columns: ["parent_id"] }]);
 });

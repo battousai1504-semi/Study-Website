@@ -1,3 +1,4 @@
+import { audit } from "@/lib/admin-workflows";
 import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireAdmin } from "@/db/authz";
 
@@ -47,7 +48,9 @@ async function assertEditable(db: Awaited<ReturnType<typeof requireAdmin>>["db"]
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireAdmin(request);
-    const body = await request.json() as {
+    const parsed = await request.json().catch(() => null);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return Response.json({ error: "Dữ liệu quiz không hợp lệ." }, { status: 400 });
+    const body = parsed as {
       quizId?: number;
       action?: "add" | "duplicate-question" | "duplicate-quiz" | "add-from-bank";
       questionId?: number;
@@ -108,7 +111,7 @@ export async function POST(request: Request) {
       await db.batch(["Đáp án A", "Đáp án B", "Đáp án C", "Đáp án D"].map((content, index) => db.prepare(`
         INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, 0, ?)
       `).bind(inserted!.id, content, index)));
-      await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId).run();
+      await db.batch([db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId), audit(db, user.id, "quiz.unpublish", "quiz", quizId)]);
       return Response.json({ ok: true, questionId: inserted!.id });
     }
 
@@ -122,8 +125,9 @@ export async function POST(request: Request) {
       const selected = await db.prepare(`
         SELECT COUNT(*) AS total FROM question_bank_items
         WHERE course_id = ? AND id IN (SELECT value FROM json_each(?))
+          AND NOT EXISTS (SELECT 1 FROM question_bank_archives a WHERE a.bank_question_id = question_bank_items.id)
       `).bind(quiz.courseId, selection).first<{ total: number }>();
-      if (Number(selected?.total) !== bankQuestionIds.length) reject("Có câu hỏi không tồn tại hoặc không thuộc khóa học của quiz.");
+      if (Number(selected?.total) !== bankQuestionIds.length) reject("Có câu hỏi không tồn tại hoặc không thuộc khóa học của quiz, hoặc đã bị xóa khỏi ngân hàng.");
       const existing = await db.prepare(`
         SELECT id FROM course_questions
         WHERE quiz_id = ? AND bank_question_id IN (SELECT value FROM json_each(?)) LIMIT 1
@@ -136,24 +140,35 @@ export async function POST(request: Request) {
             source_document_id, source_page, source_number, confidence, review_status, warnings
           )
           SELECT ?, b.prompt, b.explanation, start.position + CAST(selected.key AS INTEGER), b.id, b.chapter_id,
-                 b.source_document_id, b.source_page, b.source_number, b.confidence, b.review_status, b.warnings
+                 b.source_document_id, b.source_page, b.source_number, b.confidence,
+                 CASE WHEN EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = b.id AND r.status = 'open') THEN 'needs_review' ELSE b.review_status END, b.warnings
           FROM json_each(?) selected
           JOIN question_bank_items b ON b.id = selected.value AND b.course_id = ?
           CROSS JOIN (SELECT COALESCE(MAX(position), -1) + 1 AS position FROM course_questions WHERE quiz_id = ?) start
-          WHERE NOT EXISTS (SELECT 1 FROM course_questions cq WHERE cq.quiz_id = ? AND cq.bank_question_id = b.id)
-          RETURNING id
-        `).bind(quizId, selection, quiz.courseId, quizId, quizId),
+          WHERE NOT EXISTS (SELECT 1 FROM course_questions cq WHERE cq.quiz_id = ? AND cq.bank_question_id IN (SELECT value FROM json_each(?)))
+            AND NOT EXISTS (SELECT 1 FROM course_quiz_attempts WHERE quiz_id = ?)
+            AND EXISTS (SELECT 1 FROM course_quizzes WHERE id = ? AND is_archived = 0)
+            AND (SELECT COUNT(*) FROM question_bank_items WHERE course_id = ? AND id IN (SELECT value FROM json_each(?))
+          AND NOT EXISTS (SELECT 1 FROM question_bank_archives a WHERE a.bank_question_id = question_bank_items.id)) = ?
+          RETURNING id, bank_question_id AS bankQuestionId
+        `).bind(quizId, selection, quiz.courseId, quizId, quizId, selection, quizId, quizId, quiz.courseId, selection, bankQuestionIds.length),
+        // changes() connects each guarded step inside D1's atomic batch. A stale
+        // selection or concurrent attempt must not produce a partial insertion.
+        db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ? AND changes() = ?")
+          .bind(now, quizId, bankQuestionIds.length),
         db.prepare(`
           INSERT INTO course_answer_options (question_id, content, is_correct, position)
           SELECT cq.id, o.content, o.is_correct, o.position
           FROM course_questions cq JOIN question_bank_options o ON o.bank_question_id = cq.bank_question_id
           WHERE cq.quiz_id = ? AND cq.bank_question_id IN (SELECT value FROM json_each(?))
+            AND changes() = 1
             AND NOT EXISTS (SELECT 1 FROM course_answer_options ao WHERE ao.question_id = cq.id)
         `).bind(quizId, selection),
-        db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId),
       ]);
       const addedCount = (results[0] as { results: { id: number }[] }).results.length;
-      return Response.json({ ok: true, addedCount });
+      if (addedCount !== bankQuestionIds.length) reject("Quiz hoặc ngân hàng vừa thay đổi. Hãy tải lại danh sách trước khi thêm.", 409);
+      const inserted = (results[0] as { results: { id: number; bankQuestionId: number }[] }).results;
+      return Response.json({ ok: true, addedCount, questionId: inserted.find((q) => q.bankQuestionId === bankQuestionIds[0])?.id });
     }
 
     const questionId = Number(body.questionId);
@@ -173,7 +188,7 @@ export async function POST(request: Request) {
     await db.batch(options.results.map((option) => db.prepare(`
       INSERT INTO course_answer_options (question_id, content, is_correct, position) VALUES (?, ?, ?, ?)
     `).bind(inserted!.id, option.content, option.isCorrect, option.position)));
-    await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId).run();
+    await db.batch([db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId), audit(db, user.id, "quiz.unpublish", "quiz", quizId)]);
     return Response.json({ ok: true, questionId: inserted!.id });
   } catch (error) {
     if (error instanceof Response) return error;
@@ -238,11 +253,11 @@ export async function PATCH(request: Request) {
         return Response.json({ error: "Quiz phải có câu hỏi hợp lệ, mỗi câu có nội dung, 2–8 lựa chọn đầy đủ và ít nhất một đáp án đúng." }, { status: 400 });
       }
       if (Number(stats.pending) > 0) reject("Quiz còn câu hỏi cần duyệt. Hãy duyệt hết trước khi xuất bản.");
-      await db.prepare("UPDATE course_quizzes SET status = 'published', updated_at = ? WHERE id = ?").bind(now, quizId).run();
+      await db.batch([db.prepare("UPDATE course_quizzes SET status = 'published', updated_at = ? WHERE id = ?").bind(now, quizId), audit(db, user.id, "quiz.publish", "quiz", quizId)]);
       return Response.json({ ok: true });
     }
     if (body.action === "unpublish") {
-      await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId).run();
+      await db.batch([db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, quizId), audit(db, user.id, "quiz.unpublish", "quiz", quizId)]);
       return Response.json({ ok: true });
     }
 
@@ -419,15 +434,34 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const { db } = await requireAdmin(request);
-    const body = await request.json() as { quizId?: number; questionId?: number };
+    let body: { quizId?: number; questionId?: number; questionIds?: number[] };
+    try { body = await request.json(); } catch { reject("Yêu cầu xóa không hợp lệ."); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) reject("Yêu cầu xóa không hợp lệ.");
     const quizId = Number(body.quizId);
-    const questionId = Number(body.questionId);
-    if (!quizId || !questionId) return Response.json({ error: "Thiếu câu hỏi cần xóa." }, { status: 400 });
+    const selection = body.questionIds ?? [body.questionId];
+    if (!Number.isSafeInteger(quizId) || quizId < 1 || !Array.isArray(selection) || !selection.length || selection.length > 1500
+      || body.questionIds !== undefined && body.questionId !== undefined
+      || selection.some((id) => !Number.isSafeInteger(id) || Number(id) < 1)) reject("Chọn từ 1 đến 1.500 câu hỏi hợp lệ để xóa.");
+    const ids = [...new Set(selection)] as number[];
+    const encoded = JSON.stringify(ids);
+    await findQuiz(db, quizId);
     await assertEditable(db, quizId);
-    await db.prepare("DELETE FROM course_questions WHERE id = ? AND quiz_id = ?").bind(questionId, quizId).run();
-    await db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ?")
-      .bind(new Date().toISOString(), quizId).run();
-    return Response.json({ ok: true });
+    const found = await db.prepare(`SELECT id FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?))`)
+      .bind(quizId, encoded).all<{ id: number }>();
+    if (found.results.length !== ids.length) reject("Có câu đã bị xóa hoặc không thuộc quiz này. Hãy tải lại danh sách; chưa xóa câu nào.", 404);
+    // Recheck inside the atomic batch: a submission or another deletion can
+    // arrive after the access/selection validation. Never erase exam history.
+    const result = await db.batch([
+      db.prepare(`DELETE FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM course_quiz_attempts WHERE quiz_id = ?)
+        AND (SELECT COUNT(*) FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?))) = ?
+        RETURNING id`).bind(quizId, encoded, quizId, quizId, encoded, ids.length),
+      db.prepare("UPDATE course_quizzes SET status = 'draft', updated_at = ? WHERE id = ? AND changes() > 0")
+        .bind(new Date().toISOString(), quizId),
+    ]);
+    const deletedIds = (result[0] as { results: { id: number }[] }).results.map((row) => Number(row.id));
+    if (!deletedIds.length) reject("Quiz hoặc danh sách câu đã thay đổi. Hãy tải lại trước khi xóa; quiz có bài làm cần tạo bản sao.", 409);
+    return Response.json({ ok: true, deletedIds });
   } catch (error) {
     if (error instanceof Response) return error;
     const quotaResponse = databaseQuotaResponse(error);

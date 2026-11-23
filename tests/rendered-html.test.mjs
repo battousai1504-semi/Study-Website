@@ -69,15 +69,15 @@ test("StudyFlow exposes the focused Admin and Learner experience", async () => {
     readStyles(),
   ]);
   assert.match(page, /StudyFlowApp/);
-  assert.match(app, /Đăng nhập với vai trò/);
-  assert.match(app, /Learner không thể tự đăng ký/);
+  assert.match(app, /tự mở đúng không gian/);
+  assert.match(app, /Liên hệ người quản lý khóa học/);
   assert.match(app, /Tài liệu khóa học/);
   assert.match(app, /QuizPlayer/);
   assert.match(app, /Danh sách câu hỏi/);
   assert.match(app, /Đánh dấu xem lại/);
   assert.match(app, /Bạn vẫn muốn nộp bài/);
-  assert.match(app, /NGÀY TẠO/);
-  assert.match(app, /1234567@/);
+  assert.match(app, /Tạo học viên/);
+  assert.match(app, /Mật khẩu ngẫu nhiên/);
   assert.match(app, /name="displayName"/);
   assert.doesNotMatch(app, /defaultValue=\{role === "admin"|Username: minhthu|Tài khoản quản trị mặc định/);
   assert.doesNotMatch(app, /FlashcardView|LegacyContentView|role-switch/);
@@ -103,8 +103,9 @@ test("authentication and Admin-owned account lifecycle are server protected", as
   assert.match(passwordCrypto, /const ITERATIONS = 100_000/);
   assert.doesNotMatch(passwordCrypto, /const ITERATIONS = 120_000/);
   assert.match(users, /role, password_hash, password_salt/);
-  assert.match(users, /DEFAULT_LEARNER_PASSWORD = "1234567@"/);
-  assert.match(users, /displayName\.length < 2/);
+  assert.doesNotMatch(users, /DEFAULT_LEARNER_PASSWORD/);
+  assert.match(users, /temporaryPassword/);
+  assert.match(users, /validName/);
   assert.match(users, /created_at, updated_at/);
   assert.doesNotMatch(users, /body\.password/);
   assert.match(passwordCrypto, /difference |=/);
@@ -186,13 +187,15 @@ test("quiz review supports dynamic answer choices without ineffective move contr
   assert.doesNotMatch(editor, /↑ Lên|↓ Xuống/);
 });
 
-test("document visibility uses a persistent switch and quiz navigation preserves scroll", async () => {
-  const [app, styles] = await Promise.all([
+test("document visibility uses a persistent switch and learner question navigation preserves scroll", async () => {
+  const [app, learnerPlayers] = await Promise.all([
     readApp(),
-    readStyles(),
+    Promise.all(["QuizPlayer", "QuizStudyPlayer"].map((name) => readFile(new URL(`../app/components/quiz/${name}.tsx`, import.meta.url), "utf8"))),
   ]);
   assert.match(app, /document-visibility-check|document-visibility-switch/);
-  assert.doesNotMatch(app, /window\.scrollTo/);
+  // Opening an Admin editor may reset the page; moving between learner
+  // questions must not force the reading position back to the top.
+  for (const player of learnerPlayers) assert.doesNotMatch(player, /window\.scrollTo/);
 });
 
 test("learners archive their practice quizzes and failed empty quizzes are cleaned safely", async () => {
@@ -222,7 +225,7 @@ test("performance hotfix keeps schema work out of requests and loads quiz detail
   ]);
   assert.doesNotMatch(authz, /prepareDatabase/);
   assert.doesNotMatch(login, /prepareDatabase/);
-  assert.match(login, /ensureDefaultAdmin/);
+  assert.doesNotMatch(login, /ensureDefaultAdmin/);
   assert.match(bootstrap, /section === "courses"/);
   assert.match(bootstrap, /questionCount/);
   assert.doesNotMatch(bootstrap, /LEFT JOIN course_answer_options/);

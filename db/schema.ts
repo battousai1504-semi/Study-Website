@@ -126,6 +126,12 @@ export const questionBankItems = sqliteTable("question_bank_items", {
   index("idx_question_bank_source_document").on(table.sourceDocumentId),
 ]);
 
+export const questionBankArchives = sqliteTable("question_bank_archives", {
+  bankQuestionId: integer("bank_question_id").notNull().references(() => questionBankItems.id, { onDelete: "cascade" }),
+  archivedBy: text("archived_by").references(() => users.id, { onDelete: "set null" }),
+  archivedAt: text("archived_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.bankQuestionId] }), index("idx_question_bank_archives_actor").on(table.archivedBy)]);
+
 export const questionBankOptions = sqliteTable("question_bank_options", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   bankQuestionId: integer("bank_question_id").notNull().references(() => questionBankItems.id, { onDelete: "cascade" }),
@@ -373,3 +379,21 @@ export const quizResponses = sqliteTable("quiz_responses", {
   selectedOptionId: integer("selected_option_id").references(() => answerOptions.id),
   isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
 });
+
+export const courseArchives = sqliteTable("course_archives", {
+  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
+  archivedBy: text("archived_by").references(() => users.id, { onDelete: "set null" }),
+  archivedAt: text("archived_at").notNull(),
+}, (t) => [primaryKey({ columns: [t.courseId] }), index("idx_course_archives_actor").on(t.archivedBy)]);
+export const learnerAccessVersions = sqliteTable("learner_access_versions", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull().default(0), operationId: text("operation_id").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId] })]);
+export const adminAuditEvents = sqliteTable("admin_audit_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+  action: text("action").notNull(), entityType: text("entity_type").notNull(), entityId: text("entity_id").notNull(), createdAt: text("created_at").notNull(),
+}, (t) => [index("idx_admin_audit_actor").on(t.actorId, t.id), index("idx_admin_audit_entity").on(t.entityType, t.id)]);
+export const loginRateLimits = sqliteTable("login_rate_limits", {
+  key: text("key").primaryKey().notNull(), attempts: integer("attempts").notNull(), expiresAt: integer("expires_at").notNull(), operationId: text("operation_id").notNull(),
+}, (t) => [index("idx_login_rate_expiry").on(t.expiresAt)]);

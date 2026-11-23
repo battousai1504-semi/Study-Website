@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  icons: { icon: "/favicon.svg", apple: "/brand/apple-touch-icon.png" },
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://studyflow.openai-site.example"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://studyflow.battousai1504.workers.dev"),
   title: { default: "StudyFlow — Không gian học tập", template: "%s · StudyFlow" },
   description: "Khóa học, tài liệu và quiz trong một không gian học tập tập trung.",
   openGraph: {
@@ -22,5 +21,12 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="vi" data-theme="dark" suppressHydrationWarning><body>{children}<script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem('studyflow-theme')||'dark'}catch{}` }} /></body></html>;
+  // Keep browser icons relative to the current host. Metadata URL resolution
+  // previously sent them to a placeholder domain, leaving a generic tab icon.
+  return <html lang="vi" data-theme="dark" suppressHydrationWarning><head>
+    <link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon-32.png?v=2" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png?v=2" sizes="180x180" />
+  </head><body>{children}<script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem('studyflow-theme')||'dark'}catch{}` }} /></body></html>;
 }

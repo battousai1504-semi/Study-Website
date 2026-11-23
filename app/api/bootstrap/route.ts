@@ -10,6 +10,8 @@ type CourseRow = {
   color: string;
   status: "draft" | "published";
   accessExpiresAt: string | null;
+  bankQuestionCount: number;
+  isArchived: number;
 };
 type DocumentRow = { id: string; courseId: number; name: string; size: number; createdAt: string; isVisibleToLearners: number };
 type EnrollmentRow = { userId: string; courseId: number; enrolledAt: string; expiresAt: string | null };
@@ -31,6 +33,7 @@ type QuizRow = {
   importStatus: "processing" | "review" | "failed" | null;
   importProgress: number | null;
   importWarningCount: number | null;
+  updatedAt: string;
 };
 
 export async function GET(request: Request) {
@@ -43,16 +46,23 @@ export async function GET(request: Request) {
     if (user.mustChangePassword) return Response.json({ user, readNotificationIds: [], ...(includeCourses ? { courses: [] } : {}), ...(includeLearners ? { learners: [] } : {}), ...(includeHistory ? { quizHistory: [] } : {}) });
 
     const now = new Date().toISOString();
+    const bankEligibility = `NOT EXISTS (SELECT 1 FROM question_bank_archives a WHERE a.bank_question_id = b.id)
+      ${user.role === "admin" ? "" : `AND b.review_status = 'ready'
+        AND NOT EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = b.id AND r.status = 'open')
+        AND EXISTS (SELECT 1 FROM question_bank_options o WHERE o.bank_question_id = b.id AND o.is_correct = 1)
+        AND EXISTS (SELECT 1 FROM course_questions cq JOIN course_quizzes q ON q.id = cq.quiz_id
+          WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice' AND q.is_archived = 0)`}`;
+    const bankCount = `(SELECT COUNT(*) FROM question_bank_items b WHERE b.course_id = c.id AND ${bankEligibility}) AS bankQuestionCount`;
     const courseQuery = user.role === "admin"
-      ? "SELECT id, code, title, description, color, status, NULL AS accessExpiresAt FROM courses ORDER BY position, id"
-      : `SELECT c.id, c.code, c.title, c.description, c.color, c.status, e.expires_at AS accessExpiresAt
+      ? `SELECT c.id, c.code, c.title, c.description, c.color, c.status, EXISTS (SELECT 1 FROM course_archives a WHERE a.course_id = c.id) AS isArchived, NULL AS accessExpiresAt, ${bankCount} FROM courses c ORDER BY c.position, c.id`
+      : `SELECT c.id, c.code, c.title, c.description, c.color, c.status, 0 AS isArchived, e.expires_at AS accessExpiresAt, ${bankCount}
          FROM courses c JOIN enrollments e ON e.course_id = c.id
-         WHERE e.user_id = ? AND c.status = 'published' AND (e.expires_at IS NULL OR e.expires_at > ?)
+         WHERE e.user_id = ? AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id) AND (e.expires_at IS NULL OR e.expires_at > ?)
          ORDER BY c.position, c.id`;
     const courseBindings = user.role === "admin" ? [] : [user.id, now];
     const quizVisibility = user.role === "admin"
       ? "WHERE q.kind != 'practice' AND q.is_archived = 0"
-      : `WHERE q.status = 'published' AND c.status = 'published' AND q.is_archived = 0
+      : `WHERE q.status = 'published' AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id) AND q.is_archived = 0
          AND (q.kind != 'practice' OR q.created_by = ?)
          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                      AND (e.expires_at IS NULL OR e.expires_at > ?))`;
@@ -63,7 +73,7 @@ export async function GET(request: Request) {
         SELECT d.id, d.course_id AS courseId, d.name, d.size, d.created_at AS createdAt,
                d.is_visible_to_learners AS isVisibleToLearners
         FROM documents d JOIN courses c ON c.id = d.course_id
-        ${user.role === "admin" ? "" : `WHERE c.status = 'published' AND d.is_visible_to_learners = 1
+        ${user.role === "admin" ? "" : `WHERE c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id) AND d.is_visible_to_learners = 1
           AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                       AND (e.expires_at IS NULL OR e.expires_at > ?))`}
         ORDER BY d.created_at DESC
@@ -73,13 +83,8 @@ export async function GET(request: Request) {
                COUNT(b.id) AS questionCount
         FROM chapters ch
         JOIN courses c ON c.id = ch.course_id
-        LEFT JOIN question_bank_items b ON b.chapter_id = ch.id
-          ${user.role === "admin" ? "" : `AND b.review_status = 'ready' AND NOT EXISTS (SELECT 1 FROM course_question_reports r WHERE r.bank_question_id = b.id AND r.status = 'open') AND EXISTS (
-            SELECT 1 FROM course_questions cq
-            JOIN course_quizzes q ON q.id = cq.quiz_id
-            WHERE cq.bank_question_id = b.id AND q.status = 'published' AND q.kind != 'practice' AND q.is_archived = 0
-          )`}
-        ${user.role === "admin" ? "" : `WHERE c.status = 'published'
+        LEFT JOIN question_bank_items b ON b.chapter_id = ch.id AND ${bankEligibility}
+        ${user.role === "admin" ? "" : `WHERE c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id)
           AND EXISTS (SELECT 1 FROM enrollments e WHERE e.user_id = ? AND e.course_id = c.id
                       AND (e.expires_at IS NULL OR e.expires_at > ?))`}
         GROUP BY ch.id, ch.course_id, ch.title, ch.position
@@ -89,7 +94,7 @@ export async function GET(request: Request) {
         SELECT q.id, q.course_id AS courseId, q.title, q.status, q.kind,
                q.created_by AS createdBy, q.duration_minutes AS durationMinutes,
                creator.username AS creatorUsername, creator.role AS creatorRole,
-               q.source_document_id AS sourceDocumentId,
+               q.updated_at AS updatedAt, q.source_document_id AS sourceDocumentId,
                (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id) AS attemptCount,
                (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id = ?) AS userAttemptCount,
                (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id) AS questionCount,
@@ -133,15 +138,14 @@ export async function GET(request: Request) {
 
     const coursePayload = courses.results.map((course) => ({
       ...course,
+      isArchived: Boolean(course.isArchived),
       documents: documents.results
         .filter((document) => document.courseId === course.id)
         .map((document) => ({ ...document, isVisibleToLearners: Boolean(document.isVisibleToLearners), createdAt: new Date(document.createdAt).toLocaleDateString("vi-VN") })),
       chapters: chapters.results
         .filter((chapter) => chapter.courseId === course.id)
         .map((chapter) => ({ ...chapter, questionCount: Number(chapter.questionCount) })),
-      bankQuestionCount: chapters.results
-        .filter((chapter) => chapter.courseId === course.id)
-        .reduce((total, chapter) => total + Number(chapter.questionCount), 0),
+      bankQuestionCount: Number(course.bankQuestionCount),
       quizzes: quizzes.results.filter((quiz) => quiz.courseId === course.id).map((quiz) => ({
         ...quiz,
         attemptCount: Number(quiz.attemptCount),

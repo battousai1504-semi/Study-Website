@@ -471,7 +471,7 @@ test("login and bootstrap report D1 exhaustion without creating a session or cha
     createSession: async () => { sessions++; },
   }, {
     "@/db/password": { verifyPassword: async () => { throw new Error("must not verify when DB fails"); } },
-    "@/db/runtime": { getDatabase: () => ({ prepare: () => ({ bind: () => ({ first: async () => { throw quota; } }) }) }) },
+    "@/db/runtime": { getDatabase: () => ({ batch: async () => { throw quota; }, prepare: () => ({ bind: () => ({ first: async () => { throw quota; } }) }) }) },
     "@/db/setup": { DEFAULT_ADMIN_USERNAME: "test-admin", ensureDefaultAdmin: async () => { throw new Error("must not reset admin"); } },
     "@/lib/database-errors": databaseErrors,
   });
@@ -544,10 +544,15 @@ test("large bank selections and bank option lookup stay below D1 query/binding l
     f.sqlite.prepare("INSERT INTO question_bank_items (id, course_id, prompt, created_at, updated_at, review_status) VALUES (?, 1, ?, '', '', 'needs_review')").run(id, `Bank ${id}`);
     f.sqlite.prepare("INSERT INTO question_bank_options (bank_question_id, content, is_correct, position) VALUES (?, 'A', 1, 0), (?, 'B', 0, 1)").run(id, id);
   }
-  const bank = await loadModule("../app/api/admin/question-bank/route.ts", { requireAdmin: async () => ({ db: f.db }) });
-  const questions = await bank.GET(new Request("https://test/bank?courseId=1"));
-  assert.equal(questions.status, 200);
-  assert.equal((await questions.json()).questions.length, 300);
+  const bank = await loadModule("../app/api/admin/question-bank/route.ts", { requireAdmin: async () => ({ db: f.db, user: { id: "admin" } }) });
+  const bankRows = []; let cursor = null;
+  do {
+    const response = await bank.GET(new Request(`https://test/bank?courseId=1&limit=100${cursor ? `&cursor=${cursor}` : ""}`));
+    assert.equal(response.status, 200);
+    const page = await response.json(); bankRows.push(...page.questions); cursor = page.nextCursor;
+  } while (cursor);
+  assert.equal(bankRows.length, 300);
+  assert.equal(new Set(bankRows.map((q) => q.id)).size, 300);
   f.resetMetrics();
   const ids = Array.from({ length: 300 }, (_, i) => 300 - i);
   const added = await mutate(f.adminQuizzes, "POST", { quizId: 4, action: "add-from-bank", bankQuestionIds: ids });
@@ -655,8 +660,8 @@ test("attempt and draft cleanup commit together and duplicate answer indices can
 test("course access accepts 200 grants without exceeding the D1 binding cap", async (t) => {
   const f = await createFixture(t);
   for (let id=2; id<=200; id++) f.sqlite.prepare("INSERT INTO courses(id,code,title,created_at,updated_at) VALUES(?,?,'Course','','')").run(id, `C${id}`);
-  const access = await loadModule("../app/api/admin/course-access/route.ts", { requireAdmin: async () => ({ db: f.db }) });
-  const response = await mutate(access, "PUT", { userId: "a", access: Array.from({ length: 200 }, (_, i) => ({ courseId: i+1 })) });
+  const access = await loadModule("../app/api/admin/course-access/route.ts", { requireAdmin: async () => ({ db: f.db, user: { id: "admin" } }) });
+  const response = await mutate(access, "PUT", { userId: "a", revision: 0, access: Array.from({ length: 200 }, (_, i) => ({ courseId: i+1 })) });
   assert.equal(response.status, 200);
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM enrollments WHERE user_id='a'").get().n, 200);
 });
@@ -665,16 +670,16 @@ test("learner credential update and session revocation are atomic", async (t) =>
   const f = await createFixture(t);
   f.sqlite.exec("INSERT INTO sessions(id,user_id,token_hash,expires_at,created_at) VALUES('s','a','synthetic','9999','')");
   const users = await loadSourceModule(new URL("../app/api/admin/users/route.ts", import.meta.url), {
-    requireAdmin: async () => ({ db: f.db }),
+    requireAdmin: async () => ({ db: f.db, user: { id: "admin" } }),
   }, { "@/db/password": { hashPassword: async () => ({ hash: "synthetic-hash", salt: "synthetic-salt" }) } });
   f.sqlite.exec("CREATE TRIGGER fail_revoke BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
-  const payload = { userId: "a", username: "new-learner", displayName: "Updated", resetPassword: true };
+  const payload = { userId: "a", action: "reset-password" };
   assert.equal((await mutate(users, "PATCH", payload)).status, 500);
   const unchanged = f.sqlite.prepare("SELECT username, display_name, password_hash FROM users WHERE id='a'").get();
   assert.equal(unchanged.username, "a"); assert.equal(unchanged.display_name, "a"); assert.equal(unchanged.password_hash, null);
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM sessions").get().n, 1);
   f.sqlite.exec("DROP TRIGGER fail_revoke");
   assert.equal((await mutate(users, "PATCH", payload)).status, 200);
-  assert.equal(f.sqlite.prepare("SELECT username FROM users WHERE id='a'").get().username, "new-learner");
+  assert.equal(f.sqlite.prepare("SELECT username FROM users WHERE id='a'").get().username, "a");
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM sessions").get().n, 0);
 });

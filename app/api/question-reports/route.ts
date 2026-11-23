@@ -19,7 +19,7 @@ export async function POST(request: Request) {
         cq.source_document_id AS sourceDocumentId, cq.source_page AS sourcePage,
         cq.source_number AS sourceNumber, q.title AS quizTitle
       FROM course_questions cq JOIN course_quizzes q ON q.id = cq.quiz_id JOIN courses c ON c.id = q.course_id
-      WHERE cq.id = ? AND q.id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published'
+      WHERE cq.id = ? AND q.id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id)
       AND (q.kind != 'practice' OR q.created_by = ?)
       AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = ? AND (e.expires_at IS NULL OR e.expires_at > ?))
     `).bind(body.questionId, body.quizId, user.id, user.id, new Date().toISOString()).first<{

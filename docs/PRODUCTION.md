@@ -1,13 +1,29 @@
 # Production StudyFlow — Cloudflare độc lập
 
+## Latest release: Admin workflows — November 23, 2026
+
+The owner explicitly approved deployment, additive migration `0017_admin_workflows.sql`, and the accompanying README/Git synchronization. Production version: **`42a29bc0-3e72-47b1-894b-238950eaac19`**. Previous code version: `fca4e009-5737-4ee1-ae2f-f79add9b54d1`.
+
+- Ten Admin/shared flows released: automatic-role login and bounded throttling; session recovery/logout isolation; keyboard search and URL navigation; validated draft courses; reversible course archives; separate learner profile/lock/reset with temporary credentials; course-access preview/concurrency; notification interactions; report retries/settings/audit history; local release tooling. See [the complete guide](ADMIN_WORKFLOWS_2026-11-23.md).
+- Created a fresh private backup before migration: `.wrangler/backups/studyflow-before-admin-release-2026-11-23.sql` and its portable copy, permissions 600, Git ignored. Restore/integrity checks passed, zero FK violations, 793 NUL-containing literals preserved. Recorded a current D1 Time Travel bookmark.
+- Applied only migration `0017`: four additive tables/four indexes, checked exact SQL definitions and zero initial rows. No existing data was rewritten; the historical migration directory was not replayed.
+- Release gate passed: 156 regressions, database audit/build, TypeScript and packaging dry-run. The reviewed local build passed 12 Playwright scenarios without page errors; changed-code lint is clean. Whole-repository lint still has three pre-existing errors and three warnings.
+- Post-deploy: **64 public HTTP/asset checks passed** across both hosts, including seven byte-matched assets per host and unauthenticated protection for Admin/account/course-access/audit/bank/quiz/progress/report/AI routes. Both hosts report Singapore placement. No real account login, content mutation or real AI request was used for production verification.
+- Before/after metadata matched: Worker UUID, D1 ID, R2 bucket, binding/secret names, Gemini provider/models and placement. The legacy proxy was not redeployed.
+- Evidence: `.wrangler/qa/admin-release-2026-11-23/`, Git ignored. Roll back code only if required; retain the additive tables/records and account for older code ignoring archive markers. Never restore an old backup over newer learner results merely to roll back code.
+
+## Previous release: bank source deletion and restoration
+
+Bank source management was **deployed after owner approval on November 17, 2026**, including additive migration `0016_question_bank_archives.sql`. Version: `fca4e009-5737-4ee1-ae2f-f79add9b54d1`. No Git commit/push was performed. See [bank management](QUESTION_BANK_MANAGEMENT.md) for acceptance steps, data preservation, and rollback limits, and the release entry at the end of this document for production verification.
+
 Đích production hiện tại là Cloudflare Workers riêng, không phải GPT Sites. File `.openai/hosting.json` giữ metadata của đợt hosting cũ; không dùng project ID đó để phát hành bản production này.
 
 **Quy tắc phát hành:** chỉ phát triển/kiểm thử local trước. Chủ dự án phải xác nhận cho đúng bản hiện tại trước khi deploy hoặc chạy migration remote; quyền phát hành từ các lần trước không được kế thừa. Bản lưu tiến độ ôn tập/report và migration `0015_study_progress_question_reports.sql` đã phát hành ngày **14/11/2026**, sau khi chủ dự án kiểm tra và cho phép; xem [hướng dẫn tính năng và kiểm tra](STUDY_PROGRESS_REPORTS.md).
 
 | Tài nguyên | Giá trị |
 | --- | --- |
-| Website | https://site-creator-vinext-starter.battousai1504.workers.dev |
-| Worker | `site-creator-vinext-starter` |
+| Website | https://studyflow.battousai1504.workers.dev |
+| Worker | `studyflow` (đổi tên từ `site-creator-vinext-starter`, giữ ID) |
 | Cloudflare Account ID | `a6ff50cc8aebd9c2154c11b21f447a7b` |
 | D1 binding | `DB` → `studyflow-d1` |
 | D1 database ID | `3b81f9ef-e9be-4ca0-ac52-1cdc1fb6f69b` |
@@ -87,7 +103,7 @@ Kiểm tra URL production, đăng nhập và xác nhận trạng thái đã đ�
 
 ## Rollback và local
 
-Ghi lại version ID trước mỗi lần deploy bằng `wrangler deployments list --name site-creator-vinext-starter --config wrangler.studyflow.jsonc`. Dùng `wrangler rollback <version-id> --config wrangler.studyflow.jsonc` để quay lại code đã biết hoạt động. Rollback code không đảo ngược schema hoặc dữ liệu; hai bảng mới của đợt này tương thích với code cũ.
+Ghi lại version ID trước mỗi lần deploy bằng `wrangler deployments list --config wrangler.studyflow.jsonc`. Dùng `wrangler rollback <version-id> --config wrangler.studyflow.jsonc` để quay lại code đã biết hoạt động. Rollback code không đảo ngược schema hoặc dữ liệu; hai bảng mới của đợt này tương thích với code cũ. Cấu hình `wrangler.legacy.jsonc` chỉ dành cho cầu nối địa chỉ cũ, không deploy ứng dụng chính bằng file đó.
 
 Sau khi build production, chạy lại `npm run build` không đặt `STUDYFLOW_WORKER_CONFIG` trước khi dùng `npm start` để kiểm tra local.
 
@@ -157,3 +173,44 @@ Tham khảo: [D1 quota enforcement](https://developers.cloudflare.com/changelog/
 - Toàn bộ regression, production build, TypeScript, lint các file sửa và dry-run đạt. Bổ sung năm regression về đóng report trực tiếp/ngân hàng, duyệt đơn/hàng loạt, rollback, report đồng thời và query plan. Các truy vấn mới dùng chỉ mục theo câu/ngân hàng/ID; không quét toàn bộ report mở.
 - Giữ nguyên Worker/D1/R2, cấu hình Singapore, secrets và provider/model. Kiểm tra production chỉ dùng HTTP công khai, không dùng credential thật hoặc tạo phiên Admin.
 - Sau deploy: trang chủ HTTP 200; ba assets JS/CSS khớp byte bản build; API tiến độ, gửi report, danh sách/xác nhận report Admin, sửa/duyệt quiz và bootstrap trả 401 khi chưa đăng nhập. Chưa kiểm thử thao tác trên một phiên production có đăng nhập thật.
+
+## Xóa câu hỏi, UI mobile, favicon và địa chỉ ngắn — ngày 15/11/2026
+
+- Chủ dự án cho phép kiểm thử bằng Playwright, deploy và đổi địa chỉ cho riêng bản này. URL chính: **https://studyflow.battousai1504.workers.dev**. Version chính: `fdedd75b-83d7-4ea9-ae96-a56bc91637f0`; version trước để rollback code: `c331675a-9f99-4d35-9d54-126cf94023bd`.
+- Đổi tên trực tiếp Worker thành `studyflow`, giữ UUID `ea80ab23da5a415ea179a7c2b4e34597` và lịch sử version. Đối chiếu trước/sau: cùng D1 `studyflow-d1`, R2 `site-creator-r2`, tên secrets và placement Singapore. Không migration, reset dữ liệu, đổi model/key hoặc đăng ký gói trả phí.
+- Xóa đơn và nhiều câu dùng dialog trong app, có xem trước, cảnh báo câu ngoài bộ lọc/thay đổi chưa lưu, hủy bằng Escape và lỗi tại chỗ. API xác nhận toàn bộ tập chọn, xóa và chuyển quiz về nháp trong transaction; chặn quiz có bài làm và thay đổi đồng thời. Giữ câu trong ngân hàng.
+- Qua kiểm thử bấm đã sửa thêm mất prompt/options khi đổi câu, editor thừa hưởng vị trí cuộn cũ, navigator mobile quá dài và banner duyệt chật. Draft Admin hiện giữ trong phiên editor; vẫn phải lưu trước khi rời editor/reload. Nút duyệt đạt tương phản 5,56:1 trên hai theme.
+- Favicon trước đây trỏ nhầm domain metadata mẫu. Nay dùng URL cùng host, SVG/ICO/PNG và Apple icon; biểu tượng sách tím được tối giản để hiển thị rõ ở kích thước tab.
+- Backup mới được chủ dự án cho phép rõ ràng: `.wrangler/backups/studyflow-before-quiz-delete-domain-2026-11-15.sql` và `.sql.portable.sql`, quyền 600, Git bỏ qua. Phục hồi thử SQLite đạt kiểm tra toàn vẹn, không vi phạm FK; bảo toàn 793 literal chứa NUL.
+- Toàn bộ regression với cấu hình production, production build, TypeScript, lint phần sửa và dry-run đạt. Thêm 8 test xóa/favicon và 2 test proxy. Lint toàn dự án vẫn còn 5 lỗi có sẵn ở SearchModal/flashcard; không khẳng định toàn dự án sạch lint.
+- Playwright/Chrome headless trên DB và tài khoản local riêng: Admin desktop 1440px, mobile 360/390/768px, sáng/tối; xóa đơn/hàng loạt, hủy/Escape, lỗi API/thử lại, chọn qua bộ lọc, giữ draft, khóa quiz đã có bài làm và lưu câu có report. Learner mobile: phản hồi tức thì, gửi report, lưu/thoát/mở lại và khôi phục tiến độ. Các kịch bản đạt không có `pageerror`.
+- Địa chỉ cũ giữ Worker proxy riêng qua `wrangler.legacy.jsonc`, không có DB/R2/secrets. Version proxy hiện tại: `4d38da58-3d88-413c-9ce4-78c091a6406a`. Cờ `global_fetch_strictly_public` bắt buộc cho fetch giữa hai Worker qua public front door; bản proxy đầu tiên thiếu cờ đã được sửa và kiểm tra lại. Không rollback proxy về bản đầu thiếu cờ.
+- Proxy giữ request body, cookie, status và Set-Cookie; không ép redirect. Host mới cần đăng nhập lại; draft/cache chỉ có trên thiết bị ở host cũ không tự chuyển sang host mới. Cần chờ đồng bộ tiến độ trước khi chuyển địa chỉ. Deploy ứng dụng bằng `wrangler.studyflow.jsonc`; chỉ deploy cầu nối bằng `wrangler.legacy.jsonc`, tránh ghi đè nhầm Worker.
+- Sau deploy, cả hai URL trả trang chủ 200; 7 assets JS/CSS/icon khớp byte bản build; API bootstrap, tiến độ, report và sửa/xóa quiz trả 401 khi chưa đăng nhập; login thiếu dữ liệu trả 400. Playwright trên trang đăng nhập công khai của cả hai host kiểm tra role tab, sáng/tối, favicon, không tràn ngang và không lỗi JavaScript. Không dùng credential thật hoặc tạo phiên Admin production để kiểm thử.
+- Kết quả/ảnh không nhạy cảm: `.wrangler/qa/quiz-delete-domain-2026-11-15/` (Git bỏ qua); dữ liệu và session thử local đã dọn. Checklist và đề xuất tiếp theo: [QUIZ_DELETE_UI_REVIEW.md](QUIZ_DELETE_UI_REVIEW.md). Chưa commit/push Git cho đợt này.
+
+
+## Ngân hàng câu hỏi và reset editor khi copy đề — ngày 17/11/2026
+
+- Chủ dự án duyệt deploy bản đã rà soát/kiểm thử, ưu tiên ổn định trong thời gian thi. URL: **https://studyflow.battousai1504.workers.dev**. Version: `6a693cd0-933e-4e32-90b5-ab3357f5913a`; version rollback code: `fdedd75b-83d7-4ea9-ae96-a56bc91637f0`.
+- Phát hành picker bank mới: native dialog/focus/Escape, checkbox đúng kích thước, preview đáp án/giải thích, nguồn/trạng thái, lọc server/phân trang thay giới hạn 300, tìm số câu gốc/hoa thường tiếng Việt, giữ tập chọn qua trang/bộ lọc, lỗi/retry tại chỗ và toolbar thêm câu luôn hiện trên mobile.
+- Add-from-bank xác nhận đúng course/quiz, giữ explanation/đáp án và cờ report; kiểm lại phạm vi trong batch, không thêm một phần khi nguồn/quiz thay đổi hoặc xuất hiện attempt. Trả số thực tế và chọn đúng câu đầu vừa thêm. Giữ quy tắc quiz có lịch sử phải copy để sửa.
+- Reset component editor theo quiz ID khi tạo bản sao để không giữ selectedId/draft/selection của bản cũ và lưu nhầm câu khi xử lý report. API resolve report và điểm lịch sử không bị thay đổi.
+- Các đề xuất từ audit (trạng thái tạo khóa nháp, count bank khi chapter NULL, bảo vệ draft khi rời editor, archive/versioning, màn bank độc lập) **chưa triển khai**. Không gộp thay đổi chưa duyệt vào đợt phát hành này.
+- Chạy lại `STUDYFLOW_WORKER_CONFIG=wrangler.studyflow.jsonc npm test`: audit/build và 10 file regression đạt. TypeScript đạt; lint file sửa 0 lỗi, còn 1 cảnh báo `openQuiz` có sẵn. Dry-run đạt. Bằng chứng trước release gồm 21 kịch bản Playwright nghiệm thu + 1 ca tái hiện F05, 6 kiểm tra API Worker/D1 local; không có `pageerror` trong kết quả cuối. Xem [WORKFLOW_AUDIT_2026-11-16.md](WORKFLOW_AUDIT_2026-11-16.md).
+- Không có migration, ghi dữ liệu thử production, thay key/model, đổi gói hoặc tạo D1/R2 mới. Dùng lại backup đã có `.wrangler/backups/studyflow-before-quiz-delete-domain-2026-11-15.sql`, kiểm chứng lại SQLite/FK đạt và bảo toàn 793 literal NUL; **đây là snapshot ngày 15/11, không phải backup mới ngày 17/11**. Không xuất thêm database hoặc chạy migration remote trong đợt này; rollback dùng code version, không phục hồi dữ liệu cũ.
+- Metadata Cloudflare trước/sau bằng nhau ở Worker ID `ea80ab23da5a415ea179a7c2b4e34597`, D1 ID, R2 bucket, các binding/secrets names, biến Gemini và placement `aws:ap-southeast-1`. Chỉ deploy ứng dụng chính bằng cấu hình sinh `dist/server/wrangler.json`; proxy host cũ không redeploy.
+- Sau phát hành: **44 kiểm tra HTTP đạt** trên cả host mới/cũ; trang chủ 200, 7 assets JS/CSS/icon mỗi host khớp byte bản build; bank/quiz mutation/progress/draft/report/AI trả 401 khi chưa login; login thiếu dữ liệu trả 400. Host cũ có header cầu nối đúng. Không đăng nhập bằng tài khoản thật hoặc kiểm thử sửa nội dung trên production; AI provider thật không được gọi.
+- Bằng chứng không nhạy cảm: `.wrangler/qa/release-2026-11-17/`, Git bỏ qua. README cập nhật trạng thái đã phát hành. **Chưa commit/push Git** vì yêu cầu hiện tại chỉ phê duyệt deploy.
+
+## Xóa và khôi phục nguồn ngân hàng — ngày 17/11/2026
+
+- Chủ dự án duyệt riêng bản đã hoàn tất local cùng migration `0016`, yêu cầu deploy để ôn thi. Version: `fca4e009-5737-4ee1-ae2f-f79add9b54d1`; version trước để rollback code: `6a693cd0-933e-4e32-90b5-ab3357f5913a`.
+- Thêm quản lý bank theo khóa học và đường mở từ picker: xóa từng câu/nhóm đã chọn, xác nhận có preview và cảnh báo câu ngoài bộ lọc, lỗi/retry tại chỗ, mục Đã xóa để khôi phục. Không xóa cứng source/options hoặc sửa snapshot quiz, điểm, tiến độ, draft và report đã có. Câu đã xóa bị loại khỏi lựa chọn vào quiz và đề luyện tập mới; lưu quiz cũ không làm nguồn tự xuất hiện lại.
+- Sửa count khóa học bao gồm câu chưa gắn chương; thống kê khóa/chương loại nguồn đã xóa và dùng cùng điều kiện learner với tạo đề. Truy vấn archive theo nguồn dùng INTEGER PRIMARY KEY; actor dùng chỉ mục riêng. Audit FK nhận biết chỉ mục rowid PK, không tạo chỉ mục nguồn thừa.
+- Schema production trước nâng cấp chưa có archive. Đã áp dụng **chỉ** `0016_question_bank_archives.sql`: một bảng và một chỉ mục, 2 câu DDL, không sửa/xóa bản ghi học tập. Kiểm tra sau migration xác nhận đúng định nghĩa, 0 nguồn archive ban đầu và cả hai lookup dùng SEARCH theo PK/index. Không replay migration lịch sử.
+- Trước nâng cấp đã ghi mốc D1 Time Travel hiện tại vào bằng chứng local. Backup có sẵn ngày **15/11**, `.wrangler/backups/studyflow-before-quiz-delete-domain-2026-11-15.sql`, được phục hồi kiểm chứng lại SQLite/FK đạt, bảo toàn 793 literal NUL. **Không xuất backup mới; bản ngày 15/11 không đại diện dữ liệu hiện tại.** Không khôi phục database về snapshot cũ để rollback code. Giữ bảng và marker archive; code cũ bỏ qua marker nên có thể hiển thị lại nguồn đã xóa, cần phối hợp với chủ dự án nếu rollback.
+- Chạy lại production-config audit/build và **142 test đều đạt**; TypeScript và deploy dry-run đạt. Playwright local đã đạt 7 kịch bản quản lý/xóa/khôi phục, giữ lịch sử/report, practice và thêm câu, desktop/mobile 320/390px, hai theme; không có pageerror. Changed-file lint 0 lỗi, một cảnh báo openQuiz có sẵn. Chi tiết: [QUESTION_BANK_MANAGEMENT.md](QUESTION_BANK_MANAGEMENT.md).
+- Sau deploy **48 kiểm tra HTTP đạt** trên hai host; 7 assets mỗi host khớp byte bản build; bank GET/DELETE/PATCH và API quiz/progress/report/AI trả 401 khi chưa đăng nhập, login thiếu dữ liệu trả 400. Không dùng tài khoản thật, không xóa/khôi phục câu thử trên production, không gọi AI thật. Luồng ghi đã kiểm tra bằng dữ liệu giả lập trên Worker/D1 local riêng.
+- Metadata trước/sau bằng nhau: Worker UUID, D1 ID, R2 bucket, tên binding/secrets, biến Gemini và placement Singapore. Không thay key/model/gói dịch vụ hoặc redeploy proxy host cũ.
+- Bằng chứng Git bỏ qua: `.wrangler/qa/bank-source-release-2026-11-17/` và `.wrangler/qa/bank-source-delete-2026-11-17/`. README và hướng dẫn đã cập nhật trạng thái phát hành. **Không commit/push Git** trong đợt này.
