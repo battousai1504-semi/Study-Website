@@ -56,6 +56,32 @@ export async function POST(request: Request) {
   }
 }
 
+// What deleting this PDF would affect. Source links on quizzes, bank sources and questions are
+// cleared by the database (ON DELETE SET NULL), so the PDF cross-check is lost for them.
+export async function GET(request: Request) {
+  try {
+    const { db } = await requireAdmin(request);
+    const id = new URL(request.url).searchParams.get("id");
+    if (!id) return Response.json({ error: "Thiếu tài liệu cần kiểm tra." }, { status: 400 });
+    const document = await db.prepare("SELECT id, name FROM documents WHERE id = ?").bind(id).first<{ id: string; name: string }>();
+    if (!document) return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
+    const impact = await db.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM course_quizzes q WHERE q.source_document_id = ? AND q.kind != 'practice') AS quizCount,
+        (SELECT COUNT(*) FROM course_quizzes q WHERE q.source_document_id = ? AND q.kind != 'practice'
+           AND EXISTS (SELECT 1 FROM course_quiz_attempts a WHERE a.quiz_id = q.id)) AS attemptedQuizCount,
+        (SELECT COUNT(*) FROM question_bank_items b WHERE b.source_document_id = ?) AS bankCount
+    `).bind(id, id, id).first<{ quizCount: number; attemptedQuizCount: number; bankCount: number }>();
+    return Response.json({ name: document.name, quizCount: impact?.quizCount ?? 0, attemptedQuizCount: impact?.attemptedQuizCount ?? 0, bankCount: impact?.bankCount ?? 0 }, { headers: { "cache-control": "private, no-store" } });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    const quotaResponse = databaseQuotaResponse(error);
+    if (quotaResponse) return quotaResponse;
+    console.error(error);
+    return Response.json({ error: "Không thể kiểm tra tác động của tài liệu." }, { status: 500 });
+  }
+}
+
 export async function PATCH(request: Request) {
   try {
     const { db } = await requireAdmin(request);

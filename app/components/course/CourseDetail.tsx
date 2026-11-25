@@ -161,8 +161,8 @@ export default function CourseDetail({
                   {admin
                     ? <button onClick={() => onEditQuiz(quiz.id)}>Chỉnh sửa →</button>
                     : <div className="quiz-mode-actions">
-                        <button className="secondary" onClick={() => onQuiz(quiz)}>Làm bài</button>
-                        <button className="primary" onClick={() => onStudyQuiz(quiz)}>Ôn tập →</button>
+                        <button className="secondary" title="Có tính giờ và điểm, kết quả được lưu vào lịch sử" onClick={() => onQuiz(quiz)}>Làm bài có điểm</button>
+                        <button className="primary" title="Không tính giờ, không tính điểm; xem đáp án ngay sau mỗi câu" onClick={() => onStudyQuiz(quiz)}>Ôn tập (không tính điểm) →</button>
                       </div>}
                   {admin && (
                     <button className="icon-danger" onClick={() => onDeleteQuiz(quiz)}>×</button>

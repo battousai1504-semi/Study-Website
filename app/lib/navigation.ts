@@ -14,7 +14,11 @@ export function parseRoute(hash: string): AppRoute {
   return { view: pages.includes(parts[0]) ? parts[0] as View : "home" };
 }
 export function routeHash(r: AppRoute) { return r.courseId ? `#/courses/${r.courseId}${r.quizId ? `/quizzes/${r.quizId}/${r.mode ?? "play"}` : ""}` : `#/${r.view}`; }
+// Last route the app itself showed, so a refused Back/Forward can put the URL back.
+let lastRouteHash = "";
+export function getLastRouteHash() { return lastRouteHash; }
+export function rememberRouteHash(hash = typeof window === "undefined" ? "" : window.location.hash) { lastRouteHash = hash; }
 export function writeRoute(route: AppRoute, replace = false) {
-  const hash = routeHash(route); if (window.location.hash === hash) return;
+  const hash = routeHash(route); lastRouteHash = hash; if (window.location.hash === hash) return;
   window.history[replace ? "replaceState" : "pushState"]({}, "", hash);
 }

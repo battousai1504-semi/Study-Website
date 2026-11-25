@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import QuestionReports from "@/app/components/admin/QuestionReports";
 import DeleteQuestionsDialog from "@/app/components/modals/DeleteQuestionsDialog";
 import QuestionBankPicker from "@/app/components/modals/QuestionBankPicker";
+import { confirmDiscardUnsaved, setUnsavedChanges } from "@/app/lib/unsaved-guard";
 
 type Question = {
   id: number;
@@ -75,6 +76,16 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
   const editorPanel = useRef<HTMLElement>(null);
 
   useEffect(() => { window.scrollTo(0, 0); }, [quiz.id]);
+
+  // Warn before reload/close and register the unsaved state for in-app navigation.
+  useEffect(() => {
+    setUnsavedChanges(dirtyQuestionIds.size > 0);
+    if (!dirtyQuestionIds.size) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtyQuestionIds]);
+  useEffect(() => () => setUnsavedChanges(false), []);
 
   const [showBankModal, setShowBankModal] = useState(false);
   const [bankMode, setBankMode] = useState<"pick" | "manage">("pick");
@@ -326,7 +337,7 @@ export default function QuizEditor({ quiz, chapters, onBack, onRefresh, onOpenCo
 
   return (
     <>
-      <button className="back-button" disabled={busy} onClick={onBack}>← Trở về khóa học</button>
+      <button className="back-button" disabled={busy} onClick={() => { if (confirmDiscardUnsaved()) onBack(); }}>← Trở về khóa học</button>
       <section className="editor-heading">
         <form onSubmit={saveTitle}>
           <span className="eyebrow">TRÌNH DUYỆT QUIZ</span>

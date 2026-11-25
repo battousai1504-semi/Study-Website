@@ -18,7 +18,7 @@ import AdminActionDialog from "@/app/components/admin/AdminActionDialog";
 import CredentialsDialog from "@/app/components/admin/CredentialsDialog";
 import SearchModal from "@/app/components/modals/SearchModal";
 import { RequestSequence } from "@/app/lib/request-sequence";
-import { parseRoute, writeRoute } from "@/app/lib/navigation";
+import { getLastRouteHash, parseRoute, rememberRouteHash, writeRoute } from "@/app/lib/navigation";
 import LoadingScreen from "@/app/components/auth/LoadingScreen";
 import LoginScreen from "@/app/components/auth/LoginScreen";
 import ChangePasswordScreen from "@/app/components/auth/ChangePasswordScreen";
@@ -26,6 +26,7 @@ import ChangePasswordScreen from "@/app/components/auth/ChangePasswordScreen";
 // Layout
 import NavigationShell from "@/app/components/layout/NavigationShell";
 import Sidebar from "@/app/components/layout/Sidebar";
+import { confirmDiscardUnsaved, hasUnsavedChanges } from "@/app/lib/unsaved-guard";
 import Topbar, { type TopbarNotification } from "@/app/components/layout/Topbar";
 import ToastContainer, { type Toast } from "@/app/components/ui/ToastContainer";
 
@@ -186,6 +187,7 @@ export default function StudyFlowApp() {
   }, []);
 
   const openQuiz = useCallback(async (quizId: number, mode: "play" | "edit" | "study", track = true) => {
+    if (track && !confirmDiscardUnsaved()) return;
     const requestId = quizRequests.next();
     setBusy(true);
     try {
@@ -234,6 +236,7 @@ export default function StudyFlowApp() {
   async function logout() { await api("/api/auth/logout", { method: "POST" }); clearSession(); }
 
   const navigate = useCallback((nextView: View, track = true) => {
+    if (track && !confirmDiscardUnsaved()) return;
     quizRequests.cancel();
     if (track) writeRoute({ view: nextView });
     setView(nextView);
@@ -346,6 +349,7 @@ export default function StudyFlowApp() {
   }
 
   function openCourse(course: Course) {
+    if (!confirmDiscardUnsaved()) return;
     quizRequests.cancel();
     if (course.isArchived) { showNotice("Khôi phục khóa học trước khi mở học liệu.", "info"); return; }
     writeRoute({ view: "course", courseId: course.id });
@@ -375,8 +379,12 @@ export default function StudyFlowApp() {
         }
       } else navigate(route.view, false);
     };
-    if (routedUser.current !== user.id) { routedUser.current = user.id; void apply(); }
-    const pop = () => { void apply(); };
+    if (routedUser.current !== user.id) { routedUser.current = user.id; rememberRouteHash(); void apply(); }
+    const pop = () => {
+      // Back/Forward already changed the URL: restore it if the Admin keeps unsaved edits.
+      if (hasUnsavedChanges() && !confirmDiscardUnsaved()) { window.history.pushState({}, "", getLastRouteHash() || window.location.hash); return; }
+      rememberRouteHash(); void apply();
+    };
     window.addEventListener("popstate", pop);
     return () => { cancelled = true; window.removeEventListener("popstate", pop); };
   }, [user, loading, data.courses, navigate, openQuiz, showNotice]);
@@ -648,8 +656,19 @@ export default function StudyFlowApp() {
                         document.isVisibleToLearners ? "Đã ẩn tài liệu khỏi learner." : "Đã cho phép learner xem tài liệu.", "courses");
                     }}
                     onDeleteDocument={async (id) => {
-                      if (confirm("Xóa tài liệu này?"))
-                        await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu.", "courses");
+                      let impact: { name: string; quizCount: number; attemptedQuizCount: number; bankCount: number };
+                      try { impact = await api(`/api/upload?id=${encodeURIComponent(id)}`); }
+                      catch (error) { showNotice(error instanceof Error ? error.message : "Chưa kiểm tra được tác động của tài liệu. Hãy thử lại.", "error"); return; }
+                      const used = impact.quizCount + impact.bankCount > 0;
+                      setAction({
+                        title: `Xóa tài liệu “${impact.name}”?`,
+                        copy: (used
+                          ? `Tài liệu này là nguồn của ${impact.quizCount} quiz${impact.attemptedQuizCount ? ` (${impact.attemptedQuizCount} quiz đã có bài làm)` : ""} và ${impact.bankCount} câu trong ngân hàng. Câu hỏi, quiz và kết quả vẫn được giữ, nhưng liên kết “Đối chiếu PDF” sẽ mất và không khôi phục được. `
+                          : "Chưa có quiz hoặc câu ngân hàng nào lấy nguồn từ tài liệu này. ")
+                          + "Tệp PDF sẽ bị xóa vĩnh viễn. Nếu chỉ muốn học viên không xem nữa, hãy ẩn tài liệu thay vì xóa.",
+                        label: "Xóa tài liệu",
+                        confirm: async () => { await mutate("/api/upload", "DELETE", { id }, "Đã xóa tài liệu.", "courses"); },
+                      });
                     }}
                     onDeleteQuiz={async (quiz) => {
                       if (confirm(`Xóa quiz "${quiz.title}"?`))
@@ -718,7 +737,14 @@ export default function StudyFlowApp() {
           chapters={selectedCourse.chapters}
           totalQuestions={selectedCourse.bankQuestionCount}
           onClose={() => setShowPracticeBuilder(false)}
-          onComplete={async (quizId, message) => {
+          onComplete={async (quizId, message, mode) => {
+            if (mode === "study") {
+              await refresh("courses");
+              setShowPracticeBuilder(false);
+              showNotice(message);
+              await openQuiz(quizId, "study");
+              return;
+            }
             const [quiz] = await Promise.all([loadQuiz(quizId), refresh("courses")]);
             setShowPracticeBuilder(false);
             setStudyQuiz(null);
