@@ -190,7 +190,7 @@ Schema chi tiết nằm ở `db/schema.ts` và `drizzle/` (migration 0000–0017
 ## 9. Ngoài phạm vi hiện tại
 
 - Learner tự đăng ký hoặc quên mật khẩu qua email.
-- Nhiều Admin hoặc cấp quản lý; phân lớp và gán khóa học theo nhóm Learner.
+- Nhiều Admin và vai trò Manager: **đã thiết kế nhưng hoãn**, xem [ROLES_MANAGER_DESIGN.md](ROLES_MANAGER_DESIGN.md); chưa triển khai. Phân lớp và gán khóa học theo nhóm Learner.
 - Bài học nhiều tầng bên trong chương.
 - Phát triển thêm tính năng flashcard.
 - Video, audio hoặc tài liệu ngoài PDF.

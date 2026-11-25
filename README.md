@@ -251,6 +251,7 @@ Detailed operational guides are currently maintained in Vietnamese.
 | [Quiz review & AI solutions](docs/QUIZ_REVIEW.md) | Bulk approval, proposed answers, and validation rules |
 | [Instant-feedback study](docs/QUIZ_STUDY.md) | Immediate feedback, multiple-answer checks, retries, and session limits |
 | [Notifications](docs/NOTIFICATIONS.md) | User-scoped read state and persistence |
+| [Manager / multi-Admin design](docs/ROLES_MANAGER_DESIGN.md) | Deferred plan: roles, per-Admin scope, flow split and delivery order (not implemented) |
 | [Design system](docs/DESIGN.md) | Identity, typography, themes, and sidebar behavior |
 | [Hosting & local verification](docs/HOSTING.md) | Environment setup and manual verification scenarios |
 
