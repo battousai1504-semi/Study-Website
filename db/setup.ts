@@ -1,8 +1,36 @@
-import { hashPassword } from "./password";
+import { hashPassword, validatePassword } from "./password";
 import type { D1DatabaseLike } from "./runtime";
 
 export const DEFAULT_ADMIN_USERNAME = "minhthu";
-const DEFAULT_ADMIN_PASSWORD = "Thu@03112006";
+
+/**
+ * No administrator password is stored in source. A new installation creates the
+ * administrator only when the operator supplies a bootstrap password; the
+ * account is then forced to change it at first sign-in.
+ */
+function usableBootstrapPassword(password: string | undefined) {
+  return password && !validatePassword(password) ? password : null;
+}
+
+async function insertBootstrapAdmin(db: D1DatabaseLike, password: string) {
+  const now = new Date().toISOString();
+  const hashed = await hashPassword(password);
+  await db.prepare(`
+    INSERT OR IGNORE INTO users (
+      id, email, username, display_name, role, password_hash, password_salt,
+      must_change_password, is_active, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, 'admin', ?, ?, 1, 1, ?, ?)
+  `).bind(
+    crypto.randomUUID(),
+    "minhthu@studyflow.local",
+    DEFAULT_ADMIN_USERNAME,
+    "Minh Thu",
+    hashed.hash,
+    hashed.salt,
+    now,
+    now,
+  ).run();
+}
 
 const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY NOT NULL, email TEXT NOT NULL UNIQUE, username TEXT UNIQUE, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'learner' CHECK(role IN ('admin','learner')), password_hash TEXT, password_salt TEXT, must_change_password INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
@@ -151,7 +179,7 @@ CREATE TABLE IF NOT EXISTS login_rate_limits (
 CREATE INDEX IF NOT EXISTS idx_login_rate_expiry ON login_rate_limits(expires_at);
 `;
 
-export async function prepareDatabase(db: D1DatabaseLike) {
+export async function prepareDatabase(db: D1DatabaseLike, bootstrapAdminPassword?: string) {
   // New additive tables are created after their parent tables below.
   for (const statement of schemaStatements.slice(0, 4)) await db.prepare(statement).run();
   await ensureColumn(db, "users", "username", "TEXT");
@@ -183,48 +211,16 @@ export async function prepareDatabase(db: D1DatabaseLike) {
   const admin = await db.prepare(
     "SELECT id, password_hash AS passwordHash FROM users WHERE username = ?",
   ).bind(DEFAULT_ADMIN_USERNAME).first<{ id: string; passwordHash: string | null }>();
-  if (!admin) {
-    const now = new Date().toISOString();
-    const password = await hashPassword(DEFAULT_ADMIN_PASSWORD);
-    await db.prepare(`
-      INSERT INTO users (id, email, username, display_name, role, password_hash, password_salt,
-                         must_change_password, is_active, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'admin', ?, ?, 0, 1, ?, ?)
-    `).bind(
-      crypto.randomUUID(),
-      "minhthu@studyflow.local",
-      DEFAULT_ADMIN_USERNAME,
-      "Minh Thu",
-      password.hash,
-      password.salt,
-      now,
-      now,
-    ).run();
-  }
+  const initialPassword = usableBootstrapPassword(bootstrapAdminPassword);
+  if (!admin && initialPassword) await insertBootstrapAdmin(db, initialPassword);
   await db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(new Date().toISOString()).run();
   await db.prepare("PRAGMA optimize").run();
 }
 
-export async function ensureDefaultAdmin(db: D1DatabaseLike) {
+export async function ensureDefaultAdmin(db: D1DatabaseLike, bootstrapAdminPassword?: string) {
+  const password = usableBootstrapPassword(bootstrapAdminPassword);
+  if (!password) return;
   const admin = await db.prepare("SELECT id FROM users WHERE username = ?")
     .bind(DEFAULT_ADMIN_USERNAME).first<{ id: string }>();
-  if (admin) return;
-
-  const now = new Date().toISOString();
-  const password = await hashPassword(DEFAULT_ADMIN_PASSWORD);
-  await db.prepare(`
-    INSERT OR IGNORE INTO users (
-      id, email, username, display_name, role, password_hash, password_salt,
-      must_change_password, is_active, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, 'admin', ?, ?, 0, 1, ?, ?)
-  `).bind(
-    crypto.randomUUID(),
-    "minhthu@studyflow.local",
-    DEFAULT_ADMIN_USERNAME,
-    "Minh Thu",
-    password.hash,
-    password.salt,
-    now,
-    now,
-  ).run();
+  if (!admin) await insertBootstrapAdmin(db, password);
 }

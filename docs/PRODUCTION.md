@@ -1,5 +1,15 @@
 # Production StudyFlow — Cloudflare độc lập
 
+## Bảo mật: mật khẩu Admin khởi tạo đã lộ trong lịch sử Git
+
+Trước ngày 25/11/2026, `db/setup.ts` và `scripts/reset-admin.mjs` chứa mật khẩu khởi tạo của tài khoản Admin dưới dạng văn bản thuần, và các commit cũ vẫn còn nó trên GitHub. Mã hiện tại đã bỏ mật khẩu này (mật khẩu chỉ được cung cấp lúc vận hành, tài khoản mới buộc đổi mật khẩu), nhưng **lịch sử Git không tự sạch**.
+
+Việc người chủ dự án cần làm, không thuộc quy trình deploy:
+
+1. Nếu mật khẩu Admin trên production từng trùng với giá trị cũ này, đăng nhập Admin và đổi mật khẩu ngay trong **Cài đặt**. Đổi cả ở mọi nơi khác dùng cùng mật khẩu.
+2. Xem mọi bản triển khai khác (staging, local dùng chung) có dùng lại mật khẩu đó không.
+3. Chỉ viết lại lịch sử Git (`git filter-repo`) khi thực sự cần; nó đổi mã băm commit và đòi force-push, nên cần quyết định riêng và sao lưu trước. Đổi mật khẩu mới là biện pháp bắt buộc.
+
 ## Latest release: Admin workflows — November 23, 2026
 
 The owner explicitly approved deployment, additive migration `0017_admin_workflows.sql`, and the accompanying README/Git synchronization. Production version: **`42a29bc0-3e72-47b1-894b-238950eaac19`**. Previous code version: `fca4e009-5737-4ee1-ae2f-f79add9b54d1`.

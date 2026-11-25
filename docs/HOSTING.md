@@ -36,13 +36,19 @@ npm start
 npm start -- --port 4000
 ```
 
-Lệnh `npm run lint` kiểm tra toàn bộ repository; vẫn còn các lỗi lint cũ ngoài phạm vi đợt sửa luồng quiz. Không xem việc build qua là bằng chứng mọi lỗi lint đã hết.
+Lệnh `npm run lint` kiểm tra toàn bộ repository và hiện không còn lỗi hay cảnh báo (kể từ 25/11/2026); chạy cả lint, `npx tsc --noEmit` và `npm test` trước khi xin duyệt phát hành.
 
 ### Tài khoản và Gemini
 
 Ứng dụng hiện dùng username/password riêng, cookie `studyflow_session` và bảng `sessions`, không phụ thuộc adapter đăng nhập ChatGPT để xác định vai trò trong ứng dụng. Sites vẫn có thể áp dụng một lớp giới hạn truy cập bên ngoài.
 
-Admin bootstrap dùng username `minhthu`; mật khẩu khởi tạo nằm trong `db/setup.ts`. Database đã có tài khoản sẽ giữ mật khẩu hiện tại. Đổi mật khẩu tại Cài đặt trước khi dùng cho người học thật. Không reset/xóa database chỉ để đăng nhập lại.
+Tài khoản Admin có username `minhthu`. **Mã nguồn không chứa mật khẩu Admin.** Database đã có tài khoản giữ nguyên mật khẩu hiện tại. Với database local mới (hoặc khi cần đặt lại tài khoản local), chạy:
+
+```bash
+npm run admin:reset
+```
+
+Lệnh tạo hoặc đặt lại Admin trong D1 local, in một mật khẩu tạm ngẫu nhiên đúng một lần và bắt đổi mật khẩu ở lần đăng nhập đầu. Muốn tự chọn mật khẩu (≥ 8 ký tự, có chữ hoa, chữ thường, chữ số), đặt `STUDYFLOW_ADMIN_PASSWORD='...' npm run admin:reset`. Lệnh chỉ tác động `.wrangler/state`, không bao giờ chạm production. Không reset/xóa database chỉ để đăng nhập lại.
 
 Tạo learner từ Admin, cấp khóa học, đăng nhập learner và đổi mật khẩu lần đầu. Dùng một cửa sổ ẩn danh hoặc trình duyệt khác để kiểm tra hai vai trò cùng lúc.
 

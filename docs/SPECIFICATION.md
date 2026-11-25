@@ -1,228 +1,207 @@
 # Đặc tả sản phẩm StudyFlow
 
-Phiên bản tài liệu: 1.2
+Phiên bản tài liệu: 2.0
 
-Cập nhật: 04/08/2026
+Cập nhật: 25/11/2026 (đồng bộ với mã nguồn sau đợt phát hành Admin workflows 23/11/2026)
 
 ## 1. Tổng quan
 
-StudyFlow là website học tập dành cho một Admin và nhiều Learner. Admin chịu trách nhiệm tạo tài khoản, tổ chức khóa học, tải tài liệu và tạo quiz. Learner đăng nhập bằng tài khoản được cấp, xem tài liệu và làm quiz để ôn tập.
-
-Phiên bản này chủ động giữ cấu trúc đơn giản:
+StudyFlow là website học tập dành cho một Admin và nhiều Learner. Admin chuẩn bị học liệu: tạo tài khoản, tổ chức khóa học, tải PDF, nhập câu hỏi từ PDF vào ngân hàng câu hỏi, duyệt và xuất bản quiz. Learner đăng nhập bằng tài khoản được cấp, đọc tài liệu, làm quiz, ôn tập, xem lại câu sai và theo dõi tiến độ.
 
 ```text
 Khóa học
 ├── Tài liệu PDF
-└── Quiz
+├── Chương → Ngân hàng câu hỏi (câu nguồn)
+├── Quiz (đầy đủ / thủ công / đề luyện tập của Learner)
+└── Flashcard (đang tạm dừng phát triển)
 ```
 
-Chưa triển khai hệ thống chương/bài học nhiều tầng, flashcard, nhiều Admin hoặc cấp quản lý.
+Giao diện hiện bằng tiếng Việt, có theme tối/sáng và thanh bên thu gọn được. Hệ thống không có đăng ký công khai, nhiều Admin hoặc phân cấp quản lý.
 
 ## 2. Mục tiêu
 
-- Cung cấp không gian học tập tối, yên và tập trung.
-- Phân tách rõ cổng đăng nhập Admin và Learner.
-- Không cho phép Learner tự đăng ký.
-- Bảo vệ tài khoản Learner bằng quy trình đổi mật khẩu lần đầu.
-- Giúp Admin đưa một khóa học lên hệ thống trong ít thao tác.
-- Cho Learner mở được PDF và hoàn thành quiz mà không gặp đường dẫn lỗi.
-- Lưu bền vững tài khoản, phiên đăng nhập, khóa học và kết quả quiz.
+- Không gian học tập yên, tập trung, dùng được trên máy tính và điện thoại.
+- Biến PDF môn học thành ngân hàng câu hỏi có thể kiểm chứng: mỗi câu giữ trang nguồn, độ tin cậy, cảnh báo và giải thích gốc.
+- Admin luôn là người duyệt cuối; AI chỉ hỗ trợ và không tự xuất bản.
+- Learner chỉ thấy nội dung được cấp quyền, đáp án thi được chấm ở server.
+- Lịch sử làm bài, tiến độ và báo cáo câu hỏi được bảo toàn khi nội dung thay đổi.
+- Không lưu bí mật (mật khẩu, khóa API) trong mã nguồn hay Git.
 
 ## 3. Vai trò
 
 ### 3.1. Admin
 
-Hệ thống hiện có đúng một tài khoản Admin khởi tạo từ cấu hình nội bộ. Username hoặc gợi ý tài khoản Admin không được điền sẵn hay hiển thị trên giao diện đăng nhập.
+Có đúng một tài khoản Admin (username `minhthu`). Tài khoản này **không có mật khẩu mặc định trong mã nguồn**: người vận hành tạo hoặc đặt lại nó bằng `npm run admin:reset` (local) hoặc cung cấp mật khẩu khởi tạo khi chuẩn bị database mới, và Admin phải đổi mật khẩu ở lần đăng nhập đầu. Trên production, tài khoản đã tồn tại và giữ mật khẩu hiện tại.
 
 Admin được phép:
 
-- Đăng nhập qua cổng Admin.
-- Tạo, sửa, khóa, đặt lại mật khẩu và xóa Learner.
-- Tạo, sửa, ẩn/hiện và xóa khóa học.
-- Upload/xóa PDF trong từng khóa học.
-- Tạo/xóa quiz trong từng khóa học.
-- Xem thử tài liệu và quiz.
+- Quản lý Learner: tạo, sửa họ tên/username, khóa/mở khóa, đặt lại mật khẩu tạm. Không xóa vĩnh viễn Learner; khóa thay thế xóa.
+- Quản lý khóa học: tạo (mặc định ở trạng thái nháp), sửa, xuất bản/ẩn, lưu trữ và khôi phục.
+- Cấp quyền học theo từng Learner, có ngày hết hạn tùy chọn.
+- Tải PDF lên khóa học và bật/tắt hiển thị tài liệu cho Learner.
+- Nhập câu hỏi từ PDF, tạo/sửa quiz, duyệt từng câu hoặc hàng loạt, xuất bản/hủy xuất bản, tạo bản sao khi quiz đã có bài làm.
+- Quản lý ngân hàng câu hỏi: tìm, lọc, đưa vào quiz, xóa mềm và khôi phục câu nguồn.
+- Dùng AI tùy chọn (Gemini) để chuyển trang PDF khó thành chữ, đề xuất lời giải, tạo flashcard.
+- Xem và xử lý báo cáo câu hỏi, đọc thông báo, xem nhật ký quản trị.
 
 ### 3.2. Learner
 
 Learner được phép:
 
-- Đăng nhập qua cổng Learner bằng tài khoản Admin đã cấp.
-- Đổi mật khẩu bắt buộc trong lần đăng nhập đầu tiên.
-- Xem các khóa học đang được xuất bản.
-- Mở tài liệu PDF của khóa học.
-- Làm quiz, nhận điểm và xem đáp án sau khi nộp.
-- Xem lịch sử quiz cá nhân.
+- Đăng nhập, đổi mật khẩu bắt buộc ở lần đầu.
+- Xem khóa học đã xuất bản mà mình được cấp quyền (còn hạn) và mở các tài liệu PDF được hiển thị.
+- Làm quiz đã xuất bản (thi có tính giờ, lưu nháp), nhận điểm và xem đáp án sau khi nộp.
+- Ôn tập không tính điểm với phản hồi tức thì và làm lại các câu sai.
+- Tự tạo đề luyện tập theo chương từ ngân hàng câu hỏi.
+- Xem lại câu sai, tiến độ cá nhân và lịch sử điểm.
+- Báo cáo câu hỏi có vấn đề; ôn flashcard đến hạn (chức năng cũ được giữ nguyên).
 
-Learner không được phép:
-
-- Tự đăng ký tài khoản.
-- Truy cập API quản trị.
-- Xem khóa học đang ở trạng thái nháp.
-- Tạo, sửa hoặc xóa nội dung.
+Learner không được: tự đăng ký, gọi API quản trị, xem khóa học nháp/đã lưu trữ hoặc khóa chưa được cấp, xem đề luyện tập của Learner khác.
 
 ## 4. Yêu cầu chức năng
 
-### FR-01 — Dark mode
+### FR-01 — Giao diện
 
-- Website mặc định mở ở giao diện tối.
-- Người dùng có nút chuyển dark/light.
-- Lựa chọn được lưu trên thiết bị và áp dụng lại khi tải trang.
-- Màu chữ, đường viền và trạng thái phải đủ tương phản ở cả hai theme.
+- Mặc định theme tối, có nút chuyển tối/sáng; lựa chọn lưu trên thiết bị (`localStorage`).
+- Thanh bên thu gọn được; điều hướng bằng URL hash (`#/courses/3/quizzes/12/study`) hỗ trợ Back/Forward và tải lại.
+- Tìm kiếm bằng bàn phím (Ctrl/Cmd+K), hộp thoại thông báo có lọc đã đọc/chưa đọc.
 
-### FR-02 — Đăng nhập
+### FR-02 — Đăng nhập và phiên
 
-- Màn hình đăng nhập có hai lựa chọn rõ ràng: Admin và Learner.
-- Form yêu cầu username và password.
-- Không điền sẵn username và không hiển thị thông tin tài khoản Admin mặc định.
-- Backend kiểm tra đồng thời thông tin đăng nhập, trạng thái tài khoản và vai trò đã chọn.
-- Đăng nhập thành công tạo session cookie `HttpOnly`, `SameSite=Lax`, thời hạn 7 ngày.
-- Đăng xuất hủy session trên D1 và cookie trình duyệt.
+- Một form đăng nhập duy nhất (username + mật khẩu); **vai trò do server xác định sau khi xác thực**, không do người dùng chọn.
+- Thông báo lỗi chung, không tiết lộ username có tồn tại hay không; tài khoản bị khóa không đăng nhập được.
+- Giới hạn tần suất lưu bền vững theo IP (40 lần/10 phút) và theo cặp IP+username (10 lần/10 phút); chỉ lưu giá trị băm.
+- Session cookie `HttpOnly`, `SameSite=Lax`, `Secure` trên HTTPS, thời hạn 7 ngày; token lưu dạng băm SHA-256 trong D1.
+- Khi phiên hết hạn, giao diện mở khung khôi phục phiên mà không làm mất form đang nhập; thao tác thất bại không tự gửi lại.
+- Đăng xuất hủy session trên D1 và cookie.
 
-### FR-03 — Đổi mật khẩu lần đầu
+### FR-03 — Đổi mật khẩu bắt buộc
 
-- Tài khoản Learner mới luôn có cờ `must_change_password`.
-- Sau lần đăng nhập đầu, Learner chỉ được thấy màn đổi mật khẩu.
-- Mật khẩu mới phải dài ít nhất 8 ký tự, có chữ hoa, chữ thường và số.
-- Mật khẩu mới phải khác mật khẩu tạm.
-- Sau khi đổi thành công, cờ bắt buộc được tắt và Learner vào được website.
+- Tài khoản có cờ `must_change_password` (Learner mới/được reset, Admin mới khởi tạo) chỉ thấy màn đổi mật khẩu cho đến khi hoàn tất.
+- Mật khẩu mới dài ít nhất 8 ký tự, có chữ hoa, chữ thường và chữ số, và phải khác mật khẩu tạm.
 
 ### FR-04 — Quản lý Learner
 
-Admin có thể:
+- Tạo Learner với họ tên và username; hệ thống sinh **mật khẩu tạm ngẫu nhiên, duy nhất cho từng tài khoản**, chỉ hiện một lần trong hộp thoại bàn giao, không ghi vào log, audit hay README.
+- Sửa hồ sơ, khóa/mở khóa và đặt lại mật khẩu là ba thao tác riêng. Đặt lại mật khẩu thu hồi mọi session cũ và bắt đổi mật khẩu lần tới; reset không tự mở khóa tài khoản.
+- Username dài 4–32 ký tự, gồm chữ thường, số, `.`, `_`, `-`, và là duy nhất.
+- API chỉ thao tác trên tài khoản vai trò `learner`.
 
-- Tạo Learner bằng họ tên hiển thị và username.
-- Hệ thống cấp mật khẩu tạm `1234567@`.
-- Lưu chính xác thời điểm tạo tài khoản trong `created_at` để phục vụ gói tháng/năm sau này.
-- Sửa họ tên và username.
-- Đặt lại mật khẩu về `1234567@`; thao tác này đăng xuất các session cũ và buộc đổi mật khẩu lần tới.
-- Khóa/mở tài khoản.
-- Xóa tài khoản Learner.
+### FR-05 — Quản lý khóa học và quyền học
 
-Ràng buộc:
-
-- Username dài 4–32 ký tự, chỉ gồm chữ thường, số, `.`, `_`, `-`.
-- Username là duy nhất.
-- API chỉ cho phép thao tác trên tài khoản có vai trò `learner`.
-- Không có endpoint đăng ký công khai.
-
-### FR-05 — Quản lý khóa học
-
-Admin có thể tạo khóa học với:
-
-- Mã khóa học duy nhất.
-- Tên khóa học.
-- Mô tả.
-- Màu nhận diện.
-- Trạng thái `published` hoặc `draft`.
-
-Admin có thể sửa hoặc xóa khóa học. Khi xóa, metadata D1 và các PDF liên quan trên R2 cũng phải được xóa.
-
-Learner chỉ nhìn thấy khóa học `published`.
+- Khóa học có mã duy nhất, tên, mô tả, màu nhận diện, trạng thái `published` hoặc `draft` (mặc định `draft`).
+- Lưu trữ khóa học **có thể khôi phục**: không xóa R2, câu hỏi, quyền học, bài làm, báo cáo hay tiến độ; khóa được khôi phục về trạng thái nháp.
+- Cấp quyền: xem trước thay đổi (cấp/thu hồi/đổi hạn), xác nhận, có kiểm soát đồng thời (phiên bản theo Learner). Hết hạn tính theo giờ Việt Nam.
+- Learner chỉ thấy khóa `published`, chưa lưu trữ và còn quyền học.
 
 ### FR-06 — Tài liệu PDF
 
-- Admin chọn khóa học trước khi upload.
-- Chỉ chấp nhận `application/pdf`.
-- Kích thước tối đa 20 MB.
-- Byte của file được lưu trong R2.
-- D1 lưu id, khóa học, object key, tên, kích thước, MIME type và thời gian tạo.
-- Người đã đăng nhập có thể mở PDF qua endpoint `/api/documents?id=...`.
-- Learner không mở được tài liệu thuộc khóa học nháp.
+- Chỉ nhận `application/pdf`, tối đa 20 MB, kiểm tra tại server.
+- Nội dung lưu trong R2; D1 lưu metadata và cờ hiển thị cho Learner.
+- Tài liệu được mở qua `/api/documents?id=...` sau khi kiểm tra quyền truy cập khóa học.
 
-### FR-07 — Quiz
+### FR-07 — Nhập PDF và ngân hàng câu hỏi
 
-Admin có thể tạo quiz thủ công hoặc tạo tự động từ PDF. Luồng PDF:
+- Việc đọc PDF chạy **trong trình duyệt của Admin**: nhận diện chương, cấu trúc `Câu N`, lựa chọn A–H và đáp án in đậm; giữ trang nguồn, độ tin cậy, cảnh báo và giải thích in trong tài liệu.
+- Gemini là tùy chọn: chuyển trang khó (kể cả ảnh) thành chữ, đề xuất lời giải. Khóa API chỉ nằm ở server; câu do AI đề xuất luôn cần Admin xem và lưu thủ công.
+- Mỗi lần nhập tạo câu nguồn trong ngân hàng của khóa (theo chương) và một quiz nháp chứa các câu đó; câu không chắc chắn bị gắn `needs_review`.
+- Xóa câu nguồn là xóa mềm, khôi phục được; quiz cũ, bài làm, tiến độ và báo cáo giữ liên kết và bản chụp.
 
-- Chọn tài liệu và khoảng trang cần nhập.
-- Hệ thống đọc tiêu đề chương, cấu trúc `Câu N`, các lựa chọn A–H và nhận diện đáp án in đậm.
-- Mỗi câu được lưu vào ngân hàng câu hỏi của khóa học theo chương; đồng thời hệ thống tạo một quiz đầy đủ chứa toàn bộ câu trong phạm vi nhập.
-- Quiz được tạo ở trạng thái nháp; các câu không chắc chắn được gắn cờ cần duyệt.
-- Admin sửa tên, nội dung, lựa chọn, đáp án đúng và giải thích; có thể thêm, xóa, nhân bản và đổi thứ tự câu.
-- Quiz chỉ hiển thị cho Learner sau khi Admin xuất bản.
-- Khi quiz đã có bài làm, nội dung bị khóa; Admin tạo bản sao nháp để chỉnh sửa mà không làm sai lịch sử kết quả.
+### FR-08 — Quiz
 
-Learner có thể:
+- Quiz thuộc ba loại: `full` (từ PDF), `manual` (thủ công) và `practice` (do Learner tự tạo, chỉ chủ sở hữu thấy).
+- Admin sửa nội dung, 2–8 lựa chọn với ít nhất một đáp án đúng, giải thích; thêm, xóa, nhân bản, đổi thứ tự, thêm câu từ ngân hàng (chọn xuyên trang/bộ lọc).
+- Chỉ xuất bản được khi mọi câu đã duyệt và hợp lệ; việc này kiểm tra cả ở UI lẫn API.
+- Quiz đã có bài nộp bị **khóa chỉnh sửa**; Admin tạo bản sao nháp để sửa mà không làm sai lịch sử.
+- Chấm bài ở server: câu nhiều đáp án phải chọn đúng và đủ mới được điểm. Đáp án đúng không gửi cho Learner trước khi nộp.
+- Bài đang làm được lưu nháp theo tài khoản (`course_quiz_drafts`).
 
-- Tự tạo đề luyện tập từ ngân hàng theo một hoặc nhiều chương, số câu và thời gian mong muốn.
-- Chọn đáp án.
-- Nộp bài để server chấm điểm.
-- Xem đáp án đúng và giải thích sau khi nộp.
-- Làm lại quiz.
-- Xem lịch sử điểm gần đây.
+### FR-09 — Ôn tập và tiến độ
 
-Đáp án đúng không được gửi cho giao diện Learner trước khi nộp bài.
+- Chế độ **Ôn tập**: không tính giờ, phản hồi ngay (câu nhiều đáp án có nút kiểm tra), tóm tắt cuối lượt và làm lại riêng câu sai; điểm lượt đầu không đổi.
+- Tiến độ ôn tập đồng bộ lên tài khoản, có checkpoint trên thiết bị khi mất mạng, xử lý xung đột giữa thiết bị bằng lựa chọn rõ ràng; thay đổi câu hỏi/đáp án vô hiệu hóa câu trả lời đã lưu của riêng câu đó.
+- Ôn tập **không phải chế độ thi an toàn**: bộ đáp án được tải về trình duyệt sau khi kiểm tra quyền truy cập.
+- Bảng tiến độ và danh sách câu sai theo từng Learner.
+
+### FR-10 — Báo cáo câu hỏi và thông báo
+
+- Learner báo câu hỏi khi làm bài, ôn tập hoặc xem kết quả; báo cáo lưu bản chụp câu hỏi, thứ tự đáp án và giải thích.
+- Câu bị báo vào danh sách "Cần duyệt" và bị loại khỏi đề luyện tập mới tạo cho đến khi xử lý; duyệt/lưu câu hoặc xác nhận báo cáo sẽ đóng các báo cáo liên quan trong cùng giao dịch.
+- Thông báo cho Admin (bài nộp, báo cáo) và trạng thái đã đọc được lưu theo tài khoản; thông báo được tải khi mở/làm mới dữ liệu, chưa đẩy realtime.
+
+### FR-11 — Nhật ký quản trị
+
+Giao dịch quản trị quan trọng (khóa học, tài khoản, quyền học, xuất bản/hủy xuất bản/xóa quiz) ghi sự kiện cùng giao dịch: người thực hiện, hành động, đối tượng, thời gian; không chứa mật khẩu hay nội dung câu hỏi. Admin xem có lọc và phân trang.
+
+### FR-12 — Flashcard (tạm dừng phát triển)
+
+Admin quản lý thẻ (thêm/sửa/xóa, kéo-thả, AI tạo thẻ); Learner lật thẻ và đánh giá để xếp lịch ôn lặp lại. Chức năng được giữ nguyên nhưng không phát triển thêm.
 
 ## 5. Mô hình dữ liệu
 
-| Bảng | Mục đích |
-|---|---|
-| `users` | Admin/Learner, username, mật khẩu băm, trạng thái đổi mật khẩu và trạng thái hoạt động |
-| `sessions` | Phiên đăng nhập bằng token đã băm và thời hạn |
-| `courses` | Thông tin khóa học và trạng thái xuất bản |
-| `documents` | Metadata PDF và liên kết tới khóa học/R2 |
-| `chapters` | Chương thuộc khóa học dùng để phân loại ngân hàng câu hỏi |
-| `question_bank_items` | Câu hỏi nguồn dùng để sinh các đề luyện tập |
-| `question_bank_options` | Các lựa chọn và đáp án đúng của câu hỏi trong ngân hàng |
-| `course_quizzes` | Quiz thuộc khóa học |
-| `course_questions` | Câu hỏi của quiz |
-| `course_answer_options` | Bốn lựa chọn và cờ đáp án đúng |
-| `course_quiz_attempts` | Điểm và thời gian nộp bài của từng người dùng |
-| `course_quiz_responses` | Lựa chọn ở từng câu trong một lần làm bài |
-| `quiz_import_jobs` | Tiến độ, kết quả và lỗi của một lần tạo quiz từ PDF |
+Schema chi tiết nằm ở `db/schema.ts` và `drizzle/` (migration 0000–0017). Các nhóm bảng chính:
 
-Các bảng cũ của MVP được giữ lại trong schema để tránh xóa dữ liệu ngoài ý muốn, nhưng không còn được giao diện hiện tại sử dụng.
+| Nhóm | Bảng | Mục đích |
+|---|---|---|
+| Tài khoản | `users`, `sessions`, `login_rate_limits`, `user_notification_reads` | Tài khoản, phiên, giới hạn đăng nhập, trạng thái đã đọc thông báo |
+| Khóa học | `courses`, `course_archives`, `chapters`, `documents`, `enrollments`, `learner_access_versions` | Khóa học, lưu trữ, chương, tài liệu, quyền học và phiên bản quyền |
+| Ngân hàng | `question_bank_items`, `question_bank_options`, `question_bank_archives` | Câu nguồn, lựa chọn, xóa mềm |
+| Quiz | `course_quizzes`, `course_questions`, `course_answer_options` | Quiz, câu hỏi và lựa chọn (bản sao nội dung từ ngân hàng) |
+| Bài làm | `course_quiz_attempts`, `course_quiz_responses`, `course_quiz_drafts`, `course_study_progress` | Điểm, câu trả lời, nháp thi, tiến độ ôn tập |
+| Nhập PDF | `quiz_import_jobs`, `quiz_import_ai_batches` | Tiến độ nhập và cache lô AI |
+| Báo cáo | `course_question_reports` | Báo cáo của Learner kèm bản chụp |
+| Quản trị | `admin_audit_events` | Nhật ký quản trị |
+| Flashcard | `flashcards`, `course_flashcards`, `course_flashcard_reviews`, ... | Thẻ và lịch ôn |
+| Cũ (MVP) | `lessons`, `quizzes`, `questions`, `answer_options`, `quiz_attempts`, ... | Giữ lại để không xóa dữ liệu ngoài ý muốn, giao diện hiện tại không dùng |
 
 ## 6. Bảo mật
 
-- Mật khẩu được băm PBKDF2-SHA256 với salt ngẫu nhiên, không lưu plaintext.
-- Token session được băm SHA-256 trước khi lưu D1.
-- Mọi API ghi dữ liệu quản trị gọi `requireAdmin` phía server.
-- Tài khoản bị khóa không thể dùng session cũ hoặc đăng nhập mới.
-- Reset password làm mất hiệu lực mọi session của Learner đó.
-- Thông báo đăng nhập sai không tiết lộ username có tồn tại hay không.
-- File upload được kiểm tra MIME type và kích thước tại server.
+- Mật khẩu băm PBKDF2-SHA256 (100.000 vòng, giới hạn của Workers) với salt ngẫu nhiên; token session băm SHA-256.
+- **Không có mật khẩu mặc định hay khóa API trong mã nguồn.** Khóa Gemini chỉ ở `.dev.vars` (bị Git bỏ qua) hoặc secret của Worker.
+- Mọi API quản trị gọi `requireAdmin`; API người học gọi `requireReadyUser` (chặn tài khoản chưa đổi mật khẩu) và kiểm tra quyền theo khóa học.
+- Tài khoản bị khóa không dùng được session cũ; reset mật khẩu thu hồi mọi session của Learner đó.
+- Mật khẩu tạm dùng nguồn ngẫu nhiên mật mã, chỉ xuất hiện một lần trong phản hồi `no-store`.
+- Tệp tải lên được kiểm tra MIME và kích thước ở server; lỗi quota D1 trả về dưới dạng lỗi dịch vụ tạm thời.
+- Lịch sử Git trước ngày 25/11/2026 từng chứa mật khẩu khởi tạo của Admin; mật khẩu đó phải được xem là đã lộ và cần đổi ở mọi bản triển khai (xem [PRODUCTION.md](PRODUCTION.md)).
 
 ## 7. Lưu trữ và runtime
 
-- D1 lưu dữ liệu quan hệ.
-- R2 lưu nội dung PDF.
-- `localStorage` chỉ lưu lựa chọn dark/light trên thiết bị.
-- Local production chạy bằng Wrangler/Miniflare, không chạy bằng Node ESM thuần.
-- Build đầu ra là Cloudflare Worker-compatible ESM.
+- D1 lưu dữ liệu quan hệ; R2 lưu nội dung PDF; `localStorage` chỉ lưu theme và checkpoint ôn tập/nháp trên thiết bị.
+- Ứng dụng chạy trên Cloudflare Workers qua Vinext; local dùng Wrangler/Miniflare (`npm start`), không chạy Node ESM thuần.
+- Cấu hình production: `wrangler.studyflow.jsonc`; địa chỉ cũ được giữ bằng cầu nối `wrangler.legacy.jsonc`.
+- Phát hành và migration production luôn cần sự đồng ý của chủ dự án cho đúng lần phát hành đó (xem `AGENTS.md`).
 
 ## 8. Tiêu chí nghiệm thu
 
-1. Trang chủ trả HTTP 200, không chuyển sang Not Found khi thao tác trong ứng dụng.
-2. Dark mode là mặc định và nút chuyển theme hoạt động.
-3. Admin đăng nhập được bằng tài khoản mặc định.
-4. Learner không thể tự đăng ký.
-5. Admin tạo/sửa/khóa/reset password/xóa Learner được.
-6. Learner mới bắt buộc đổi mật khẩu ở lần đăng nhập đầu.
-7. Learner đăng nhập lại được bằng mật khẩu mới.
-8. Admin tạo/sửa/xóa khóa học được.
-9. Admin upload/mở/xóa PDF theo khóa học được.
-10. Admin tạo quiz thủ công hoặc từ PDF, phân chương, duyệt/chỉnh sửa/xuất bản; Learner làm quiz và nhận điểm đúng.
-11. Learner tự tạo đề theo chương, số câu, thời gian; chỉ dùng câu đã duyệt thuộc quiz Admin đã xuất bản.
-12. Learner không truy cập được API quản trị hoặc đề cá nhân của learner khác.
-13. Build, TypeScript và test tự động đều pass.
+1. Trang chủ trả HTTP 200 và các route hash khôi phục đúng màn hình sau khi tải lại.
+2. Theme tối mặc định, chuyển theme hoạt động.
+3. Admin đăng nhập được bằng tài khoản đã được người vận hành khởi tạo; mã nguồn không chứa mật khẩu Admin.
+4. Learner không tự đăng ký được; không truy cập được API quản trị hoặc khóa/quiz/đề của người khác.
+5. Admin tạo, sửa, khóa/mở khóa, đặt lại mật khẩu Learner; mật khẩu tạm duy nhất và chỉ hiện một lần.
+6. Learner mới (và Admin mới khởi tạo) buộc đổi mật khẩu ở lần đăng nhập đầu.
+7. Admin tạo, lưu trữ, khôi phục khóa học; cấp quyền học có hạn và xử lý xung đột.
+8. Admin tải, mở, ẩn PDF theo khóa học.
+9. Nhập PDF → ngân hàng → duyệt → xuất bản; không xuất bản được khi còn câu chưa duyệt.
+10. Learner làm quiz, nộp bài và nhận điểm đúng; quiz đã có bài nộp bị khóa chỉnh sửa.
+11. Ôn tập lưu và khôi phục tiến độ, làm lại câu sai; báo cáo câu hỏi tới Admin và được đóng khi câu được duyệt.
+12. Learner tự tạo đề luyện tập từ câu đã duyệt, không dùng câu đang bị báo cáo hoặc đã xóa mềm.
+13. `npm run lint`, `npx tsc --noEmit` và `npm test` đều đạt.
 
 ## 9. Ngoài phạm vi hiện tại
 
 - Learner tự đăng ký hoặc quên mật khẩu qua email.
-- Nhiều Admin hoặc cấp quản lý.
+- Nhiều Admin hoặc cấp quản lý; phân lớp và gán khóa học theo nhóm Learner.
 - Bài học nhiều tầng bên trong chương.
-- Flashcard.
+- Phát triển thêm tính năng flashcard.
 - Video, audio hoặc tài liệu ngoài PDF.
-- OCR cho PDF scan chỉ chứa ảnh.
-- AI tự sáng tác câu hỏi hoặc tự đoán đáp án khi tài liệu không có đáp án.
-- Phân lớp và gán khóa học cho từng nhóm Learner.
+- AI tự sáng tác câu hỏi hoặc tự đoán đáp án mà không qua Admin duyệt.
+- Thông báo realtime/push và hộp thư sự kiện đầy đủ.
+- Thi có giám sát: chế độ ôn tập không bảo vệ đáp án khỏi trình duyệt.
 
 ## 10. Hướng phát triển tiếp theo
 
-1. Bổ sung OCR cho tài liệu scan và các format bảng đáp án phức tạp.
-2. Gán khóa học cho nhóm Learner thay vì hiển thị toàn bộ khóa đang mở.
-3. Thêm trang cài đặt để Admin đổi mật khẩu mặc định.
-4. Thêm quên mật khẩu và audit log.
-5. Thêm dashboard phân tích sau khi đủ dữ liệu thực tế.
-6. Mở rộng mô hình `Manager → Admin → Learner` khi sản phẩm cần nhiều đơn vị vận hành.
+1. Quy trình phát hành tái lập được, diễn tập khôi phục dữ liệu.
+2. Phản hồi chất lượng nội dung chặt hơn từ báo cáo và lỗi của Learner.
+3. Vòng ôn tập xây trên câu sai và tiến độ cá nhân.
+4. Màn hình soạn thảo/quản lý phiên bản câu nguồn trong ngân hàng.
+5. Quên mật khẩu và gán khóa học theo nhóm khi sản phẩm cần mở rộng.

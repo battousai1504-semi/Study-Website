@@ -2,7 +2,7 @@
 
 import { authenticatedFetch as fetch } from "@/app/lib/api-client";
 
-import { useState, useRef, useEffect, useMemo, DragEvent } from "react";
+import { useState, useRef, useEffect, DragEvent } from "react";
 import { extractText } from "unpdf";
 import { reorderVisibleCards } from "@/app/lib/flashcard-order";
 
@@ -27,7 +27,7 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
   onNotice: (msg: string) => void;
 }) {
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
@@ -66,7 +66,18 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
   }
 
   useEffect(() => {
-    loadCards();
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await request<{ flashcards: Flashcard[] }>(`/api/admin/flashcards?courseId=${courseId}`);
+        if (!cancelled) setFlashcards(res.flashcards);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Lỗi tải flashcards");
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [courseId]);
 
   async function handleDelete(id: number) {
@@ -365,14 +376,12 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
     }
   }
 
-  const filteredCards = useMemo(() => {
-    return flashcards.filter(c => {
-      const matchStatus = statusFilter === "all" || c.status === statusFilter;
-      const needle = search.trim().toLowerCase();
-      const matchSearch = !needle || c.front.toLowerCase().includes(needle) || c.back.toLowerCase().includes(needle);
-      return matchStatus && matchSearch;
-    });
-  }, [flashcards, statusFilter, search]);
+  const needle = search.trim().toLowerCase();
+  const filteredCards = flashcards.filter(c => {
+    const matchStatus = statusFilter === "all" || c.status === statusFilter;
+    const matchSearch = !needle || c.front.toLowerCase().includes(needle) || c.back.toLowerCase().includes(needle);
+    return matchStatus && matchSearch;
+  });
 
   const publishedCount = flashcards.filter(c => c.status === "published").length;
   const draftCount = flashcards.filter(c => c.status === "draft").length;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { loadModule } from "./helpers/load-module.mjs";
 
 async function readApp() {
   const files = [
@@ -98,6 +99,7 @@ test("authentication and Admin-owned account lifecycle are server protected", as
     readFile(new URL("../db/setup.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
   ]);
+  assert.match(authz, /requireAdmin/);
   assert.match(login, /verifyPassword/);
   assert.match(changePassword, /must_change_password = 0/);
   assert.match(passwordCrypto, /const ITERATIONS = 100_000/);
@@ -278,4 +280,32 @@ test("v1.5 tracks progress, resumes drafts and creates focused wrong-answer quiz
   assert.match(packageJson, /"prestart": "npm run prepare:local-db"/);
   assert.match(localSetup, /d1[\s\S]*execute[\s\S]*--local/);
   assert.match(localSchema, /CREATE TABLE IF NOT EXISTS course_quiz_drafts/);
+});
+
+test("no administrator password or default credential is stored in source", async () => {
+  const [setup, reset, pkg] = await Promise.all([
+    readFile(new URL("../db/setup.ts", import.meta.url), "utf8"),
+    readFile(new URL("../scripts/reset-admin.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ]);
+  assert.doesNotMatch(setup, /DEFAULT_ADMIN_PASSWORD|Thu@\d/);
+  assert.doesNotMatch(reset, /hashPassword\("/);
+  assert.match(setup, /must_change_password,[\s\S]*?VALUES \(\?, \?, \?, \?, 'admin', \?, \?, 1, 1/);
+  assert.match(setup, /validatePassword/);
+  assert.match(reset, /STUDYFLOW_ADMIN_PASSWORD/);
+  const parsed = JSON.parse(pkg);
+  assert.equal(parsed.name, "studyflow");
+  assert.equal(parsed.dependencies["@cloudflare/workerd-linux-64"], undefined);
+  assert.ok(parsed.optionalDependencies["@cloudflare/workerd-linux-64"]);
+});
+
+test("local admin reset script hashes passwords compatibly with login verification", async () => {
+  const { hashPassword: scriptHash, validatePassword: scriptPolicy } = await import("../scripts/reset-admin.mjs");
+  const { verifyPassword, validatePassword } = await loadModule(new URL("../db/password.ts", import.meta.url));
+  const { hash, salt } = scriptHash("Sf9!ExamplePass1");
+  assert.equal(await verifyPassword("Sf9!ExamplePass1", salt, hash), true);
+  assert.equal(await verifyPassword("Sf9!ExamplePass2", salt, hash), false);
+  for (const candidate of ["short1A", "alllowercase1", "ALLUPPERCASE1", "NoDigitsHere", "Valid-Passw0rd"]) {
+    assert.equal(scriptPolicy(candidate), validatePassword(candidate), candidate);
+  }
 });

@@ -28,31 +28,28 @@ export default function FlashcardPlayer({ courseId, onBack, onNotice }: {
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [completed, setCompleted] = useState(false);
 
-  async function loadCards() {
-    try {
-      setBusy(true);
-      const res = await request<{ flashcards: Flashcard[] }>(`/api/learner/flashcards?courseId=${courseId}`);
-      // Lọc ra những thẻ đến hạn (nextReviewAt <= now hoặc chưa từng ôn)
-      const now = new Date();
-      const due = res.flashcards.filter(fc => {
-        if (!fc.nextReviewAt) return true;
-        return new Date(fc.nextReviewAt) <= now;
-      });
-      setFlashcards(due);
-      if (due.length === 0) setCompleted(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Lỗi tải flashcards");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   useEffect(() => {
-    loadCards();
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await request<{ flashcards: Flashcard[] }>(`/api/learner/flashcards?courseId=${courseId}`);
+        // Giữ các thẻ đến hạn (nextReviewAt <= now hoặc chưa từng ôn)
+        const now = new Date();
+        const due = res.flashcards.filter(fc => !fc.nextReviewAt || new Date(fc.nextReviewAt) <= now);
+        if (cancelled) return;
+        setFlashcards(due);
+        if (due.length === 0) setCompleted(true);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Lỗi tải flashcards");
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [courseId]);
 
   async function submitReview(difficulty: "again" | "hard" | "good" | "easy") {

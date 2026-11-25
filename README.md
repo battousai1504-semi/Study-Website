@@ -118,7 +118,7 @@ PDF text parsing runs in the administrator's browser. Optional AI extraction sen
 ### Requirements
 
 - **Node.js 22.13 or newer** and npm.
-- **Linux x64**, including an appropriate WSL2 environment, is the tested development setup. The project currently includes a Linux x64 `workerd` dependency.
+- **Linux x64**, including an appropriate WSL2 environment, is the tested development setup. The Linux x64 `workerd` binary is an *optional* dependency: other platforms install without errors and use the `workerd` that Wrangler resolves for their own platform (not yet verified by this project).
 - A Gemini API key only if you want to use AI features.
 
 ### Run locally
@@ -153,7 +153,10 @@ Local D1 and R2 state lives in **`.wrangler/`**. Preserve this directory to reta
 
 StudyFlow currently uses a **single administrator / multiple learners** model. Public self-registration is disabled. Administrators provision learner accounts, grant course access, and manage account status; learners must change their temporary password on first sign-in.
 
-Administrative bootstrap and reset routines live in [`db/setup.ts`](db/setup.ts) and [`scripts/reset-admin.mjs`](scripts/reset-admin.mjs). Review these operator routines and replace bundled credential defaults before exposing a new installation. No public demo credentials are provided here.
+The source contains **no administrator password**. To create or reset the local Admin (username `minhthu`), run `npm run admin:reset`: it prints a random temporary password once and requires a change at first sign-in. Set `STUDYFLOW_ADMIN_PASSWORD` to choose your own. The routine only touches local D1 under `.wrangler/`. Bootstrap code lives in [`db/setup.ts`](db/setup.ts) and [`scripts/reset-admin.mjs`](scripts/reset-admin.mjs). No public demo credentials are provided here.
+
+> [!WARNING]
+> Earlier Git history contained the initial Admin password. Treat it as exposed and change it anywhere it was used; see the [production runbook](docs/PRODUCTION.md).
 
 ### Enable AI assistance
 
@@ -181,7 +184,8 @@ For the complete extraction and review workflows, see [PDF imports](docs/PDF_IMP
 | `npm start` | Prepare local D1 and run the built app locally |
 | `npm test` | Audit database indexes, build, and run regression tests |
 | `npx tsc --noEmit` | Check TypeScript types |
-| `npm run lint` | Run ESLint |
+| `npm run lint` | Run ESLint (currently clean) |
+| `npm run admin:reset` | Create or reset the **local** Admin with a temporary password |
 | `npm run check:release` | Test/type-check and dry-run the production build without publishing |
 | `npm run db:audit` | Check foreign-key index coverage in bootstrap schemas |
 | `npm run db:usage` | Read production D1 query insights; requires Cloudflare authentication |
