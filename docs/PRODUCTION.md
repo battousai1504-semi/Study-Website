@@ -10,6 +10,16 @@ Việc người chủ dự án cần làm, không thuộc quy trình deploy:
 2. Xem mọi bản triển khai khác (staging, local dùng chung) có dùng lại mật khẩu đó không.
 3. Chỉ viết lại lịch sử Git (`git filter-repo`) khi thực sự cần; nó đổi mã băm commit và đòi force-push, nên cần quyết định riêng và sao lưu trước. Đổi mật khẩu mới là biện pháp bắt buộc.
 
+## Latest release: editor safety, PDF delete warning, practice modes — November 25, 2026
+
+The owner explicitly approved building, testing and deploying this release in the request of November 25, 2026 (no migration, no Git push included). Production version: **`97312a76-9cb7-4320-89fc-03b2f28b1a55`**. Previous code version (rollback target): `42a29bc0-3e72-47b1-894b-238950eaac19`.
+
+- Changes: unsaved-edit guard for the quiz editor (F17), document-delete impact dialog backed by `GET /api/upload?id=` (F09), clearer scored/unscored labels (F21/F24), scored-or-study choice with real eligible counts in the practice builder (F26). Details and test evidence: [workflow audit, section “Cập nhật ngày 25/11/2026”](WORKFLOW_AUDIT_2026-11-16.md).
+- **No migration; D1 and R2 untouched.** The deploy output listed the same D1 (`studyflow-d1`), R2 (`site-creator-r2`), Images binding and Gemini variables as `wrangler.studyflow.jsonc`, and Singapore placement was confirmed afterwards.
+- Release gate: `npm run check:release` passed (164 regressions, DB audit, production-config build, TypeScript, deploy dry-run); lint clean. 26 checks passed in headless Chrome against a temporary local Worker/D1 with synthetic data (desktop and 390px).
+- Post-deploy: homepage 200 on both hosts with `cf-placement: remote-SIN`; six client assets byte-identical to the build; legacy host serves the same page and assets through the proxy; unauthenticated requests to the new and existing Admin/learner routes return 401; `/api/auth/login` rejects an empty body with 400. No authenticated production action was performed.
+- Rollback: redeploy the previous version (`npx wrangler rollback 42a29bc0-3e72-47b1-894b-238950eaac19 --config dist/server/wrangler.json`, or from the Dashboard). The change is code-only, so no data needs reverting.
+
 ## Latest release: Admin workflows — November 23, 2026
 
 The owner explicitly approved deployment, additive migration `0017_admin_workflows.sql`, and the accompanying README/Git synchronization. Production version: **`42a29bc0-3e72-47b1-894b-238950eaac19`**. Previous code version: `fca4e009-5737-4ee1-ae2f-f79add9b54d1`.

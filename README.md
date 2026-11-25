@@ -71,6 +71,12 @@ Removal is reversible. Existing quizzes, attempts, scores, study progress, and r
 
 **Released on November 17, 2026, after owner approval.** The additive migration `0016_question_bank_archives.sql` is applied to this production installation. Other installations must inspect their schema before applying it. See [bank management](docs/QUESTION_BANK_MANAGEMENT.md) for behavior, local review steps, verification, and release details. The November 23 repository synchronization includes this previously deployed feature.
 
+### Editor safety and study-mode polish — released November 25, 2026
+
+The quiz editor now warns before any way of leaving with unsaved edits (menu, Back button, another course or quiz, browser Back/Forward, reload or closing the tab). Deleting a course PDF shows which quizzes and bank sources cite it before you confirm. Quiz buttons read **Làm bài có điểm** and **Ôn tập (không tính điểm)**, and the learner practice builder lets you choose scored or study mode and shows how many eligible questions your chapter selection really contains.
+
+**Released on November 25, 2026 after owner approval; no database migration.** Production version `97312a76-9cb7-4320-89fc-03b2f28b1a55`. Verification: **164 regression tests**, TypeScript, lint (now clean), deploy dry-run, **26 headless-Chrome checks** against a temporary local Worker with synthetic data, and public HTTP/asset checks on both hosts. See the [workflow audit update](docs/WORKFLOW_AUDIT_2026-11-16.md) and the [release record](docs/PRODUCTION.md).
+
 ### Admin workflows — released November 23, 2026
 
 The Admin workspace simplifies login, adds recoverable course archiving, separates learner profile/lock/reset actions, generates unique temporary credentials, previews course-access changes with conflict protection, and improves keyboard search, navigation, notifications, report retries, and the Admin audit log. Unsaved forms remain visible when an expired session is recovered; failed mutations require an explicit retry.
