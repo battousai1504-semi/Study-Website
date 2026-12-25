@@ -33,7 +33,7 @@ Course PDF → Parse & inspect → Optional AI assistance → Review → Publish
 
 ## Version 3.0 — released December 25, 2026
 
-A large rework that follows the [3.0 specification](docs/SPECIFICATION_V3_DRAFT.md). Release evidence and rollback steps are in the [production runbook](docs/PRODUCTION.md).
+A large rework that follows the [3.0 specification](docs/SPECIFICATION_V3_DRAFT.md). Production version `783d6556-cafd-457f-a511-271ae9ba94fe`. Release evidence and rollback steps are in the [production runbook](docs/PRODUCTION.md).
 
 - **Everyone studies and creates.** Each approved person has their own courses, shared with nobody (default), with chosen people, or with everyone. The site owner studies with the same account.
 - **Self-service accounts.** Friends request an account with Google or a password, and the site owner approves it.

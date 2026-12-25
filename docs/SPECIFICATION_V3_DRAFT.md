@@ -227,7 +227,7 @@ Hướng đã chọn là giữ phần lõi và dữ liệu cũ, sửa các lỗi
 
 Theo đặc tả này, một số mục trong danh sách rà soát R01 đến R109 không cần làm nữa: R30 (giấu đáp án), R54 và R55 (ngày hết hạn và hộp cấp quyền), R62 (nhật ký quản trị), R63 (xem chi tiết bài làm của học viên). Các mục về thẻ ghi nhớ được hoãn cùng tính năng đó.
 
-Thứ tự thực hiện (giai đoạn 1 và 2 đã xong trên máy ngày 25/12/2026, chưa phát hành):
+Thứ tự thực hiện (giai đoạn 1 và 2 đã xong trên máy ngày 25/12/2026 và đã phát hành cùng ngày):
 
 1. **Giai đoạn 1, học được và không mất bài:** các lỗi ở Đợt 1 của danh sách rà soát, YC-01, và cập nhật thư viện bảo mật.
 2. **Giai đoạn 2, làm lại các màn chính:** khóa học, tạo quiz từ PDF, soạn quiz, trang chủ, chia sẻ cho bạn.

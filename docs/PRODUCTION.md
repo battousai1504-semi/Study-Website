@@ -10,7 +10,19 @@ Việc người chủ dự án cần làm, không thuộc quy trình deploy:
 2. Xem mọi bản triển khai khác (staging, local dùng chung) có dùng lại mật khẩu đó không.
 3. Chỉ viết lại lịch sử Git (`git filter-repo`) khi thực sự cần; nó đổi mã băm commit và đòi force-push, nên cần quyết định riêng và sao lưu trước. Đổi mật khẩu mới là biện pháp bắt buộc.
 
-## Latest release: editor safety, PDF delete warning, practice modes — November 25, 2026
+## Latest release: StudyFlow 3.0 — December 25, 2026
+
+The owner approved the Git push, deployment and migration for this release on December 25, 2026. Production version: **`783d6556-cafd-457f-a511-271ae9ba94fe`**. Previous code version: `97312a76-9cb7-4320-89fc-03b2f28b1a55`.
+
+- Changes: per-person courses and sharing, self sign-up with approval, rebuilt main screens, result and draft fixes, one-key AI. See the [3.0 specification](SPECIFICATION_V3_DRAFT.md) and the [review status table](REVIEW_2026-12-04.md).
+- **Backup:** `.wrangler/backups/studyflow-before-v3-release-2026-12-25.sql` and its portable copy (Git ignored, mode 600). Restore check passed with zero foreign-key violations. D1 Time Travel bookmark taken just before the migration: `000001d6-00000000-0000514c-88cc78ef12075ebafbb01bbcec295fe0`.
+- **Migration:** only `0018_ownership_sharing_signup.sql`, rehearsed first on the restored backup. Row counts were identical before and after: 9 accounts, 10 courses, 97 quizzes, 8,164 questions, 21 attempts, 1,975 responses, 22 enrolments, 31 drafts. All 10 courses became `selected`, so the same people keep access. No enrolment had an expiry date, so none was removed.
+- **Checks before release:** 173 regression tests, database audit, TypeScript, lint, production build and dry run. The production build was also opened locally on a copy of the production data, as the owner and as a friend, with no errors; the copy was then deleted.
+- **AI:** five real questions solved with `gemini-4-hydrogen` matched the stored answers, and one synthetic scanned page was read correctly, all from the local machine. Google returned 503 for two of the first five calls, so Gemini calls are now retried up to three times. AI was **not** called on production.
+- **After release:** both hosts return 200 from Singapore with 8 of 8 page assets identical to the build; routes that need an account return 401 without one. No production account was signed in to.
+- **Rollback:** `npx wrangler rollback 97312a76-9cb7-4320-89fc-03b2f28b1a55 --config wrangler.studyflow.jsonc`. The older code can read the migrated tables, but it **ignores account approval**: before rolling back, lock (`is_active = 0`) every account whose `approval` is not `approved`. Do not restore the backup over newer study results just to roll back code.
+
+## Previous release: editor safety, PDF delete warning, practice modes — November 25, 2026
 
 The owner explicitly approved building, testing and deploying this release in the request of November 25, 2026 (no migration, no Git push included). Production version: **`97312a76-9cb7-4320-89fc-03b2f28b1a55`**. Previous code version (rollback target): `42a29bc0-3e72-47b1-894b-238950eaac19`.
 
@@ -20,7 +32,7 @@ The owner explicitly approved building, testing and deploying this release in th
 - Post-deploy: homepage 200 on both hosts with `cf-placement: remote-SIN`; six client assets byte-identical to the build; legacy host serves the same page and assets through the proxy; unauthenticated requests to the new and existing Admin/learner routes return 401; `/api/auth/login` rejects an empty body with 400. No authenticated production action was performed.
 - Rollback: redeploy the previous version (`npx wrangler rollback 42a29bc0-3e72-47b1-894b-238950eaac19 --config dist/server/wrangler.json`, or from the Dashboard). The change is code-only, so no data needs reverting.
 
-## Latest release: Admin workflows — November 23, 2026
+## Previous release: Admin workflows — November 23, 2026
 
 The owner explicitly approved deployment, additive migration `0017_admin_workflows.sql`, and the accompanying README/Git synchronization. Production version: **`42a29bc0-3e72-47b1-894b-238950eaac19`**. Previous code version: `fca4e009-5737-4ee1-ae2f-f79add9b54d1`.
 
@@ -55,7 +67,7 @@ Cấu hình này chỉ chứa tên/ID tài nguyên, không chứa secret. `keep_
 
 ## Cấu hình AI production
 
-> Áp dụng từ bản phát hành kế tiếp (chưa deploy tính đến 25/12/2026). Bản đang chạy vẫn dùng `GEMINI_PROVIDER=google` và `gemini-3.1-flash-lite`.
+Hiện production dùng `GEMINI_API_KEY` có sẵn, nên model là `gemini-4-hydrogen` (chủ web chọn gói miễn phí ngày 25/12/2026).
 
 Worker chỉ cần một secret: `ANTHROPIC_API_KEY` (dùng `claude-opus-5-6`) hoặc `GEMINI_API_KEY` (dùng `gemini-4-hydrogen`). Có cả hai thì Claude được chọn. `AI_MODEL` là tùy chọn. `wrangler.studyflow.jsonc` không còn biến `GEMINI_*`; vì `keep_vars: true`, các biến cũ có thể còn trên Dashboard nhưng code không đọc nữa.
 
