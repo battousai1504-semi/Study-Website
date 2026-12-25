@@ -48,3 +48,6 @@ next-env.d.ts
 /work/
 .dev.vars
 wrangler.production.jsonc
+
+# graphify knowledge graph (generated locally)
+/graphify-out/

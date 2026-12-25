@@ -243,11 +243,11 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
   }
 
   const prompt = cleanText(question.prompt);
-  if (correctIndices.length > 1) warnings.push("Có nhiều lựa chọn được đánh dấu đúng; Admin cần xác nhận câu nhiều đáp án.");
+  if (correctIndices.length > 1) warnings.push("Có nhiều lựa chọn được đánh dấu đúng; hãy xác nhận đây là câu nhiều đáp án.");
   if (question.explicitAnswers && explicitIndices.length !== question.explicitAnswers.length) warnings.push("Ký hiệu đáp án không khớp các lựa chọn.");
   if (explicitIndices.length && boldCandidates.length && [...explicitIndices].sort().join() !== [...boldCandidates].sort().join()) warnings.push("Đáp án ghi rõ và định dạng in đậm không trùng nhau.");
-  if (!prompt) warnings.push("Chưa nhận diện được nội dung câu hỏi; Admin cần dò lại từ tài liệu.");
-  if (originalOptions.length < 2) warnings.push(`Chỉ nhận diện ${originalOptions.length} lựa chọn; Admin cần bổ sung đáp án.`);
+  if (!prompt) warnings.push("Chưa nhận diện được nội dung câu hỏi; hãy dò lại từ tài liệu.");
+  if (originalOptions.length < 2) warnings.push(`Chỉ nhận diện ${originalOptions.length} lựa chọn; hãy bổ sung đáp án.`);
   else if (originalOptions.length !== 4) warnings.push(`Nhận diện ${originalOptions.length} lựa chọn thay vì 4.`);
   if (originalOptions.some((option) => !cleanText(option.content))) warnings.push("Có lựa chọn chưa nhận diện được nội dung.");
   if (correctIndices.length === 0) {

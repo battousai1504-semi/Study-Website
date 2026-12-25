@@ -1,0 +1,22 @@
+# graphify: keep the graph focused on StudyFlow's real source and docs.
+# .gitignore is already honoured (node_modules, dist, .wrangler, .dev.vars, ...).
+
+# Generated / duplicated database schema. db/schema.ts is the source of truth;
+# migrations and dumps re-declare every table and split each one into several nodes.
+drizzle/
+scripts/local-schema.sql
+scripts/remote-schema.sql
+
+# Dependency and tool manifests: they turn "react", "next", ... into fake hubs.
+package.json
+package-lock.json
+tsconfig.json
+.openai/
+
+# Static assets and styles carry no relationships worth graphing.
+public/
+*.css
+
+# Graph output and local QA artefacts.
+graphify-out/
+backups/

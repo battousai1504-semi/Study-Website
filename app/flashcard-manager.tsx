@@ -640,7 +640,7 @@ export default function FlashcardManager({ courseId, onBack, onNotice }: {
             <div className="modal-head">
               <div>
                 <span className="eyebrow">TRÍ TUỆ NHÂN TẠO</span>
-                <h2>Tạo Flashcard bằng Gemini AI</h2>
+                <h2>Tạo Flashcard bằng AI</h2>
               </div>
               <button type="button" onClick={() => setShowAiModal(false)}>×</button>
             </div>

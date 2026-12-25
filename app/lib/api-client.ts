@@ -8,7 +8,12 @@ export class ApiError extends Error {
 }
 
 export async function authenticatedFetch(url: string, init?: RequestInit) {
-  const response = await globalThis.fetch(url, init);
+  let response: Response;
+  try { response = await globalThis.fetch(url, init); }
+  catch (caught) {
+    if (init?.signal?.aborted) throw caught;
+    throw new ApiError("Chưa kết nối được. Hãy kiểm tra mạng rồi thử lại.", 0, "NETWORK");
+  }
   if (response.status === 401 && !url.startsWith("/api/auth/") && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("studyflow:session-expired"));
   return response;
 }

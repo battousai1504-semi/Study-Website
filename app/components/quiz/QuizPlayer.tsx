@@ -4,74 +4,85 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Quiz, QuizDraft } from "@/app/types";
 import { api, ApiError } from "@/app/lib/api-client";
 import { createDraftSaveQueue } from "@/app/lib/draft-save";
+import { countAnswered, formatClock, newAttemptId, secondsUntil, startExam } from "@/app/lib/exam-session";
 import QuestionReportButton, { useQuestionReports } from "./QuestionReportButton";
 
 type SubmitResult = {
   score: number;
   total: number;
-  responses: { questionId: number; correctIndices: number[]; isCorrect: boolean }[];
+  responses: { questionId: number; correctIndices: number[]; isCorrect: boolean; explanation: string }[];
+};
+type Snapshot = {
+  quizId: number; attemptId: string; answers: Record<number, number[]>; flaggedQuestionIds: number[];
+  currentIndex: number; secondsLeft: number | null;
 };
 
+/** Mount with key={quiz.id}: every quiz needs its own answers, clock and attempt id. */
 export default function QuizPlayer({
   quiz,
   initialDraft,
   onBack,
   onComplete,
+  onEditQuestion,
 }: {
   quiz: Quiz;
   initialDraft: QuizDraft | null;
   onBack: () => void;
   onComplete: () => Promise<void>;
+  onEditQuestion?: (questionId: number) => void;
 }) {
   const { reports, reported } = useQuestionReports(quiz.questions);
-  const initialAnswers = initialDraft?.answers ?? {};
-  const [answers, setAnswers] = useState<Record<number, number[]>>(initialAnswers);
-  const answersRef = useRef<Record<number, number[]>>(initialAnswers);
+  const [start] = useState(() => startExam(quiz, initialDraft));
+  const [answers, setAnswers] = useState<Record<number, number[]>>(start.answers);
+  const answersRef = useRef<Record<number, number[]>>(start.answers);
+  const attemptIdRef = useRef(start.attemptId);
   const submittedRef = useRef(false);
-  const initialIndex = Math.min(Math.max(initialDraft?.currentIndex ?? 0, 0), Math.max(quiz.questions.length - 1, 0));
-  const [currentIndex, setCurrentIndex] = useState(initialIndex);
-  const currentIndexRef = useRef(initialIndex);
-  const initialFlags = new Set(initialDraft?.flaggedQuestionIds ?? []);
-  const [flaggedQuestions, setFlaggedQuestions] = useState<Set<number>>(initialFlags);
-  const flaggedQuestionsRef = useRef(initialFlags);
+  const [currentIndex, setCurrentIndex] = useState(start.index);
+  const currentIndexRef = useRef(start.index);
+  const [flaggedQuestions, setFlaggedQuestions] = useState<Set<number>>(() => new Set(start.flags));
+  const flaggedQuestionsRef = useRef(new Set(start.flags));
   const [result, setResult] = useState<SubmitResult | null>(null);
+  const [onlyWrong, setOnlyWrong] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const initialSeconds = quiz.durationMinutes ? Math.max(0, initialDraft?.secondsLeft ?? quiz.durationMinutes * 60) : 0;
-  const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
-  const secondsLeftRef = useRef(initialSeconds);
+  // The clock runs only while the quiz is open; leaving saves the seconds that are left.
+  const [run, setRun] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(start.secondsLeft);
+  const secondsLeftRef = useRef(start.secondsLeft);
   const [saveError, setSaveError] = useState("");
   const quotaPausedRef = useRef(false);
-  const draftQueue = useMemo(() => createDraftSaveQueue(async (snapshot: {
-    quizId: number; answers: Record<number, number[]>; flaggedQuestionIds: number[];
-    currentIndex: number; secondsLeft: number | null;
-  }) => api("/api/quiz-drafts", {
+  const hasDraftRef = useRef(Boolean(initialDraft));
+  const draftQueue = useMemo(() => createDraftSaveQueue(async (snapshot: Snapshot) => api("/api/quiz-drafts", {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...snapshot, clientUpdatedAt: new Date().toISOString() }),
+    body: JSON.stringify(snapshot),
     keepalive: true,
     signal: AbortSignal.timeout(15_000),
   })), []);
 
   const persistDraft = useCallback(async () => {
-    if (submittedRef.current) return;
+    if (submittedRef.current) return true;
+    // Looking at a quiz without answering must not list it as unfinished work.
+    if (!hasDraftRef.current && !countAnswered(answersRef.current) && !flaggedQuestionsRef.current.size) return true;
     if (quotaPausedRef.current) return false;
     try {
       await draftQueue.save(() => ({
-          quizId: quiz.id,
-          answers: answersRef.current,
-          flaggedQuestionIds: [...flaggedQuestionsRef.current],
-          currentIndex: currentIndexRef.current,
-          secondsLeft: quiz.durationMinutes ? secondsLeftRef.current : null,
+        quizId: quiz.id,
+        attemptId: attemptIdRef.current,
+        answers: answersRef.current,
+        flaggedQuestionIds: [...flaggedQuestionsRef.current],
+        currentIndex: currentIndexRef.current,
+        secondsLeft: secondsLeftRef.current,
       }));
+      hasDraftRef.current = true;
       setSaveError("");
       return true;
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "DATABASE_DAILY_LIMIT") quotaPausedRef.current = true;
-      setSaveError(caught instanceof Error ? caught.message : "Chưa lưu được bản nháp. Vui lòng giữ trang này mở và thử lại.");
+      setSaveError(caught instanceof Error ? caught.message : "Hãy giữ trang này mở và thử lại.");
       return false;
     }
-  }, [draftQueue, quiz.durationMinutes, quiz.id]);
+  }, [draftQueue, quiz.id]);
 
   const submit = useCallback(async () => {
     if (submittedRef.current) return;
@@ -86,14 +97,16 @@ export default function QuizPlayer({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           quizId: quiz.id,
-          answers: quiz.questions.map((question) => ({
-            questionId: question.id,
-            optionIndices: answersRef.current[question.id] ?? [],
-          })),
+          attemptId: attemptIdRef.current,
+          questionIds: quiz.questions.map((question) => question.id),
+          answers: quiz.questions.filter((question) => answersRef.current[question.id]?.length)
+            .map((question) => ({ questionId: question.id, optionIndices: answersRef.current[question.id] })),
         }),
       });
       setResult(payload);
-      await onComplete();
+      window.scrollTo(0, 0);
+      // The attempt is stored; a failed refresh of the course list is not a failed submission.
+      void onComplete().catch(() => undefined);
     } catch (caught) {
       submittedRef.current = false;
       setError(caught instanceof Error ? caught.message : "Không thể nộp bài.");
@@ -116,22 +129,39 @@ export default function QuizPlayer({
     return () => window.clearInterval(heartbeat);
   }, [persistDraft, result]);
 
-  // Countdown timer
+  // An answer chosen right before closing the tab, switching apps or using the menu must be saved too.
   useEffect(() => {
-    if (!quiz.durationMinutes || result) return;
-    const timer = window.setInterval(() => setSecondsLeft((current) => {
-      if (current <= 1) {
-        window.clearInterval(timer);
-        secondsLeftRef.current = 0;
-        queueMicrotask(() => void submit());
-        return 0;
-      }
-      const next = current - 1;
-      secondsLeftRef.current = next;
-      return next;
-    }), 1000);
-    return () => window.clearInterval(timer);
-  }, [quiz.durationMinutes, result, submit]);
+    const save = () => { void persistDraft(); };
+    const hidden = () => { if (document.visibilityState === "hidden") save(); };
+    window.addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      document.removeEventListener("visibilitychange", hidden);
+      save();
+    };
+  }, [persistDraft]);
+
+  // Countdown to a fixed moment, recalculated when the tab becomes visible again.
+  useEffect(() => {
+    const available = secondsLeftRef.current;
+    // Without a limit, or when a saved attempt already ran out, nothing is submitted automatically.
+    if (result || available === null || available <= 0) return;
+    const deadline = Date.now() + available * 1000;
+    const tick = () => {
+      const left = secondsUntil(deadline);
+      secondsLeftRef.current = left;
+      setSecondsLeft(left);
+      if (left > 0) return;
+      stop();
+      void submit();
+    };
+    const timer = window.setInterval(tick, 500);
+    const visible = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", visible);
+    const stop = () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
+    return stop;
+  }, [result, run, submit]);
 
   function chooseAnswer(questionId: number, optionIndex: number) {
     const question = quiz.questions.find((q) => q.id === questionId);
@@ -167,25 +197,29 @@ export default function QuizPlayer({
   }
 
   function requestSubmit() {
-    const unanswered = quiz.questions.length - Object.keys(answersRef.current).length;
+    const unanswered = quiz.questions.length - countAnswered(answersRef.current);
     if (unanswered > 0 && !window.confirm(`Bạn còn ${unanswered} câu chưa trả lời. Bạn vẫn muốn nộp bài?`)) return;
     void submit();
   }
 
   function restartQuiz() {
     answersRef.current = {};
+    attemptIdRef.current = newAttemptId();
     submittedRef.current = false;
+    hasDraftRef.current = false;
     setAnswers({});
     const emptyFlags = new Set<number>();
     flaggedQuestionsRef.current = emptyFlags;
     setFlaggedQuestions(emptyFlags);
     currentIndexRef.current = 0;
     setCurrentIndex(0);
-    const resetSeconds = Math.max(0, quiz.durationMinutes * 60);
-    secondsLeftRef.current = resetSeconds;
-    setSecondsLeft(resetSeconds);
+    const limit = quiz.durationMinutes ? quiz.durationMinutes * 60 : null;
+    secondsLeftRef.current = limit;
+    setSecondsLeft(limit);
     setResult(null);
+    setOnlyWrong(false);
     setError("");
+    setRun((value) => value + 1);
     void api("/api/quiz-drafts", {
       method: "DELETE",
       headers: { "content-type": "application/json" },
@@ -194,65 +228,67 @@ export default function QuizPlayer({
   }
 
   // ── Result view ───────────────────────────────────────────────────────────────
-  if (result) return (
-    <>
-      <button className="back-button" onClick={onBack}>← Trở về khóa học</button>
-      <section className="quiz-result">
-        <div className="result-score">
-          <strong>{result.score}/{result.total}</strong>
-          <span>câu chính xác</span>
-        </div>
-        <div>
-          <span className="eyebrow">KẾT QUẢ QUIZ</span>
-          <h1>{result.score === result.total ? "Xuất sắc — bạn đã nắm rất chắc!" : "Hoàn thành rồi, xem lại phần còn nhầm nhé."}</h1>
-          <p>Bạn đã trả lời đúng {result.score} trên tổng số {result.total} câu hỏi.</p>
-          <div className="result-actions">
-            <button className="secondary" onClick={restartQuiz}>Làm lại quiz</button>
-            <button className="primary" onClick={onBack}>Về khóa học</button>
+  if (result) {
+    const responses = new Map(result.responses.map((response) => [response.questionId, response]));
+    const wrongCount = result.total - result.score;
+    const reviewed = quiz.questions.map((question, index) => ({ question, index, response: responses.get(question.id) }))
+      .filter(({ response }) => response && (!onlyWrong || !response.isCorrect));
+    return (
+      <>
+        <button className="back-button" onClick={onBack}>← Về khóa học</button>
+        <section className="quiz-result">
+          <div className="result-score">
+            <strong>{result.score}/{result.total}</strong>
+            <span>câu đúng</span>
           </div>
+          <div>
+            <span className="eyebrow">KẾT QUẢ</span>
+            <h1>{wrongCount ? "Hoàn thành rồi, xem lại phần còn nhầm nhé." : "Xuất sắc, bạn đúng hết!"}</h1>
+            <p>{quiz.title} · Đúng {result.score}, sai {wrongCount}.{wrongCount > 0 && " Các câu sai đã được thêm vào mục Ôn lại câu sai."}</p>
+            <div className="result-actions">
+              <button className="secondary" onClick={restartQuiz}>Làm lại quiz</button>
+              <button className="primary" onClick={onBack}>Về khóa học</button>
+            </div>
+          </div>
+        </section>
+        {wrongCount > 0 && wrongCount < result.total && <label className="review-filter"><input type="checkbox" checked={onlyWrong} onChange={(event) => setOnlyWrong(event.target.checked)} /> Chỉ xem {wrongCount} câu sai</label>}
+        <div className="question-list quiz-review-list">
+          {reviewed.map(({ question, index, response }) => {
+            const letters = (indices: number[]) => indices.map((option) => `${String.fromCharCode(65 + option)}. ${question.options[option]}`).join("; ");
+            const chosen = answers[question.id] ?? [];
+            return (
+              <article className={`question-card ${response!.isCorrect ? "correct" : "wrong"}`} key={question.id}>
+                <span className="eyebrow">CÂU {index + 1} · {response!.isCorrect ? "ĐÚNG" : "SAI"}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span>
+                <h2>{question.prompt}</h2>
+                <p>Bạn chọn: <strong>{chosen.length ? letters(chosen) : "Chưa trả lời"}</strong></p>
+                {!response!.isCorrect && <p>Đáp án đúng: <strong>{letters(response!.correctIndices)}</strong></p>}
+                {response!.explanation && (
+                  <div className="explanation">
+                    <strong>Giải thích</strong><br />{response!.explanation}
+                  </div>
+                )}
+                <QuestionReportButton quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
+              </article>
+            );
+          })}
         </div>
-      </section>
-      <div className="question-list quiz-review-list">
-        {quiz.questions.map((question, index) => {
-          const response = result.responses.find((item) => item.questionId === question.id);
-          const userAnswerText = answers[question.id]?.length > 0 
-            ? answers[question.id].map(idx => question.options[idx]).join(", ") 
-            : "Chưa trả lời";
-          return (
-            <article className={`question-card ${response?.isCorrect ? "correct" : "wrong"}`} key={question.id}>
-              <span className="eyebrow">CÂU {index + 1}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span>
-              <h2>{question.prompt}</h2>
-              <p>Bạn chọn: <strong>{userAnswerText}</strong></p>
-              {response && !response.isCorrect && (
-                <p>Đáp án đúng: <strong>{response.correctIndices.map(idx => question.options[idx]).join(", ")}</strong></p>
-              )}
-              {question.explanation && (
-                <div className="explanation">
-                  <strong>Giải thích</strong><br />{question.explanation}
-                </div>
-              )}
-              <QuestionReportButton quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} />
-            </article>
-          );
-        })}
-      </div>
-    </>
-  );
+      </>
+    );
+  }
 
   // ── Quiz session ──────────────────────────────────────────────────────────────
-  const minutes = Math.floor(secondsLeft / 60);
-  const seconds = secondsLeft % 60;
   const currentQuestion = quiz.questions[currentIndex];
-  const answeredCount = Object.keys(answers).filter(k => answers[Number(k)]?.length > 0).length;
+  const answeredCount = countAnswered(answers);
   const progress = quiz.questions.length ? Math.round((answeredCount / quiz.questions.length) * 100) : 0;
+  const timeIsUp = secondsLeft === 0;
 
   if (!currentQuestion) return (
     <>
-      <button className="back-button" onClick={onBack}>← Trở về khóa học</button>
+      <button className="back-button" onClick={onBack}>← Về khóa học</button>
       <div className="empty-state">
         <span>✦</span>
         <strong>Quiz chưa có câu hỏi</strong>
-        <p>Admin cần bổ sung câu hỏi trước khi learner có thể làm bài.</p>
+        <p>Chủ khóa cần thêm câu hỏi trước khi làm bài.</p>
       </div>
     </>
   );
@@ -260,15 +296,15 @@ export default function QuizPlayer({
   return (
     <div className="quiz-session">
       <div className="quiz-session-topbar">
-        <button className="back-button" onClick={() => { void persistDraft().then((saved) => { if (saved) onBack(); }); }}>← Lưu & trở về khóa học</button>
-        <span className="quiz-session-type">
-          {quiz.kind === "practice" ? `Quiz tạo bởi @${quiz.creatorUsername ?? "learner"}` : "Quiz tạo bởi Admin"}
-        </span>
+        <button className="back-button" onClick={() => { void persistDraft().then((saved) => { if (saved) onBack(); }); }}>← Lưu & thoát</button>
+        <span className="quiz-session-type">Làm bài có điểm</span>
       </div>
-      {saveError && <div className="form-error" role="alert">Chưa lưu được bài làm: {saveError} <button type="button" onClick={() => { quotaPausedRef.current = false; void persistDraft(); }}>Thử lưu lại</button></div>}
+      {saveError && <div className="form-error" role="alert">Chưa lưu được bài làm: {saveError} <button type="button" onClick={() => { quotaPausedRef.current = false; void persistDraft(); }}>Thử lưu lại</button> <button type="button" onClick={onBack}>Thoát, bỏ phần chưa lưu</button></div>}
+      {quiz.skippedCount > 0 && <p className="quiz-skipped" role="status">{quiz.skippedCount} câu chưa hoàn chỉnh được bỏ qua trong lần làm này.</p>}
+      {timeIsUp && !busy && <p className="quiz-skipped warning" role="alert">Đã hết giờ. Bấm Nộp bài để chấm các câu đã trả lời.</p>}
       <header className="quiz-session-header">
         <div>
-          <span className="eyebrow">KHÔNG GIAN LÀM BÀI</span>
+          <span className="eyebrow">LÀM BÀI</span>
           <h1>{quiz.title}</h1>
           <p>{quiz.questions.length} câu hỏi · {quiz.durationMinutes ? `${quiz.durationMinutes} phút` : "Không giới hạn thời gian"}</p>
         </div>
@@ -281,11 +317,11 @@ export default function QuizPlayer({
       <div className="quiz-workspace">
         <main className="quiz-question-panel">
           <div className="quiz-question-meta">
-            <span>Câu {currentIndex + 1} / {quiz.questions.length} {currentQuestion.isMultipleSelect && "(Chọn nhiều đáp án)"}</span>
+            <span>Câu {currentIndex + 1} / {quiz.questions.length} {currentQuestion.isMultipleSelect && "· Chọn nhiều đáp án"}</span>
             {currentQuestion.chapterTitle && <b>{currentQuestion.chapterTitle}</b>}
           </div>
           <h2>{currentQuestion.prompt}</h2>
-          <QuestionReportButton key={currentQuestion.id} quizId={quiz.id} question={currentQuestion} report={reports[currentQuestion.id] ?? null} onReported={reported} />
+          <QuestionReportButton key={currentQuestion.id} quizId={quiz.id} question={currentQuestion} report={reports[currentQuestion.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${currentIndex + 1}`}>
             {currentQuestion.options.map((option, optionIndex) => {
               const selectedArr = answers[currentQuestion.id] ?? [];
@@ -318,14 +354,14 @@ export default function QuizPlayer({
             </button>
             {currentIndex < quiz.questions.length - 1
               ? <button className="primary" type="button" onClick={() => moveTo(currentIndex + 1)}>Câu sau →</button>
-              : <button className="primary" type="button" onClick={requestSubmit}>Xem lại & nộp</button>}
+              : <button className="primary" type="button" disabled={busy} onClick={requestSubmit}>Nộp bài</button>}
           </div>
         </main>
         <aside className="quiz-side-panel" aria-label="Tiến độ làm bài">
-          <div className={`quiz-time-card ${quiz.durationMinutes && secondsLeft <= 300 ? "warning" : ""}`}>
+          <div className={`quiz-time-card ${secondsLeft !== null && secondsLeft <= 300 ? "warning" : ""}`}>
             <span>THỜI GIAN CÒN LẠI</span>
-            <strong>{quiz.durationMinutes ? `${minutes}:${String(seconds).padStart(2, "0")}` : "Không giới hạn"}</strong>
-            <small>{quiz.durationMinutes ? "Bài sẽ tự nộp khi hết giờ" : "Bạn có thể học theo nhịp độ riêng"}</small>
+            <strong>{secondsLeft !== null ? formatClock(secondsLeft) : "Không giới hạn"}</strong>
+            <small>{secondsLeft !== null ? "Bài tự nộp khi hết giờ. Thoát ra thì đồng hồ dừng." : "Bạn có thể làm theo nhịp riêng"}</small>
           </div>
           <div className="quiz-navigator-head">
             <div><strong>Danh sách câu hỏi</strong><small>Chọn số để chuyển nhanh</small></div>
@@ -357,7 +393,7 @@ export default function QuizPlayer({
           </div>
           {error && <div className="form-error">{error}</div>}
           <button className="quiz-final-submit" type="button" disabled={busy} onClick={requestSubmit}>
-            {busy ? "Đang chấm bài..." : "Nộp bài quiz"}
+            {busy ? "Đang chấm bài..." : "Nộp bài"}
           </button>
           <small className="quiz-submit-note">Bạn vẫn có thể nộp khi còn câu chưa trả lời.</small>
         </aside>

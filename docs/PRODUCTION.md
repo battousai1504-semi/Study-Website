@@ -55,9 +55,15 @@ Cấu hình này chỉ chứa tên/ID tài nguyên, không chứa secret. `keep_
 
 ## Cấu hình AI production
 
-`wrangler.studyflow.jsonc` đặt `GEMINI_PROVIDER=google` và cố định model giải/trích xuất ở `gemini-3.1-flash-lite`. Chế độ này bỏ qua `GEMINI_BASE_URL` lịch sử, dùng endpoint Google chuẩn của SDK. Gateway riêng chỉ được dùng khi chủ động đổi cấu hình provider; không tự chuyển endpoint khi gặp lỗi xác thực.
+> Áp dụng từ bản phát hành kế tiếp (chưa deploy tính đến 25/12/2026). Bản đang chạy vẫn dùng `GEMINI_PROVIDER=google` và `gemini-3.1-flash-lite`.
 
-`GEMINI_API_KEY` phải là secret của Worker. Key local và production không tự đồng bộ khi build/deploy. Cập nhật bằng prompt/stdin của Wrangler; không đặt key trong file cấu hình, shell arguments, tài liệu hay Git. Kiểm tra trực tiếp provider bằng dữ liệu mô phỏng trước khi cập nhật key production.
+Worker chỉ cần một secret: `ANTHROPIC_API_KEY` (dùng `claude-opus-5-6`) hoặc `GEMINI_API_KEY` (dùng `gemini-4-hydrogen`). Có cả hai thì Claude được chọn. `AI_MODEL` là tùy chọn. `wrangler.studyflow.jsonc` không còn biến `GEMINI_*`; vì `keep_vars: true`, các biến cũ có thể còn trên Dashboard nhưng code không đọc nữa.
+
+```bash
+npx wrangler secret put ANTHROPIC_API_KEY --config wrangler.studyflow.jsonc
+```
+
+Lệnh trên thay đổi production nên cần được duyệt như một lần phát hành. Nhập khóa ở prompt; không đặt khóa trong file cấu hình, tham số lệnh, tài liệu hay Git. Khóa local và production không tự đồng bộ.
 
 Worker được đặt gần Singapore bằng `placement.region = "aws:ap-southeast-1"`. Đã tái hiện trực tiếp trong preview Cloudflare: yêu cầu đi qua HKG nhận HTTP 400 `FAILED_PRECONDITION`, thông điệp `User location is not supported for the API use.`, với cả request đơn giản và request structured JSON. Do đó kiểm thử Google từ máy local chưa đủ để xác nhận production. Xem [vùng Gemini hỗ trợ](https://ai.google.dev/gemini-api/docs/available-regions) và [Cloudflare Placement](https://developers.cloudflare.com/workers/configuration/placement/).
 

@@ -3,31 +3,18 @@
 .app-dialog-head { display: flex; align-items: flex-start; gap: 16px; justify-content: space-between; margin-bottom: 16px; }
 .app-dialog h2 { font-size: 23px; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
 .app-dialog h3 { font-size: 18px; }
-.app-dialog p, .admin-hint { color: var(--muted); }
+.app-dialog p { color: var(--muted); }
 .app-dialog label, .admin-filters label { display: grid; gap: 6px; margin-bottom: 14px; font-size: 15px; font-weight: 600; }
 .app-dialog input:not([type=checkbox]):not([type=color]), .app-dialog select, .app-dialog textarea, .admin-filters input, .admin-filters select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px 12px; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); font: inherit; font-size: 16px; }
 .app-dialog textarea { min-height: 100px; resize: vertical; }
-.app-dialog input[type=checkbox], .check-row input { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; accent-color: var(--purple); }
-.admin-fields { min-width: 0; border: 0; padding: 0; margin: 0; }
+.app-dialog input[type=checkbox] { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; accent-color: var(--purple); }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; position: sticky; bottom: -24px; padding: 16px 0 4px; margin-top: 20px; background: var(--surface); border-top: 1px solid var(--line); }
-.app-dialog .secondary, .app-dialog .primary, .admin-card-actions button, .admin-filters button { min-height: 44px; font-size: 15px; white-space: normal; }
+.app-dialog .secondary, .app-dialog .primary, .admin-filters button { min-height: 44px; font-size: 15px; white-space: normal; }
 .admin-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin: 16px 0 24px; }
 .admin-filters label { flex: 1 1 200px; margin: 0; }
 .admin-filters > span { padding-bottom: 10px; color: var(--muted); }
-.admin-card-actions, .topbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.topbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .topbar-actions { margin-left: auto; flex-wrap: nowrap; }
-.data-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; font-size: 14px; color: var(--muted); }
-.learner-cards { display: grid; gap: 16px; }
-.learner-admin-card { padding: 20px; min-width: 0; }
-.learner-admin-card header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.learner-admin-card header > span:last-child { margin-left: auto; }
-.learner-admin-card h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
-.learner-admin-card small, .learner-admin-card p { color: var(--muted); }
-.access-dialog { width: min(760px, calc(100vw - 24px)); }
-.access-row { display: grid; grid-template-columns: minmax(0, 1fr) 210px; align-items: center; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
-.app-dialog .check-row { display: flex; align-items: center; gap: 12px; }
-.check-row span { min-width: 0; overflow-wrap: anywhere; }
-.check-row small, .access-diff span { display: block; font-size: 14px; color: var(--muted); font-weight: 400; }
 .credentials { padding: 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
 .credentials dd { margin: 0 0 14px; overflow-wrap: anywhere; user-select: all; }
 .credentials dt { color: var(--muted); font-size: 14px; }
@@ -36,22 +23,11 @@
 .search-result { width: 100%; display: grid; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--surface-2); font: inherit; overflow-wrap: anywhere; }
 .search-result small, .search-result span { color: var(--muted); font-size: 14px; }
 .search-result:hover { border-color: var(--purple); }
-.notification-trigger { position: relative; }
-.notification-count { position: absolute; top: -4px; right: -4px; padding: 0 5px; background: #b42342; color: white; font-size: 12px; border-radius: 99px; }
-.notification-list article { padding: 16px 0; border-top: 1px solid var(--line); }
-.notification-list article > small { display: block; color: var(--muted); }
-.notification-list .is-unread { border-left: 3px solid var(--purple); padding-left: 12px; }
-.admin-audit { padding: 24px; }
-.audit-list { list-style: none; padding: 0; }
-.audit-list li { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.audit-list span, .audit-list time { color: var(--muted); font-size: 14px; }
-@media (max-width: 600px) { .app-dialog { padding: 16px; } .dialog-actions { bottom: -16px; } .access-row { grid-template-columns: 1fr; gap: 0; } .admin-card-actions > button { flex: 1 1 130px; } .topbar .role-pill { display: none; } .topbar-context { display: none; } .app-dialog h2 { font-size: 21px; } .data-toolbar > span { display: none; } }
+@media (max-width: 600px) { .app-dialog { padding: 16px; } .dialog-actions { bottom: -16px; } .app-dialog h2 { font-size: 21px; } }
 .app-dialog input[type=color] { width: 100%; height: 46px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
-.login-help strong, .login-help span { font-size: 14px; line-height: 1.65; }
 .login-card .text-button { min-height: 44px; }
 .toast-stack { position: fixed; top: 88px; right: 24px; width: min(380px, calc(100vw - 32px)); display: grid; gap: 10px; z-index: 90; pointer-events: none; }
 .toast-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--purple); background: var(--surface); border-radius: 10px; box-shadow: var(--shadow); font-size: 15px; line-height: 1.6; pointer-events: auto; }
 .toast-success { border-left-color: var(--green); } .toast-error { border-left-color: #e86a81; } .toast-warning { border-left-color: var(--orange); }
 .toast-item button { flex: 0 0 40px; min-height: 40px; color: var(--ink); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
-.access-row label > small { font-size: 13px; color: var(--muted); font-weight: 400; }
 @media (max-width: 600px) { .toast-stack { top: 76px; right: 16px; } .toast-item:not(:last-child) { display: none; } }

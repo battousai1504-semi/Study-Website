@@ -1,4 +1,5 @@
 import { requireReadyUser } from "@/db/authz";
+import { QUIZ_VISIBLE, quizVisibleArgs } from "@/db/access";
 import { databaseQuotaResponse } from "@/lib/database-errors";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
@@ -7,7 +8,6 @@ const reasons = ["wrong_answer", "unclear", "missing_content", "explanation", "o
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    if (user.role !== "learner") return json({ error: "Chỉ learner gửi báo cáo câu hỏi." }, 403);
     const raw = await request.text();
     if (raw.length > 6000) return json({ error: "Báo cáo quá dài." }, 413);
     let body;
@@ -17,15 +17,14 @@ export async function POST(request: Request) {
       || body.reason === "other" && body.details.trim().length < 5) return json({ error: "Chọn lý do và mô tả tối đa 2.000 ký tự (lý do khác cần ít nhất 5 ký tự)." }, 400);
     const question = await db.prepare(`SELECT cq.id, cq.bank_question_id AS bankQuestionId, cq.prompt, cq.explanation,
         cq.source_document_id AS sourceDocumentId, cq.source_page AS sourcePage,
-        cq.source_number AS sourceNumber, q.title AS quizTitle
+        cq.source_number AS sourceNumber, q.title AS quizTitle, c.created_by = ? AS isOwner
       FROM course_questions cq JOIN course_quizzes q ON q.id = cq.quiz_id JOIN courses c ON c.id = q.course_id
-      WHERE cq.id = ? AND q.id = ? AND q.status = 'published' AND q.is_archived = 0 AND c.status = 'published' AND NOT EXISTS (SELECT 1 FROM course_archives ca WHERE ca.course_id = c.id)
-      AND (q.kind != 'practice' OR q.created_by = ?)
-      AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.user_id = ? AND (e.expires_at IS NULL OR e.expires_at > ?))
-    `).bind(body.questionId, body.quizId, user.id, user.id, new Date().toISOString()).first<{
-      id: number; bankQuestionId: number | null; prompt: string; explanation: string; sourceDocumentId: string | null; sourcePage: number | null; sourceNumber: number | null; quizTitle: string;
+      WHERE cq.id = ? AND q.id = ? AND ${QUIZ_VISIBLE}
+    `).bind(user.id, body.questionId, body.quizId, ...quizVisibleArgs(user.id)).first<{
+      id: number; bankQuestionId: number | null; prompt: string; explanation: string; sourceDocumentId: string | null; sourcePage: number | null; sourceNumber: number | null; quizTitle: string; isOwner: number;
     }>();
     if (!question) return json({ error: "Câu hỏi không tồn tại hoặc bạn không có quyền truy cập." }, 404);
+    if (question.isOwner) return json({ error: "Đây là câu hỏi của bạn. Bạn sửa trực tiếp trong phần soạn quiz." }, 409);
     const options = await db.prepare("SELECT content, is_correct AS isCorrect FROM course_answer_options WHERE question_id = ? ORDER BY position, id")
       .bind(question.id).all<{ content: string; isCorrect: number }>();
     const now = new Date().toISOString();

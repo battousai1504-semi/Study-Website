@@ -1,4 +1,5 @@
 import type { D1DatabaseLike } from "@/db/runtime";
+import { databaseQuotaResponse } from "@/lib/database-errors";
 
 export const privateJson = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 export function audit(db: D1DatabaseLike, actor: string, action: string, entity: string, id: string | number) {
@@ -11,14 +12,17 @@ export async function readBody(request: Request): Promise<Record<string, unknown
   try { const body = JSON.parse(text); if (body && typeof body === "object" && !Array.isArray(body)) return body; } catch { /* Return a client error, not a server failure. */ }
   throw privateJson({ error: "Dữ liệu gửi lên không hợp lệ." }, 400);
 }
+/** Three readable groups, e.g. "Kmp4-Rtx7-Hwz9". No look-alike characters; replaced at first sign-in. */
 export function temporaryPassword() {
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  return "Sf9!" + Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ", lower = "abcdefghijkmnpqrstuvwxyz", digits = "23456789";
+  const pick = (alphabet: string) => alphabet[crypto.getRandomValues(new Uint32Array(1))[0] % alphabet.length];
+  return [0, 1, 2].map(() => pick(upper) + pick(lower) + pick(lower) + pick(digits)).join("-");
 }
-export function accessDate(value: unknown) {
-  if (value === null || value === undefined || value === "") return null;
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Ngày hết hạn không hợp lệ.");
-  const parsed = new Date(`${value}T23:59:59.999+07:00`);
-  if (Number.isNaN(parsed.getTime()) || new Date(parsed.getTime() + 7 * 3600_000).toISOString().slice(0, 10) !== value) throw new Error("Ngày hết hạn không tồn tại.");
-  return parsed.toISOString();
+/** Turn anything thrown inside a route into a response: our own Response, the daily quota, or a plain message. */
+export function failure(error: unknown, message: string) {
+  if (error instanceof Response) return error;
+  const quota = databaseQuotaResponse(error);
+  if (quota) return quota;
+  console.error(error);
+  return privateJson({ error: message }, 500);
 }

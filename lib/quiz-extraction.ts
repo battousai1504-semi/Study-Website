@@ -64,7 +64,7 @@ export function validateAiExtraction(value: unknown, allowedPages: number[]): Pi
     const key = `${item.sourcePage}:${item.sourceNumber ?? prompt.toLocaleLowerCase()}`;
     if (seen.has(key)) throw new Error("AI trả về câu hỏi trùng lặp trong cùng một đợt.");
     seen.add(key);
-    const warnings = ["AI hỗ trợ trích xuất; Admin cần đối chiếu trang nguồn trước khi duyệt."];
+    const warnings = ["AI hỗ trợ trích xuất; hãy đối chiếu với trang nguồn trước khi dùng."];
     if (evidence) warnings.push(`Dấu hiệu đáp án trong tài liệu: ${evidence}`);
     if (!correctIndices.length) warnings.push("Không có bằng chứng xác định đáp án trong tài liệu; chưa chọn đáp án đúng.");
     questions.push({

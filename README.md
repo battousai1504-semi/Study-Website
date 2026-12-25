@@ -21,9 +21,9 @@
 
 ## Built around the learning loop
 
-StudyFlow brings course documents, a reviewed question bank, quiz practice, and personal learning history into one workspace. Administrators prepare and verify the material; learners study, practise, review their results, and revisit mistakes.
+StudyFlow brings course documents, a reviewed question bank, quiz practice, and personal learning history into one workspace. It is a non-commercial site for its owner and friends: everyone can prepare material, share it, study, practise, and revisit mistakes.
 
-The interface is currently in **Vietnamese**, with light and dark themes, readable typography, and a collapsible sidebar. The live application requires an administrator-issued account.
+The interface is currently in **Vietnamese**, with light and dark themes, readable typography, and a collapsible sidebar. Anyone can request an account on the live application; the site owner approves each one.
 
 ```text
 Course PDF → Parse & inspect → Optional AI assistance → Review → Publish
@@ -31,26 +31,39 @@ Course PDF → Parse & inspect → Optional AI assistance → Review → Publish
                        Revisit mistakes ← Results & explanations ← Practise
 ```
 
+## Version 3.0 — released December 25, 2026
+
+A large rework that follows the [3.0 specification](docs/SPECIFICATION_V3_DRAFT.md). Release evidence and rollback steps are in the [production runbook](docs/PRODUCTION.md).
+
+- **Everyone studies and creates.** Each approved person has their own courses, shared with nobody (default), with chosen people, or with everyone. The site owner studies with the same account.
+- **Self-service accounts.** Friends request an account with Google or a password, and the site owner approves it.
+- **New main screens.** Home, course, PDF-to-quiz, quiz editor, sharing and members were rebuilt, on desktop and phone, in light and dark themes.
+- **Safer results.** Fixed lost answers, duplicate submissions, drifting timers and outdated answers in the wrong-question review.
+- **Simpler, stronger AI.** One API key is the whole setup, and the default models are much more capable than before.
+- **Hidden for now.** Flashcards, access expiry dates, notifications and the audit screen. Flashcard data is kept.
+
+Migration `0018_ownership_sharing_signup.sql` is applied to this installation; other installations must back up and apply it before running this version. `npm run dev` upgrades the local database once, after saving a copy under `.wrangler/`.
+
 ## What you can do
 
-| For administrators | For learners |
+| Everyone with an approved account | Site owner only |
 | --- | --- |
-| Organize courses, PDFs, chapters, and course access | Open assigned courses and study their PDF materials |
-| Import questions into a course-scoped question bank | Take published quizzes or create chapter-based practice sets |
-| Edit questions, answers, explanations, and ordering | Resume saved drafts, flag questions, and take timed quizzes |
-| Review individual questions or approve a selected batch | Receive server-graded results with answers and explanations |
-| Request AI-assisted extraction and proposed solutions | Revisit wrong answers and view personal progress |
-| Publish reviewed quizzes for self-study | Get instant feedback in study mode and retry incorrect answers |
-| Review learner question reports with source snapshots | Resume study sessions and report questionable questions |
-| Create, update, deactivate, and reset learner accounts | Keep notification read state across sign-ins |
+| Create courses, upload PDFs and turn them into quizzes | Approve, lock and reset accounts |
+| Share a course with nobody, chosen people, or everyone | Use AI to read difficult pages and suggest answers |
+| Edit questions and reuse them from the course bank | See each person's last study time and number of quizzes done |
+| Take quizzes with server-graded results, or study with instant feedback | |
+| Build practice sets and revisit wrong answers | |
+| Report a questionable question to the course's owner | |
 
-Existing flashcard editing and spaced-repetition flows remain available. **Further flashcard development is paused** while production reliability and the quiz experience take priority.
+Flashcards are hidden for now; their data is kept.
+
+> The dated sections below record earlier releases. Where they say "administrator", version 3.0 means the owner of the course.
 
 ### Review stays in control
 
 - **Source-aware imports.** Question records retain source-page references where available, confidence information, and review warnings.
 - **Source explanations.** Imports preserve explanations printed in the PDF, including image-based content with optional AI transcription. Preview and review them before publishing; learners see them when checking a study answer or reviewing a submitted quiz.
-- **Optional AI.** Gemini can help transcribe difficult PDF pages or propose a solution in the editor. Core study and manual review flows work without an AI key.
+- **Optional AI.** Claude or Gemini can help transcribe difficult PDF pages or propose a solution in the editor. Core study and manual review flows work without an AI key.
 - **Explicit approval.** AI-assisted imports require review. Proposed solutions populate the editor for inspection and saving; they do not approve or publish a question automatically.
 - **Protected history.** Quizzes with submitted attempts are locked for editing. Administrators create an editable copy to revise their content.
 - **Server-side access and grading.** The backend checks learner access and grades exam submissions. Ordinary learner quiz details omit correct-answer indices.
@@ -104,7 +117,7 @@ flowchart LR
     UI["Admin & Learner<br/>React interface"] --> APP["Vinext application<br/>Cloudflare Worker"]
     APP --> DB[("D1<br/>Accounts, quizzes & progress")]
     APP --> FILES[("R2<br/>Course PDFs")]
-    APP -. "Optional · Admin requests" .-> AI["Gemini API<br/>Extraction & proposed solutions"]
+    APP -. "Optional · Admin requests" .-> AI["Claude or Gemini API<br/>Extraction & proposed solutions"]
 ```
 
 PDF text parsing runs in the administrator's browser. Optional AI extraction sends the selected page images and text through authenticated server routes. API credentials stay on the backend.
@@ -116,7 +129,7 @@ PDF text parsing runs in the administrator's browser. Optional AI extraction sen
 | Hosting | Cloudflare Workers |
 | Relational storage | Cloudflare D1, SQLite, Drizzle ORM |
 | Document storage | Cloudflare R2 |
-| AI integration | Google Gemini via `@google/genai` |
+| AI integration | Claude via `@anthropic-ai/sdk` or Gemini via `@google/genai`, both behind `lib/ai.ts` |
 | Development & checks | Vite, Wrangler, TypeScript, ESLint, Node.js test runner |
 
 ## Getting started
@@ -125,7 +138,7 @@ PDF text parsing runs in the administrator's browser. Optional AI extraction sen
 
 - **Node.js 22.13 or newer** and npm.
 - **Linux x64**, including an appropriate WSL2 environment, is the tested development setup. The Linux x64 `workerd` binary is an *optional* dependency: other platforms install without errors and use the `workerd` that Wrangler resolves for their own platform (not yet verified by this project).
-- A Gemini API key only if you want to use AI features.
+- A Claude or Gemini API key only if you want to use AI features.
 
 ### Run locally
 
@@ -157,7 +170,7 @@ Local D1 and R2 state lives in **`.wrangler/`**. Preserve this directory to reta
 
 ### Accounts
 
-StudyFlow currently uses a **single administrator / multiple learners** model. Public self-registration is disabled. Administrators provision learner accounts, grant course access, and manage account status; learners must change their temporary password on first sign-in.
+Anyone can request an account, with Google or with a username and password. It works only after the site owner approves it under **Bạn học**. Every approved person can create courses, upload PDFs, build quizzes and share a course with everyone, with chosen people, or with nobody (the default). The site owner (role `admin`) manages accounts and may use AI, but does not see other people's private courses. Google sign-in is optional; see [the setup guide](docs/GOOGLE_SIGN_IN.md).
 
 The source contains **no administrator password**. To create or reset the local Admin (username `minhthu`), run `npm run admin:reset`: it prints a random temporary password once and requires a change at first sign-in. Set `STUDYFLOW_ADMIN_PASSWORD` to choose your own. The routine only touches local D1 under `.wrangler/`. Bootstrap code lives in [`db/setup.ts`](db/setup.ts) and [`scripts/reset-admin.mjs`](scripts/reset-admin.mjs). No public demo credentials are provided here.
 
@@ -166,18 +179,21 @@ The source contains **no administrator password**. To create or reset the local 
 
 ### Enable AI assistance
 
-Create an ignored **`.dev.vars`** file at the repository root. This example uses the model pins configured for the current production Worker:
+Add **one** API key to an ignored **`.dev.vars`** file at the repository root, then restart the local server. That is the whole setup:
 
 ```dotenv
-GEMINI_API_KEY=YOUR_GEMINI_API_KEY
-GEMINI_PROVIDER=google
-GEMINI_SOLVE_MODEL=gemini-3.1-flash-lite
-GEMINI_IMPORT_MODEL=gemini-3.1-flash-lite
-# Optional: disable the solver's fallback model.
-# GEMINI_SOLVE_FALLBACK_MODEL=none
+# Claude (paid): https://platform.claude.com/settings/keys
+ANTHROPIC_API_KEY=YOUR_KEY
+# Or Gemini (has a free tier): https://aistudio.google.com/apikey
+# GEMINI_API_KEY=YOUR_KEY
 ```
 
-Restart the local server after changing these values. Local variables and deployed Worker secrets are configured separately. `GEMINI_PROVIDER=google` selects the direct Google endpoint; custom gateway configuration is documented in the AI guides.
+| Key present | Model used |
+| --- | --- |
+| `ANTHROPIC_API_KEY` (wins if both are set) | `claude-opus-5-6` |
+| `GEMINI_API_KEY` only | `gemini-4-hydrogen` |
+
+`AI_MODEL` is optional and picks another `claude-*` or `gemini-*` model whose key is present. The older `GEMINI_PROVIDER`, `GEMINI_BASE_URL`, `GEMINI_SOLVE_MODEL`, `GEMINI_SOLVE_FALLBACK_MODEL` and `GEMINI_IMPORT_MODEL` settings are no longer read. Deployed Workers take the same names as secrets, configured separately from local values.
 
 For the complete extraction and review workflows, see [PDF imports](docs/PDF_IMPORT.md) and [quiz review & AI solutions](docs/QUIZ_REVIEW.md).
 
@@ -224,7 +240,7 @@ npx wrangler deploy --config dist/server/wrangler.json
 
 Operators cloning this project should configure their own Cloudflare account, Worker, D1 database, R2 bucket, and secrets before deployment. The checked-in production configuration identifies this installation's resources.
 
-The Worker currently uses **Singapore placement** for the verified Gemini integration. Database quotas are surfaced as temporary service errors, and the repository includes tools for index audits, query-usage inspection, and backup verification. See [database operations](docs/DATABASE_OPERATIONS.md) for limits, recovery procedures, and the tradeoffs of the free tier.
+The Worker currently uses **Singapore placement** because both AI providers only accept requests from supported regions. Database quotas are surfaced as temporary service errors, and the repository includes tools for index audits, query-usage inspection, and backup verification. See [database operations](docs/DATABASE_OPERATIONS.md) for limits, recovery procedures, and the tradeoffs of the free tier.
 
 After a production-targeted build, run `npm run build` without `STUDYFLOW_WORKER_CONFIG` before returning to the default local setup.
 
@@ -249,6 +265,9 @@ Detailed operational guides are currently maintained in Vietnamese.
 
 | Guide | Contents |
 | --- | --- |
+| [3.0 specification](docs/SPECIFICATION_V3_DRAFT.md) | Purpose, users, scope, and requirements of the current rework |
+| [Google sign-in](docs/GOOGLE_SIGN_IN.md) | Creating the Google client and enabling the sign-in button |
+| [System review](docs/REVIEW_2026-12-04.md) | 109 findings with the status of each |
 | [Production runbook](docs/PRODUCTION.md) | Deployment target, configuration, release history, and rollback |
 | [Database operations](docs/DATABASE_OPERATIONS.md) | Index coverage, transaction guarantees, quotas, and backup recovery |
 | [Quiz deletion and UI/UX review](docs/QUIZ_DELETE_UI_REVIEW.md) | Released deletion/favicon fixes, UI findings, and the shorter production address |

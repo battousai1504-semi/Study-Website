@@ -14,21 +14,11 @@ Duyệt cập nhật cả câu trong quiz và mục ngân hàng liên kết. Bad
 
 Nút **Giải bằng AI** lấy đúng nội dung và lựa chọn hiện đang nhập. AI chỉ điền đề xuất đáp án và giải thích vào form; không tự lưu, duyệt hoặc xuất bản. Cần kiểm tra lại công thức, điều kiện và đáp án rồi nhấn Lưu.
 
-Model mặc định: `gemini-3.1-flash-lite`; dự phòng: `gemini-3.8-flash`. Có thể cấu hình trong `.dev.vars` local hoặc vars/secrets của Worker production:
+Dùng chung khóa và model với phần đọc PDF: chỉ cần `ANTHROPIC_API_KEY` hoặc `GEMINI_API_KEY`; xem [PDF_IMPORT.md](PDF_IMPORT.md#cấu-hình). Khác biệt là khi giải, AI được đặt mức suy nghĩ cao và có tối đa 100 giây.
 
-```dotenv
-GEMINI_API_KEY=YOUR_KEY
-GEMINI_PROVIDER=google
-GEMINI_SOLVE_MODEL=gemini-3.1-flash-lite
-GEMINI_SOLVE_FALLBACK_MODEL=gemini-3.8-flash
-# Đặt GEMINI_SOLVE_FALLBACK_MODEL=none để tắt dự phòng.
-# Bỏ GEMINI_PROVIDER=google nếu chủ động dùng gateway tương thích riêng:
-# GEMINI_BASE_URL=https://your-compatible-endpoint.example
-```
+AI tự giải trước rồi mới so với các lựa chọn, giải thích cả lý do lựa chọn dễ nhầm bị sai, và gọi lựa chọn theo nội dung thay vì chữ cái vì thứ tự được xáo khi ôn tập.
 
-Khởi động lại server sau khi đổi biến. Key chỉ nằm ở backend, không commit `.dev.vars`. Cấu hình này độc lập với `GEMINI_IMPORT_MODEL` của luồng trích xuất PDF và không thay đổi model tạo flashcard.
-
-Mỗi model có timeout 25 giây, tắt retry tự động của SDK, tối đa 2 lượt gọi. Chỉ chuyển sang model dự phòng khi gặp lỗi xử lý/timeout, model không còn khả dụng hoặc đầu ra không hợp lệ. Lỗi key/quyền, tham số hoặc quota không gọi lại sang model khác. Lượt dự phòng có thể phát sinh phí provider và được thông báo sau khi giải thành công.
+Khi dịch vụ quá tải, web tự thử lại: Claude một lần, Gemini ba lần cách nhau 1, 2 và 4 giây (gói miễn phí hay bị 503). Lỗi khóa hoặc hết hạn mức không được thử lại. Nếu bộ lọc an toàn của Claude từ chối nhầm một câu, máy chủ của Anthropic tự chuyển câu đó sang một model Claude khác (`fallbacks: "default"`, không áp dụng cho Haiku).
 
 Đầu ra JSON phải có chỉ số nguyên nằm trong phạm vi lựa chọn và giải thích dạng văn bản. Nếu AI báo thiếu hình/công thức/dữ kiện thì hiển thị phần cần bổ sung; không tự chọn đáp án. Khi lỗi, đáp án/giải thích đang có trên form được giữ nguyên. Nếu PDF đã bị đọc sai ký hiệu, đối chiếu PDF và sửa đề trước khi giải.
 

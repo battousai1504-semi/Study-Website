@@ -7,7 +7,7 @@ import { useStudyProgress } from "@/app/lib/use-study-progress";
 import type { SavedStudyProgress } from "@/app/lib/study-progress";
 import QuestionReportButton, { useQuestionReports } from "./QuestionReportButton";
 
-export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBack }: { quiz: StudyQuiz; learnerId: string; initialProgress: SavedStudyProgress | null; onBack: () => void }) {
+export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBack, onEditQuestion }: { quiz: StudyQuiz; learnerId: string; initialProgress: SavedStudyProgress | null; onBack: () => void; onEditQuestion?: (questionId: number) => void }) {
   const { state, dispatch, save, status, error, localError, contentChanged, recoveryAvailable, chooseRecovery, retry } = useStudyProgress(quiz, learnerId, initialProgress);
   const { reports, reported } = useQuestionReports(quiz.questions);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -34,7 +34,7 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
 
   if (state.finished) return (
     <div className="quiz-study">
-      <button className="back-button" onClick={() => { void leave(); }}>← Lưu & trở về khóa học</button>
+      <button className="back-button" onClick={() => { void leave(); }}>← Lưu & thoát</button>
       {saveNotice}
       <section className="quiz-result">
         <div className="result-score"><strong>{stats.correct}/{total}</strong><span>câu đúng trong lượt {state.round}</span></div>
@@ -65,13 +65,14 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
   return (
     <div className="quiz-session quiz-study">
       <div className="quiz-session-topbar">
-        <button className="back-button" onClick={() => { void leave(); }}>← Lưu & trở về khóa học</button>
-        <span className="quiz-session-type">Ôn tập tức thì · Không giới hạn thời gian</span>
+        <button className="back-button" onClick={() => { void leave(); }}>← Lưu & thoát</button>
+        <span className="quiz-session-type">Ôn tập · không tính điểm</span>
       </div>
       {saveNotice}
+      {quiz.skippedCount > 0 && <p className="quiz-skipped" role="status">{quiz.skippedCount} câu chưa hoàn chỉnh được bỏ qua.</p>}
       <header className="quiz-session-header">
         <div>
-          <span className="eyebrow">ÔN TẬP TỨC THÌ · LƯỢT {state.round}</span>
+          <span className="eyebrow">ÔN TẬP · LƯỢT {state.round}</span>
           <h1>{quiz.title}</h1>
           <p>Chọn đáp án để xem đúng, sai và giải thích. Câu nhiều đáp án cần bấm kiểm tra.</p>
         </div>
@@ -85,7 +86,7 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
         <main className="quiz-question-panel">
           <div className="quiz-question-meta"><span>Câu {state.currentIndex + 1} / {total}{question.answers.length > 1 ? " · Chọn nhiều đáp án" : " · Chọn một đáp án"}</span>{question.chapterTitle && <b>{question.chapterTitle}</b>}</div>
           <h2 ref={headingRef} tabIndex={-1}>{question.prompt}</h2>
-          <QuestionReportButton key={question.id} quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} />
+          <QuestionReportButton key={question.id} quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${state.currentIndex + 1}`}>
             {question.options.map((option, index) => {
               const selected = response?.selected.includes(index) ?? false;

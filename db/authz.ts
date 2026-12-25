@@ -51,6 +51,11 @@ export async function destroySession(request: Request) {
   return sessionCookie(request, "", 0);
 }
 
+/** Hash of the session making this request, so "sign out other devices" can keep it. */
+export async function currentSessionHash(request: Request) {
+  return hashSessionToken(cookieValue(request, COOKIE_NAME) ?? "");
+}
+
 export async function currentUser(request: Request): Promise<{ db: D1DatabaseLike; user: AppUser } | null> {
   const db = getDatabase();
   const token = cookieValue(request, COOKIE_NAME);
@@ -60,7 +65,7 @@ export async function currentUser(request: Request): Promise<{ db: D1DatabaseLik
            u.must_change_password AS mustChangePassword
     FROM sessions s
     JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1
+    WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1 AND u.approval = 'approved'
   `).bind(await hashSessionToken(token), new Date().toISOString()).first<{
     id: string;
     username: string;
@@ -72,8 +77,8 @@ export async function currentUser(request: Request): Promise<{ db: D1DatabaseLik
   return { db, user: { ...user, mustChangePassword: Boolean(user.mustChangePassword) } };
 }
 
-function errorResponse(message: string, status: number) {
-  return new Response(JSON.stringify({ error: message }), {
+function errorResponse(message: string, status: number, code?: string) {
+  return new Response(JSON.stringify({ error: message, ...(code ? { code } : {}) }), {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -81,8 +86,13 @@ function errorResponse(message: string, status: number) {
 
 export async function requireUser(request: Request) {
   const auth = await currentUser(request);
-  if (!auth) throw errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
-  return auth;
+  if (auth) return auth;
+  // A tab that was open when the account was locked deserves the real reason.
+  const token = cookieValue(request, COOKIE_NAME);
+  const locked = token && await getDatabase().prepare("SELECT 1 AS found FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.is_active = 0")
+    .bind(await hashSessionToken(token)).first();
+  if (locked) throw errorResponse("Tài khoản của bạn đang bị khóa. Hãy liên hệ chủ web.", 401, "ACCOUNT_LOCKED");
+  throw errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
 }
 
 export async function requireReadyUser(request: Request) {

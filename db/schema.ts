@@ -18,9 +18,12 @@ export const users = sqliteTable("users", {
   passwordSalt: text("password_salt"),
   mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  approval: text("approval", { enum: ["approved", "pending", "rejected"] }).notNull().default("approved"),
+  googleSub: text("google_sub"),
+  requestNote: text("request_note").notNull().default(""),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-});
+}, (table) => [uniqueIndex("idx_users_google_sub").on(table.googleSub)]);
 
 export const courses = sqliteTable("courses", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -29,6 +32,8 @@ export const courses = sqliteTable("courses", {
   description: text("description").notNull().default(""),
   color: text("color").notNull().default("#7158e2"),
   status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+  // Who can open the course besides its owner (created_by). `status` mirrors it for rollback only.
+  sharing: text("sharing", { enum: ["private", "selected", "everyone"] }).notNull().default("private"),
   createdBy: text("created_by").references(() => users.id),
   position: integer("position").notNull().default(0),
   createdAt: text("created_at").notNull(),
@@ -154,6 +159,7 @@ export const courseQuestions = sqliteTable("course_questions", {
   confidence: integer("confidence").notNull().default(100),
   reviewStatus: text("review_status", { enum: ["ready", "needs_review"] }).notNull().default("ready"),
   warnings: text("warnings").notNull().default("[]"),
+  correctedAt: text("corrected_at"),
 }, (table) => [
   index("idx_course_questions_quiz_id").on(table.quizId),
   index("idx_course_questions_quiz_position").on(table.quizId, table.position),
@@ -203,6 +209,7 @@ export const courseQuizDrafts = sqliteTable("course_quiz_drafts", {
   flaggedQuestionIdsJson: text("flagged_question_ids_json").notNull().default("[]"),
   currentIndex: integer("current_index").notNull().default(0),
   secondsLeft: integer("seconds_left"),
+  attemptId: text("attempt_id"),
   updatedAt: text("updated_at").notNull(),
 }, (table) => [
   primaryKey({ columns: [table.userId, table.quizId] }),

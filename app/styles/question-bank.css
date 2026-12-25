@@ -38,8 +38,6 @@
 .bank-picker-actions { display: flex; gap: 8px; }
 .bank-picker-dialog button { min-height: 44px; }
 .bank-picker-dialog button:disabled, .bank-picker-dialog input:disabled { cursor: not-allowed; }
-.bank-picker-course-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.bank-picker-course-actions a { color: var(--purple-strong); }
 @media (max-width: 680px) {
   .bank-picker-dialog { width: calc(100vw - 16px); height: calc(100dvh - 16px); padding: 16px; }
   .bank-picker-dialog[open] { gap: 10px; }
@@ -58,11 +56,6 @@
   .bank-picker-copy > strong { font-size: 16px; }
 }
 @media (max-height: 650px) { .bank-picker-dialog[open] { gap: 8px; } .bank-picker-dialog { padding: 12px; } .bank-picker-dialog > p { display: none; } .bank-picker-count small { font-size: 12px; } }
-
-.editor-add-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 20px; }
-.editor-add-actions .bank-picker-open { color: var(--purple-strong); border-color: var(--purple); }
-@media (max-width: 560px) { .editor-add-actions { display: grid; grid-template-columns: minmax(0, 1fr); } }
-.bank-manage-link { align-self: flex-start; }
 .bank-scope-label { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; }
 .bank-scope-label select { width: min(100%, 340px); min-width: 0; height: 44px; padding: 8px 12px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; font-size: 16px; }
 .bank-manager-row-actions { display: flex; justify-content: flex-end; padding: 0 16px 12px; }
@@ -71,5 +64,4 @@
 @media (max-width: 680px) {
   .bank-scope-label { align-items: stretch; flex-direction: column; gap: 4px; }
   .bank-scope-label select { width: 100%; }
-  .bank-manage-link { align-self: stretch; }
 }

@@ -29,25 +29,25 @@ export function getDocumentBucket(): R2BucketLike {
   return bucket;
 }
 
-export function getGeminiApiKey(): string {
-  const key = (env.GEMINI_API_KEY as string | undefined)?.trim();
-  if (!key) throw new Error("GEMINI_API_KEY chưa được cấu hình. Vui lòng thêm vào Cloudflare Dashboard hoặc file .dev.vars.");
-  return key;
+export type AiConfig = { provider: "claude" | "gemini"; apiKey: string; model: string };
+
+/**
+ * AI needs one key and nothing else. Claude is used when its key exists, otherwise Gemini.
+ * AI_MODEL is optional: it picks another model, and so the provider, when that provider has a key.
+ */
+export function getAiConfig(): AiConfig | null {
+  const value = (name: string) => (env[name as keyof typeof env] as string | undefined)?.trim() || "";
+  const providers = [
+    { provider: "claude" as const, apiKey: value("ANTHROPIC_API_KEY"), model: "claude-opus-5-6" },
+    { provider: "gemini" as const, apiKey: value("GEMINI_API_KEY"), model: "gemini-4-hydrogen" },
+  ].filter((option) => option.apiKey);
+  const model = value("AI_MODEL");
+  const chosen = model && providers.find((option) => model.startsWith(`${option.provider}-`));
+  return chosen ? { ...chosen, model } : providers[0] ?? null;
 }
 
-export function getGeminiBaseUrl(): string | undefined {
-  // Explicit direct mode prevents a historical gateway secret from silently
-  // redirecting production requests after a deployment or credential refresh.
-  if ((env.GEMINI_PROVIDER as string | undefined)?.trim().toLowerCase() === "google") return undefined;
-  return (env.GEMINI_BASE_URL as string | undefined)?.trim() || undefined;
-}
-
-export function getGeminiImportModel(): string {
-  return (env.GEMINI_IMPORT_MODEL as string | undefined)?.trim() || "gemini-flash-latest";
-}
-
-export function getGeminiSolveModels(): string[] {
-  const primary = (env.GEMINI_SOLVE_MODEL as string | undefined)?.trim() || "gemini-3.1-flash-lite";
-  const fallback = (env.GEMINI_SOLVE_FALLBACK_MODEL as string | undefined)?.trim() || "gemini-3.8-flash";
-  return [...new Set([primary, ...(fallback === "none" ? [] : [fallback])])];
+/** Google sign-in is optional; without both values the button is hidden. */
+export function getGoogleCredentials(): { clientId: string; clientSecret: string } | null {
+  const clientId = (env.GOOGLE_CLIENT_ID as string | undefined)?.trim(), clientSecret = (env.GOOGLE_CLIENT_SECRET as string | undefined)?.trim();
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
 }

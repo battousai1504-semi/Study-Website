@@ -12,11 +12,6 @@
   "placement": {
     "region": "aws:ap-southeast-1"
   },
-  "vars": {
-    "GEMINI_PROVIDER": "google",
-    "GEMINI_SOLVE_MODEL": "gemini-3.1-flash-lite",
-    "GEMINI_IMPORT_MODEL": "gemini-3.1-flash-lite"
-  },
   "assets": {
     "directory": "dist/client",
     "not_found_handling": "none",

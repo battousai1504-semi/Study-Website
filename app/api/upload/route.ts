@@ -1,125 +1,83 @@
-import { databaseQuotaResponse } from "@/lib/database-errors";
-import { requireAdmin } from "@/db/authz";
-import { getDocumentBucket } from "@/db/runtime";
+import { requireReadyUser } from "@/db/authz";
+import { denied, requireOwnedCourse } from "@/db/access";
+import { getDocumentBucket, type D1DatabaseLike } from "@/db/runtime";
+import { failure, privateJson as json } from "@/lib/admin-workflows";
+import { FRIEND_STORAGE_BYTES, MAX_PDF_BYTES } from "@/lib/limits";
+
+async function ownedDocument(db: D1DatabaseLike, userId: string, id: unknown) {
+  const document = typeof id === "string" && id ? await db.prepare(`SELECT d.id, d.name, d.object_key AS objectKey
+    FROM documents d JOIN courses c ON c.id = d.course_id WHERE d.id = ? AND c.created_by = ?`)
+    .bind(id, userId).first<{ id: string; name: string; objectKey: string }>() : null;
+  return document ?? denied("Không tìm thấy tài liệu này trong các khóa của bạn.");
+}
 
 export async function POST(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
-    const body = await request.json() as {
-      courseId?: number;
-      name?: string;
-      contentType?: string;
-      base64?: string;
-      isVisibleToLearners?: boolean;
-    };
-    const courseId = Number(body.courseId);
-    if (!courseId) return Response.json({ error: "Vui lòng chọn khóa học." }, { status: 400 });
-    const course = await db.prepare("SELECT id FROM courses WHERE id = ?").bind(courseId).first();
-    if (!course) return Response.json({ error: "Không tìm thấy khóa học." }, { status: 404 });
-    if (!body.name?.trim() || body.contentType !== "application/pdf" || !body.base64) {
-      return Response.json({ error: "Chỉ chấp nhận tệp PDF." }, { status: 400 });
+    const { db, user } = await requireReadyUser(request);
+    const body = await request.json().catch(() => null) as { courseId?: number; name?: string; contentType?: string; base64?: string; isVisibleToLearners?: boolean } | null;
+    const course = await requireOwnedCourse(db, user.id, body?.courseId);
+    const name = String(body?.name ?? "").trim().slice(0, 200);
+    if (!body || !name || body.contentType !== "application/pdf" || typeof body.base64 !== "string") return json({ error: "Chỉ nhận tệp PDF." }, 400);
+    let bytes: Uint8Array<ArrayBuffer>;
+    try { bytes = Uint8Array.from(atob(body.base64), (character) => character.charCodeAt(0)); }
+    catch { return json({ error: "Tệp PDF bị lỗi trong lúc gửi. Hãy thử lại." }, 400); }
+    if (bytes.byteLength > MAX_PDF_BYTES) return json({ error: "Tệp vượt quá giới hạn 20 MB." }, 413);
+    if (!new TextDecoder("latin1").decode(bytes.subarray(0, 1024)).includes("%PDF-")) return json({ error: "Tệp này không phải PDF hợp lệ." }, 400);
+    if (user.role !== "admin") {
+      const used = await db.prepare("SELECT COALESCE(SUM(d.size), 0) AS total FROM documents d JOIN courses c ON c.id = d.course_id WHERE c.created_by = ?")
+        .bind(user.id).first<{ total: number }>();
+      if (Number(used?.total ?? 0) + bytes.byteLength > FRIEND_STORAGE_BYTES) {
+        return json({ error: `Bạn đã dùng ${Math.round(Number(used?.total ?? 0) / 1048576)} MB trong 300 MB. Hãy xóa bớt tài liệu cũ rồi tải lại.`, code: "STORAGE_LIMIT" }, 413);
+      }
     }
-    let bytes: Uint8Array;
+    const id = crypto.randomUUID(), objectKey = `courses/${course.id}/documents/${id}.pdf`;
+    await getDocumentBucket().put(objectKey, bytes.buffer, { httpMetadata: { contentType: "application/pdf" } });
     try {
-      const binary = atob(body.base64);
-      bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    } catch {
-      return Response.json({ error: "Dữ liệu PDF không hợp lệ." }, { status: 400 });
-    }
-    if (bytes.byteLength > 20 * 1024 * 1024) {
-      return Response.json({ error: "Tệp vượt quá giới hạn 20 MB." }, { status: 413 });
-    }
-    const id = crypto.randomUUID();
-    const objectKey = `courses/${courseId}/documents/${id}.pdf`;
-    const createdAt = new Date().toISOString();
-    const fileBuffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(fileBuffer).set(bytes);
-    await getDocumentBucket().put(objectKey, fileBuffer, {
-      httpMetadata: { contentType: "application/pdf" },
-    });
-    try {
-      await db.prepare(`
-        INSERT INTO documents (id, course_id, object_key, name, size, content_type, is_visible_to_learners, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(id, courseId, objectKey, body.name.trim(), bytes.byteLength, body.contentType, body.isVisibleToLearners === false ? 0 : 1, createdAt).run();
+      await db.prepare(`INSERT INTO documents (id, course_id, object_key, name, size, content_type, is_visible_to_learners, created_at)
+        VALUES (?, ?, ?, ?, ?, 'application/pdf', ?, ?)`)
+        .bind(id, course.id, objectKey, name, bytes.byteLength, body.isVisibleToLearners === false ? 0 : 1, new Date().toISOString()).run();
     } catch (error) {
       await getDocumentBucket().delete(objectKey).catch(() => console.error("Unable to clean up unregistered PDF upload"));
       throw error;
     }
-    return Response.json({ ok: true });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    const quotaResponse = databaseQuotaResponse(error);
-    if (quotaResponse) return quotaResponse;
-    console.error(error);
-    return Response.json({ error: "Không thể tải tài liệu lên." }, { status: 500 });
-  }
+    return json({ ok: true, id });
+  } catch (error) { return failure(error, "Không thể tải tài liệu lên."); }
 }
 
-// What deleting this PDF would affect. Source links on quizzes, bank sources and questions are
-// cleared by the database (ON DELETE SET NULL), so the PDF cross-check is lost for them.
+/** What deleting this PDF would affect. Quizzes, questions and results stay; only their link to the page is lost. */
 export async function GET(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
-    const id = new URL(request.url).searchParams.get("id");
-    if (!id) return Response.json({ error: "Thiếu tài liệu cần kiểm tra." }, { status: 400 });
-    const document = await db.prepare("SELECT id, name FROM documents WHERE id = ?").bind(id).first<{ id: string; name: string }>();
-    if (!document) return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
-    const impact = await db.prepare(`
-      SELECT
-        (SELECT COUNT(*) FROM course_quizzes q WHERE q.source_document_id = ? AND q.kind != 'practice') AS quizCount,
-        (SELECT COUNT(*) FROM course_quizzes q WHERE q.source_document_id = ? AND q.kind != 'practice'
-           AND EXISTS (SELECT 1 FROM course_quiz_attempts a WHERE a.quiz_id = q.id)) AS attemptedQuizCount,
-        (SELECT COUNT(*) FROM question_bank_items b WHERE b.source_document_id = ?) AS bankCount
-    `).bind(id, id, id).first<{ quizCount: number; attemptedQuizCount: number; bankCount: number }>();
-    return Response.json({ name: document.name, quizCount: impact?.quizCount ?? 0, attemptedQuizCount: impact?.attemptedQuizCount ?? 0, bankCount: impact?.bankCount ?? 0 }, { headers: { "cache-control": "private, no-store" } });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    const quotaResponse = databaseQuotaResponse(error);
-    if (quotaResponse) return quotaResponse;
-    console.error(error);
-    return Response.json({ error: "Không thể kiểm tra tác động của tài liệu." }, { status: 500 });
-  }
+    const { db, user } = await requireReadyUser(request);
+    const document = await ownedDocument(db, user.id, new URL(request.url).searchParams.get("id"));
+    const impact = await db.prepare(`SELECT
+        (SELECT COUNT(*) FROM course_quizzes q WHERE q.source_document_id = ? AND q.kind != 'practice' AND q.is_archived = 0) AS quizCount,
+        (SELECT COUNT(*) FROM course_quizzes q WHERE q.source_document_id = ? AND q.kind != 'practice' AND q.is_archived = 0
+          AND EXISTS (SELECT 1 FROM course_quiz_attempts a WHERE a.quiz_id = q.id)) AS attemptedQuizCount,
+        (SELECT COUNT(*) FROM question_bank_items b WHERE b.source_document_id = ?) AS bankCount`)
+      .bind(document.id, document.id, document.id).first<{ quizCount: number; attemptedQuizCount: number; bankCount: number }>();
+    return json({ name: document.name, quizCount: impact?.quizCount ?? 0, attemptedQuizCount: impact?.attemptedQuizCount ?? 0, bankCount: impact?.bankCount ?? 0 });
+  } catch (error) { return failure(error, "Không thể kiểm tra tác động của tài liệu."); }
 }
 
 export async function PATCH(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
-    const body = await request.json() as { id?: string; isVisibleToLearners?: boolean };
-    if (!body.id || typeof body.isVisibleToLearners !== "boolean") {
-      return Response.json({ error: "Thiếu tài liệu hoặc trạng thái hiển thị." }, { status: 400 });
-    }
-    const updated = await db.prepare(`
-      UPDATE documents SET is_visible_to_learners = ? WHERE id = ? RETURNING id
-    `).bind(body.isVisibleToLearners ? 1 : 0, body.id).first();
-    if (!updated) return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
-    return Response.json({ ok: true });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    const quotaResponse = databaseQuotaResponse(error);
-    if (quotaResponse) return quotaResponse;
-    console.error(error);
-    return Response.json({ error: "Không thể đổi trạng thái tài liệu." }, { status: 500 });
-  }
+    const { db, user } = await requireReadyUser(request);
+    const body = await request.json().catch(() => null) as { id?: string; isVisibleToLearners?: boolean } | null;
+    if (typeof body?.isVisibleToLearners !== "boolean") return json({ error: "Thiếu trạng thái hiển thị của tài liệu." }, 400);
+    const document = await ownedDocument(db, user.id, body.id);
+    await db.prepare("UPDATE documents SET is_visible_to_learners = ? WHERE id = ?").bind(body.isVisibleToLearners ? 1 : 0, document.id).run();
+    return json({ ok: true });
+  } catch (error) { return failure(error, "Không thể đổi trạng thái tài liệu."); }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const { db } = await requireAdmin(request);
-    const body = await request.json() as { id?: string };
-    if (!body.id) return Response.json({ error: "Thiếu tài liệu cần xóa." }, { status: 400 });
-    const document = await db.prepare("SELECT object_key AS objectKey FROM documents WHERE id = ?")
-      .bind(body.id).first<{ objectKey: string }>();
-    if (!document) return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
-    await db.prepare("DELETE FROM documents WHERE id = ?").bind(body.id).run();
-    await getDocumentBucket().delete(document.objectKey)
-      .catch(() => console.error("Unable to clean up deleted document file"));
-    return Response.json({ ok: true });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    const quotaResponse = databaseQuotaResponse(error);
-    if (quotaResponse) return quotaResponse;
-    console.error(error);
-    return Response.json({ error: "Không thể xóa tài liệu." }, { status: 500 });
-  }
+    const { db, user } = await requireReadyUser(request);
+    const body = await request.json().catch(() => null) as { id?: string } | null;
+    const document = await ownedDocument(db, user.id, body?.id);
+    // quiz_import_jobs.document_id cascades to the job only; quizzes keep their questions and results.
+    await db.prepare("DELETE FROM documents WHERE id = ?").bind(document.id).run();
+    await getDocumentBucket().delete(document.objectKey).catch(() => console.error("Unable to clean up deleted document file"));
+    return json({ ok: true });
+  } catch (error) { return failure(error, "Không thể xóa tài liệu."); }
 }

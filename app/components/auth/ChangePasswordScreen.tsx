@@ -53,9 +53,8 @@ export default function ChangePasswordScreen({
       </div>
       <form className="password-card" onSubmit={submit}>
         <span className="security-icon">⌁</span>
-        <span className="eyebrow">BƯỚC BẢO MẬT BẮT BUỘC</span>
         <h1>Chào {user.displayName},<br />hãy tạo mật khẩu riêng.</h1>
-        <p>Đây là lần đăng nhập đầu tiên. Mật khẩu tạm chỉ dùng một lần và sẽ được thay thế sau bước này.</p>
+        <p>Mật khẩu tạm chỉ dùng cho lần này. Từ lần sau bạn đăng nhập bằng mật khẩu mới.</p>
         <label>Mật khẩu tạm<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
         <label>
           Mật khẩu mới
@@ -63,9 +62,9 @@ export default function ChangePasswordScreen({
           <small>Ít nhất 8 ký tự, có chữ hoa, chữ thường và chữ số.</small>
         </label>
         <label>Xác nhận mật khẩu mới<input name="confirmPassword" type="password" autoComplete="new-password" required /></label>
-        {error && <div className="form-error">{error}</div>}
+        {error && <div className="form-error" role="alert">{error}</div>}
         <button className="primary wide" disabled={busy}>
-          {busy ? "Đang bảo vệ tài khoản..." : "Đổi mật khẩu và tiếp tục"}
+          {busy ? "Đang lưu…" : "Đổi mật khẩu và tiếp tục"}
         </button>
       </form>
     </main>

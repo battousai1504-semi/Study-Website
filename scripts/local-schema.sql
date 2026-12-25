@@ -1,6 +1,6 @@
-CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY NOT NULL, email TEXT NOT NULL UNIQUE, username TEXT UNIQUE, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'learner' CHECK(role IN ('admin','learner')), password_hash TEXT, password_salt TEXT, must_change_password INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY NOT NULL, email TEXT NOT NULL UNIQUE, username TEXT UNIQUE, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'learner' CHECK(role IN ('admin','learner')), password_hash TEXT, password_salt TEXT, must_change_password INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, approval TEXT NOT NULL DEFAULT 'approved' CHECK(approval IN ('approved','pending','rejected')), google_sub TEXT, request_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 
-CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#8b5cf6', status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')), created_by TEXT REFERENCES users(id), position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#8b5cf6', status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')), sharing TEXT NOT NULL DEFAULT 'private' CHECK(sharing IN ('private','selected','everyone')), created_by TEXT REFERENCES users(id), position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, title TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0);
 
@@ -18,7 +18,7 @@ CREATE INDEX IF NOT EXISTS idx_question_bank_archives_actor ON question_bank_arc
 
 CREATE TABLE IF NOT EXISTS question_bank_options (id INTEGER PRIMARY KEY AUTOINCREMENT, bank_question_id INTEGER NOT NULL REFERENCES question_bank_items(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0);
 
-CREATE TABLE IF NOT EXISTS course_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, bank_question_id INTEGER REFERENCES question_bank_items(id) ON DELETE SET NULL, chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL, source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, source_page INTEGER, source_number INTEGER, confidence INTEGER NOT NULL DEFAULT 100, review_status TEXT NOT NULL DEFAULT 'ready' CHECK(review_status IN ('ready','needs_review')), warnings TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS course_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, bank_question_id INTEGER REFERENCES question_bank_items(id) ON DELETE SET NULL, chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL, source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, source_page INTEGER, source_number INTEGER, confidence INTEGER NOT NULL DEFAULT 100, review_status TEXT NOT NULL DEFAULT 'ready' CHECK(review_status IN ('ready','needs_review')), warnings TEXT NOT NULL DEFAULT '[]', corrected_at TEXT);
 
 CREATE TABLE IF NOT EXISTS course_answer_options (id INTEGER PRIMARY KEY AUTOINCREMENT, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0);
 
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS course_quiz_attempts (id TEXT PRIMARY KEY NOT NULL, u
 
 CREATE TABLE IF NOT EXISTS course_quiz_responses (id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT NOT NULL REFERENCES course_quiz_attempts(id) ON DELETE CASCADE, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, selected_option_id INTEGER REFERENCES course_answer_options(id), selected_options_json TEXT NOT NULL DEFAULT '[]', is_correct INTEGER NOT NULL);
 
-CREATE TABLE IF NOT EXISTS course_quiz_drafts (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, answers_json TEXT NOT NULL DEFAULT '{}', flagged_question_ids_json TEXT NOT NULL DEFAULT '[]', current_index INTEGER NOT NULL DEFAULT 0, seconds_left INTEGER, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, quiz_id));
+CREATE TABLE IF NOT EXISTS course_quiz_drafts (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, answers_json TEXT NOT NULL DEFAULT '{}', flagged_question_ids_json TEXT NOT NULL DEFAULT '[]', current_index INTEGER NOT NULL DEFAULT 0, seconds_left INTEGER, attempt_id TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, quiz_id));
 
 CREATE TABLE IF NOT EXISTS quiz_import_jobs (id TEXT PRIMARY KEY NOT NULL, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing','review','failed')), progress INTEGER NOT NULL DEFAULT 0, total_pages INTEGER NOT NULL DEFAULT 0, processed_pages INTEGER NOT NULL DEFAULT 0, detected_questions INTEGER NOT NULL DEFAULT 0, warning_count INTEGER NOT NULL DEFAULT 0, error_message TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 
@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS user_notification_reads (user_id TEXT NOT NULL REFERE
 
 
 CREATE INDEX IF NOT EXISTS idx_courses_created_by ON courses(created_by);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_course_quizzes_created_by ON course_quizzes(created_by);

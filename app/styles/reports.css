@@ -10,7 +10,7 @@
 .question-report select, .question-report textarea, .reports-panel select, .report-card textarea { width: 100%; min-width: 0; padding: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font: inherit; line-height: 1.6; }
 .reports-panel > p { color: var(--muted); line-height: 1.7; }
 .reports-panel { margin-bottom: 20px; }
-.report-card { padding: 20px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.report-card { padding: 20px; margin-bottom: 14px; overflow-wrap: anywhere; }
 .report-card h3 { font-size: 20px; line-height: 1.6; white-space: pre-wrap; }
 .report-card p, .report-card li { font-size: 16px; line-height: 1.7; }
 .report-card details { padding: 12px; margin: 12px 0; background: var(--surface-2); border-radius: 8px; }
@@ -18,8 +18,5 @@
 .report-card form { margin-top: 16px; }
 .report-card .item-actions { flex-wrap: wrap; margin-top: 12px; }
 .report-text { white-space: pre-wrap; }
-.reports-panel .panel-head .item-actions, .page-heading .item-actions { flex-wrap: wrap; }
-.reports-panel .panel-head select { width: auto; max-width: 100%; }
-.editor-report-queue { margin-bottom: 18px; border: 1px solid var(--line); border-radius: 10px; }
-.editor-report-queue > summary { padding: 16px; cursor: pointer; color: var(--orange); font-size: 16px; line-height: 1.6; }
-@media (max-width: 680px) { .reports-panel .panel-head { align-items: stretch; flex-direction: column; } .reports-panel select { max-width: 180px; } }
+.page-heading .item-actions { flex-wrap: wrap; }
+@media (max-width: 680px) { .reports-panel select { max-width: 180px; } }

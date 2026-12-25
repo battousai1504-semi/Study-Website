@@ -12,7 +12,7 @@
     "build": "vinext build",
     "prestart": "npm run prepare:local-db",
     "start": "node scripts/start-local.mjs",
-    "test": "npm run db:audit && npm run build && node --test tests/rendered-html.test.mjs tests/pdf-parser.test.mjs tests/learning-regressions.test.mjs tests/quiz-ai.test.mjs tests/database-audit.test.mjs tests/quiz-study.test.mjs tests/study-persistence-reports.test.mjs tests/quiz-delete.test.mjs tests/legacy-proxy.test.mjs tests/question-bank.test.mjs tests/admin-workflows.test.mjs tests/admin-polish.test.mjs",
+    "test": "npm run db:audit && npm run build && node --test tests/accounts.test.mjs tests/client-logic.test.mjs tests/database-audit.test.mjs tests/learning-regressions.test.mjs tests/learning.test.mjs tests/legacy-proxy.test.mjs tests/migration.test.mjs tests/pdf-parser.test.mjs tests/question-bank.test.mjs tests/quiz-ai.test.mjs tests/quiz-editing.test.mjs tests/quiz-import.test.mjs tests/quiz-study.test.mjs tests/rendered-html.test.mjs tests/reports.test.mjs tests/screens.test.mjs tests/sharing.test.mjs tests/study-persistence.test.mjs tests/unsaved-guard.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "db:audit": "node scripts/audit-database.mjs",
@@ -21,11 +21,12 @@
     "admin:reset": "node scripts/reset-admin.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@google/genai": "^2.17.1",
     "drizzle-orm": "0.45.2",
-    "next": "16.2.6",
-    "react": "19.2.6",
-    "react-dom": "19.2.6",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tesseract.js": "^7.0.0",
     "unpdf": "^1.8.0"
   },
@@ -33,22 +34,22 @@
     "@cloudflare/workerd-linux-64": "^1.20261108.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.37.1",
+    "@cloudflare/vite-plugin": "1.72.4",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "6.0.2",
-    "@vitejs/plugin-rsc": "0.5.26",
+    "@vitejs/plugin-react": "6.4.0",
+    "@vitejs/plugin-rsc": "0.5.41",
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
-    "eslint-config-next": "16.2.6",
-    "react-server-dom-webpack": "19.2.6",
+    "eslint-config-next": "16.5.3",
+    "react-server-dom-webpack": "19.3.1",
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3",
-    "vinext": "0.0.50",
-    "vite": "8.0.13",
-    "wrangler": "4.92.0"
+    "vinext": "1.4.9",
+    "vite": "8.4.6",
+    "wrangler": "4.177.0"
   },
   "type": "module"
 }

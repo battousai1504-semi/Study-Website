@@ -38,7 +38,7 @@ npm start -- --port 4000
 
 Lệnh `npm run lint` kiểm tra toàn bộ repository và hiện không còn lỗi hay cảnh báo (kể từ 25/11/2026); chạy cả lint, `npx tsc --noEmit` và `npm test` trước khi xin duyệt phát hành.
 
-### Tài khoản và Gemini
+### Tài khoản và AI
 
 Ứng dụng hiện dùng username/password riêng, cookie `studyflow_session` và bảng `sessions`, không phụ thuộc adapter đăng nhập ChatGPT để xác định vai trò trong ứng dụng. Sites vẫn có thể áp dụng một lớp giới hạn truy cập bên ngoài.
 
@@ -52,15 +52,17 @@ Lệnh tạo hoặc đặt lại Admin trong D1 local, in một mật khẩu t�
 
 Tạo learner từ Admin, cấp khóa học, đăng nhập learner và đổi mật khẩu lần đầu. Dùng một cửa sổ ẩn danh hoặc trình duyệt khác để kiểm tra hai vai trò cùng lúc.
 
-Chỉ các chức năng Gemini mới cần API key. File `.dev.vars` ở gốc dự án (được Git bỏ qua) có dạng:
+Chỉ các chức năng AI mới cần API key. File `.dev.vars` ở gốc dự án (được Git bỏ qua) có dạng:
 
 ```dotenv
-GEMINI_API_KEY=YOUR_KEY
-# Chỉ cấu hình nếu dùng endpoint tương thích riêng:
-# GEMINI_BASE_URL=https://your-endpoint.example
+# Chỉ cần MỘT trong hai khóa. Có cả hai thì web dùng Claude.
+ANTHROPIC_API_KEY=YOUR_KEY
+# GEMINI_API_KEY=YOUR_KEY
+# Tùy chọn, chỉ khi muốn đổi model:
+# AI_MODEL=claude-sonnet-5-6
 ```
 
-Khởi động lại server sau khi đổi biến. Không đưa API key vào mã frontend, Git hay file cấu hình production. Có thể kiểm tra toàn bộ luồng quiz/ngân hàng/thông báo mà không gọi Gemini.
+Khởi động lại server sau khi đổi biến. Không đưa API key vào mã frontend, Git hay file cấu hình production. Có thể kiểm tra toàn bộ luồng quiz/ngân hàng/thông báo mà không gọi AI.
 
 ### Các ca tự kiểm tra trước release
 
@@ -126,13 +128,13 @@ npx wrangler deploy --config dist/server/wrangler.json
 
 `STUDYFLOW_WORKER_CONFIG` làm Vite dùng cấu hình riêng, tránh binding placeholder local ghi đè D1/R2 production. Deploy file Worker cấu hình **đã sinh sau build**, không deploy trực tiếp entry TypeScript bằng cấu hình local.
 
-Nếu dùng Gemini, cấu hình secret cho Worker vừa tạo:
+Nếu dùng AI, đặt một khóa (`ANTHROPIC_API_KEY` hoặc `GEMINI_API_KEY`) làm secret cho Worker vừa tạo:
 
 ```bash
-npx wrangler secret put GEMINI_API_KEY --config wrangler.production.jsonc
+npx wrangler secret put ANTHROPIC_API_KEY --config wrangler.production.jsonc
 ```
 
-Nhập key qua prompt. Chỉ thêm `GEMINI_BASE_URL` nếu cần endpoint riêng. Sau deploy, dùng URL Wrangler trả về, đăng nhập Admin, đổi mật khẩu khởi tạo và chạy các ca kiểm tra nhanh trước khi mời người dùng. Cổng truy cập riêng tư của Sites không được tự sao chép sang Worker độc lập.
+Nhập key qua prompt. Sau deploy, dùng URL Wrangler trả về, đăng nhập Admin, đổi mật khẩu khởi tạo và chạy các ca kiểm tra nhanh trước khi mời người dùng. Cổng truy cập riêng tư của Sites không được tự sao chép sang Worker độc lập.
 
 Sau một build production riêng, muốn quay lại local thì chạy `npm run build` không đặt `STUDYFLOW_WORKER_CONFIG`, rồi `npm start`, để build lại với đúng database ID local.
 

@@ -1,5 +1,5 @@
 import { databaseQuotaResponse } from "@/lib/database-errors";
-import { requireUser } from "@/db/authz";
+import { currentSessionHash, requireUser } from "@/db/authz";
 import { hashPassword, validatePassword, verifyPassword } from "@/db/password";
 
 export async function POST(request: Request) {
@@ -16,15 +16,18 @@ export async function POST(request: Request) {
     }
     const stored = await db.prepare(
       "SELECT password_hash AS passwordHash, password_salt AS passwordSalt FROM users WHERE id = ?",
-    ).bind(user.id).first<{ passwordHash: string; passwordSalt: string }>();
-    if (!stored || !await verifyPassword(body.currentPassword, stored.passwordSalt, stored.passwordHash)) {
+    ).bind(user.id).first<{ passwordHash: string | null; passwordSalt: string | null }>();
+    if (stored && !stored.passwordHash) return Response.json({ error: "Tài khoản này đăng nhập bằng Google nên không có mật khẩu riêng." }, { status: 409 });
+    if (!stored || !await verifyPassword(body.currentPassword, stored.passwordSalt!, stored.passwordHash!)) {
       return Response.json({ error: "Mật khẩu hiện tại không chính xác." }, { status: 400 });
     }
     const password = await hashPassword(body.newPassword);
-    await db.prepare(`
-      UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, updated_at = ?
-      WHERE id = ?
-    `).bind(password.hash, password.salt, new Date().toISOString(), user.id).run();
+    await db.batch([
+      db.prepare("UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, updated_at = ? WHERE id = ?")
+        .bind(password.hash, password.salt, new Date().toISOString(), user.id),
+      // Whoever knew the old password must not stay signed in elsewhere.
+      db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(user.id, await currentSessionHash(request)),
+    ]);
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;

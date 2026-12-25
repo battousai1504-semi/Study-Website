@@ -2,9 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
-export default function DeleteQuestionsDialog({ questions, hiddenCount, dirtyCount, published, busy, error, onCancel, onConfirm }: {
+export default function DeleteQuestionsDialog({ questions, hiddenCount, dirtyCount, busy, error, onCancel, onConfirm }: {
   questions: { id: number; prompt: string; sourceNumber?: number | null }[];
-  hiddenCount: number; dirtyCount: number; published: boolean; busy: boolean; error: string;
+  hiddenCount: number; dirtyCount: number; busy: boolean; error: string;
   onCancel: () => void; onConfirm: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -23,8 +23,7 @@ export default function DeleteQuestionsDialog({ questions, hiddenCount, dirtyCou
   return <dialog ref={dialog} className="question-delete-dialog" aria-labelledby="delete-questions-title" aria-describedby="delete-questions-description"
     onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}>
     <h2 id="delete-questions-title">Xóa {questions.length} câu khỏi quiz?</h2>
-    <p id="delete-questions-description">Câu hỏi sẽ bị gỡ khỏi quiz này. Thao tác không thể hoàn tác trong quiz; câu gốc trong ngân hàng vẫn được giữ.</p>
-    {published && <p>Quiz sẽ chuyển về bản nháp. Bạn cần xuất bản lại sau khi kiểm tra.</p>}
+    <p id="delete-questions-description">Câu hỏi bị gỡ khỏi quiz này và khỏi kết quả bạn từng làm với quiz. Câu vẫn còn trong ngân hàng để dùng lại.</p>
     {hiddenCount > 0 && <p className="delete-warning">Có {hiddenCount} câu đã chọn đang nằm ngoài bộ lọc hiện tại.</p>}
     {dirtyCount > 0 && <p className="delete-warning">Có {dirtyCount} câu có thay đổi chưa lưu. Xóa câu sẽ bỏ các thay đổi đó.</p>}
     <ul>{questions.slice(0, 6).map((question) => <li key={question.id}>{question.sourceNumber ? `Câu ${question.sourceNumber}: ` : ""}{question.prompt}</li>)}</ul>

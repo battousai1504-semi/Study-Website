@@ -1,18 +1,10 @@
 // Shared TypeScript types for StudyFlow
-// Extracted from studyflow-app.tsx for modularity
 
 export type Role = "admin" | "learner";
 export type Theme = "dark" | "light";
-export type View = "home" | "courses" | "learners" | "progress" | "course" | "reports" | "settings" | "flashcardManager" | "flashcardPlayer";
-export type Modal =
-  | "new-course"
-  | "edit-course"
-  | "upload"
-  | "new-quiz"
-  | "new-learner"
-  | "edit-learner"
-  | "learner-access"
-  | null;
+export type View = "home" | "courses" | "members" | "progress" | "course" | "reports" | "settings";
+export type CourseTab = "quizzes" | "documents" | "bank";
+export type Sharing = "private" | "selected" | "everyone";
 
 export type User = {
   id: string;
@@ -20,16 +12,30 @@ export type User = {
   displayName: string;
   role: Role;
   mustChangePassword: boolean;
+  hasPassword?: boolean;
 };
 
-export type Learner = {
+export type Member = {
   id: string;
   username: string;
   displayName: string;
+  email: string | null;
+  hasGoogle: boolean;
+  approval: "approved" | "pending" | "rejected";
+  requestNote: string;
   mustChangePassword: boolean;
   isActive: boolean;
   createdAt: string;
-  courseAccess: { courseId: number; enrolledAt: string; expiresAt: string | null }[];
+  attemptCount: number;
+  lastStudyAt: string | null;
+};
+
+export type LearnerQuestionReport = {
+  id: string;
+  status: "open" | "resolved";
+  reason: "wrong_answer" | "unclear" | "missing_content" | "explanation" | "other";
+  details: string;
+  resolutionNote: string;
 };
 
 export type Question = {
@@ -52,31 +58,44 @@ export type Question = {
   myReport?: LearnerQuestionReport | null;
 };
 
-export type LearnerQuestionReport = {
-  id: string;
-  status: "open" | "resolved";
-  reason: "wrong_answer" | "unclear" | "missing_content" | "explanation" | "other";
-  details: string;
-  resolutionNote: string;
-};
-
-export type Quiz = {
+/** A quiz as listed on a course page. */
+export type QuizSummary = {
   id: number;
   courseId: number;
   title: string;
   status: "draft" | "published";
   sourceDocumentId?: string | null;
   kind: "full" | "manual" | "practice";
-  creatorUsername?: string | null;
-  creatorRole?: Role | null;
   durationMinutes: number;
+  /** Attempts by other people; only the course owner receives it. */
+  attemptCount: number;
+  userAttemptCount: number;
+  lastScore: number | null;
+  lastTotal: number | null;
+  questionCount: number;
+  readyCount: number;
+  importWarningCount: number;
+  hasDraft: boolean;
+  hasStudyProgress: boolean;
+  updatedAt: string;
+};
+
+/** A quiz opened to take, study or edit. */
+export type Quiz = {
+  id: number;
+  courseId: number;
+  title: string;
+  status: "draft" | "published";
+  kind: "full" | "manual" | "practice";
+  durationMinutes: number;
+  sourceDocumentId?: string | null;
   attemptCount: number;
   userAttemptCount: number;
   questionCount: number;
-  importStatus?: "processing" | "review" | "failed" | null;
-  importProgress?: number | null;
-  importWarningCount?: number | null;
-  updatedAt?: string;
+  importWarningCount: number;
+  isOwner: boolean;
+  /** Questions left out because they are not finished yet. */
+  skippedCount: number;
   questions: Question[];
 };
 
@@ -92,13 +111,7 @@ export type DocumentItem = {
   isVisibleToLearners: boolean;
 };
 
-export type Chapter = {
-  id: number;
-  courseId: number;
-  title: string;
-  position: number;
-  questionCount: number;
-};
+export type Chapter = { id: number; courseId: number; title: string; position: number; questionCount: number };
 
 export type Course = {
   id: number;
@@ -106,117 +119,57 @@ export type Course = {
   title: string;
   description: string;
   color: string;
-  status: "draft" | "published";
-  accessExpiresAt: string | null;
-  isArchived?: boolean;
+  sharing: Sharing;
+  isOwner: boolean;
+  ownerName: string | null;
+  sharedCount: number;
+  isArchived: boolean;
+  updatedAt: string;
+  lastStudiedAt: string | null;
+  practiceQuestionCount: number;
+  bankQuestionCount: number;
   documents: DocumentItem[];
   chapters: Chapter[];
-  bankQuestionCount: number;
-  quizzes: Quiz[];
+  quizzes: QuizSummary[];
 };
 
-export type QuizHistory = {
-  id: string;
-  score: number;
-  total: number;
-  submittedAt: string;
-  title: string;
-  courseId: number;
-  learnerName?: string;
-  learnerUsername?: string | null;
-};
-
-export type AppData = {
-  courses: Course[];
-  learners: Learner[];
-  quizHistory: QuizHistory[];
-  questionReportCount?: number;
-  questionReportNotificationId?: string | null;
-};
+export type AppData = { courses: Course[]; questionReportCount: number; pendingMemberCount: number };
 
 export type QuizDraft = {
   answers: Record<number, number[]>;
   flaggedQuestionIds: number[];
   currentIndex: number;
   secondsLeft: number | null;
+  attemptId: string | null;
   updatedAt: string;
 };
 
-export type ProgressSummary = {
-  attemptCount: number;
-  correctAnswers: number;
-  totalAnswers: number;
-  accuracy: number;
+export type UnfinishedWork = {
+  quizId: number;
+  quizTitle: string;
+  courseId: number;
+  courseTitle: string;
+  color: string;
+  mode: "exam" | "study";
+  answeredCount: number;
+  questionCount: number;
+  updatedAt: string;
 };
 
-export type LearnerProgress = {
-  role: "learner";
-  summary: ProgressSummary & { lastStudyAt: string | null; wrongQuestionCount: number };
+export type ProgressData = {
+  summary: {
+    attemptCount: number; correctAnswers: number; totalAnswers: number; accuracy: number;
+    lastStudyAt: string | null; wrongQuestionCount: number; reportedWrongCount: number;
+  };
   history: {
-    id: string;
-    score: number;
-    total: number;
-    submittedAt: string;
-    quizId: number;
-    title: string;
-    kind: string;
-    courseId: number;
-    courseTitle: string;
-    color: string;
+    id: string; score: number; total: number; submittedAt: string; quizId: number; title: string; kind: string;
+    courseId: number; courseTitle: string; color: string; canOpen: boolean; isCorrected: boolean;
   }[];
-  chapterStats: {
-    courseId: number;
-    courseTitle: string;
-    color: string;
-    chapterId: number;
-    chapterTitle: string;
-    answered: number;
-    correct: number;
-    accuracy: number;
-  }[];
+  chapterStats: { courseId: number; courseTitle: string; color: string; chapterId: number; chapterTitle: string; answered: number; correct: number; accuracy: number }[];
+  wrongByCourse: { courseId: number; count: number }[];
   wrongQuestions: {
-    questionId: number;
-    prompt: string;
-    courseId: number;
-    courseTitle: string;
-    color: string;
-    chapterTitle: string;
-    wrongCount: number;
-    lastAnsweredAt: string;
+    questionId: number | null; bankQuestionId: number | null; prompt: string; courseId: number; courseTitle: string; color: string;
+    chapterTitle: string; wrongCount: number; lastAnsweredAt: string;
   }[];
-  drafts: {
-    quizId: number;
-    quizTitle: string;
-    courseId: number;
-    courseTitle: string;
-    answeredCount: number;
-    updatedAt: string;
-  }[];
+  unfinished: UnfinishedWork[];
 };
-
-export type AdminProgress = {
-  role: "admin";
-  summary: ProgressSummary & { learnerCount: number };
-  learnerStats: {
-    id: string;
-    username: string;
-    displayName: string;
-    attemptCount: number;
-    correctAnswers: number;
-    totalAnswers: number;
-    accuracy: number;
-    lastStudyAt: string | null;
-  }[];
-  chapterStats: {
-    courseId: number;
-    courseTitle: string;
-    color: string;
-    chapterId: number;
-    chapterTitle: string;
-    answered: number;
-    correct: number;
-    accuracy: number;
-  }[];
-};
-
-export type ProgressData = LearnerProgress | AdminProgress;

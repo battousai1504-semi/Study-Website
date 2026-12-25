@@ -16,8 +16,8 @@ export default function BankArchiveDialog({ questions, hiddenCount, restore, bus
   return <dialog ref={dialog} className="question-delete-dialog" aria-labelledby="bank-archive-title" aria-describedby="bank-archive-help"
     onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}>
     <h2 id="bank-archive-title">{restore ? "Khôi phục" : "Xóa"} {questions.length} câu {restore ? "vào" : "khỏi"} ngân hàng?</h2>
-    <p id="bank-archive-help">{restore ? "Câu nguồn sẽ có thể được chọn vào quiz mới. Trạng thái duyệt và các báo cáo còn mở vẫn được giữ." : "Câu nguồn chuyển sang mục Đã xóa và không được lấy vào đề mới. Bạn có thể khôi phục sau."}</p>
-    <p>Các quiz đang dùng câu này, bài làm, điểm, tiến độ và báo cáo đã có được giữ nguyên.</p>
+    <p id="bank-archive-help">{restore ? "Các câu này lại dùng được để luyện tập và thêm vào quiz mới." : "Các câu này sẽ không được lấy vào đề luyện tập và quiz mới nữa. Bạn có thể khôi phục trong mục Đã xóa."}</p>
+    <p>Quiz đang dùng các câu này và kết quả đã làm không thay đổi.</p>
     {hiddenCount > 0 && <p className="delete-warning">Có {hiddenCount} câu đã chọn ngoài danh sách đang hiển thị.</p>}
     <ul>{questions.slice(0, 6).map((q) => <li key={q.id}>{q.sourceNumber != null ? `Câu gốc ${q.sourceNumber}: ` : ""}{q.prompt}</li>)}</ul>
     {questions.length > 6 && <p>Và {questions.length - 6} câu đã chọn khác.</p>}

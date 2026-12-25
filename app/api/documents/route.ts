@@ -1,43 +1,28 @@
-import { databaseQuotaResponse } from "@/lib/database-errors";
 import { requireReadyUser } from "@/db/authz";
+import { COURSE_VISIBLE, courseVisibleArgs } from "@/db/access";
 import { getDocumentBucket } from "@/db/runtime";
+import { failure, privateJson as json } from "@/lib/admin-workflows";
 
 export async function GET(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
     const id = new URL(request.url).searchParams.get("id");
-    if (!id) return Response.json({ error: "Thiếu mã tài liệu." }, { status: 400 });
-    const document = await db.prepare(`
-      SELECT d.object_key AS objectKey, d.name, d.content_type AS contentType,
-             d.is_visible_to_learners AS isVisibleToLearners, d.course_id AS courseId, c.status, EXISTS (SELECT 1 FROM course_archives a WHERE a.course_id = c.id) AS isArchived
-      FROM documents d JOIN courses c ON c.id = d.course_id WHERE d.id = ?
-    `).bind(id).first<{ objectKey: string; name: string; contentType: string; isVisibleToLearners: number; courseId: number; status: "draft" | "published"; isArchived: number }>();
-    if (!document) {
-      return Response.json({ error: "Không tìm thấy tài liệu." }, { status: 404 });
-    }
-    if (user.role === "learner") {
-      const access = await db.prepare(`
-        SELECT 1 FROM enrollments
-        WHERE user_id = ? AND course_id = ? AND (expires_at IS NULL OR expires_at > ?)
-      `).bind(user.id, document.courseId, new Date().toISOString()).first();
-      if (document.isArchived || document.status !== "published" || !document.isVisibleToLearners || !access) {
-        return Response.json({ error: "Bạn không có quyền xem tài liệu này." }, { status: 403 });
-      }
-    }
+    if (!id) return json({ error: "Thiếu mã tài liệu." }, 400);
+    // The owner may read documents of an archived course; others need the course shared and the document not kept private.
+    const document = await db.prepare(`SELECT d.object_key AS objectKey, d.name, d.content_type AS contentType
+      FROM documents d JOIN courses c ON c.id = d.course_id
+      WHERE d.id = ? AND (c.created_by = ? OR (d.is_visible_to_learners = 1 AND ${COURSE_VISIBLE}))`)
+      .bind(id, user.id, ...courseVisibleArgs(user.id)).first<{ objectKey: string; name: string; contentType: string }>();
+    if (!document) return json({ error: "Tài liệu không tồn tại hoặc không được chia sẻ với bạn." }, 404);
     const object = await getDocumentBucket().get(document.objectKey);
-    if (!object) return Response.json({ error: "Tệp tài liệu không còn tồn tại." }, { status: 404 });
+    if (!object) return json({ error: "Tệp tài liệu không còn tồn tại." }, 404);
     return new Response(await object.arrayBuffer(), {
       headers: {
         "content-type": document.contentType,
         "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(document.name)}`,
         "cache-control": "private, max-age=300",
+        "x-content-type-options": "nosniff",
       },
     });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    const quotaResponse = databaseQuotaResponse(error);
-    if (quotaResponse) return quotaResponse;
-    console.error(error);
-    return Response.json({ error: "Không thể mở tài liệu." }, { status: 500 });
-  }
+  } catch (error) { return failure(error, "Không thể mở tài liệu."); }
 }

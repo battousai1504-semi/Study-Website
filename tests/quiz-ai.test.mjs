@@ -5,7 +5,9 @@ import test from "node:test";
 import { loadModule } from "./helpers/load-module.mjs";
 
 const extraction = await loadModule(new URL("../lib/quiz-extraction.ts", import.meta.url));
-const aiErrors = await loadModule(new URL("../lib/ai-errors.ts", import.meta.url));
+const { AiError } = await loadModule(new URL("../lib/ai.ts", import.meta.url));
+const aiErrors = await loadModule(new URL("../lib/ai-errors.ts", import.meta.url), {}, { "@/lib/ai": { AiError } });
+const claude = { provider: "claude", apiKey: "test-key", model: "test-model" };
 const { validateAiExtraction, mergeAiQuestions, planAiBatches } = extraction;
 const candidate = (overrides = {}) => ({ sourcePage: 2, sourceNumber: 7, chapterTitle: "Chapter", prompt: "Original wording?", options: [{ label: "A", content: "One" }, { label: "B", content: "Two" }], correctLabels: ["B"], answerEvidence: "B. Two is underlined", explanation: "Giữ nguyên lời giải tiếng Việt: x[n] = δ[n].\nA. Đây là nhận xét trong lời giải, không phải lựa chọn mới.", ...overrides });
 
@@ -71,12 +73,12 @@ test("fallback planning includes empty/scanned pages and adjacent context with a
   assert.ok(batches.every(batch => batch.pages.length <= 3));
 });
 
-async function fixture(t, { missingKey = false, badOutput = false, unauthorized = false, providerStatus = 0 } = {}) {
+async function fixture(t, { missingKey = false, badOutput = false, unauthorized = false, failure = null } = {}) {
   const sqlite = new DatabaseSync(":memory:"); t.after(() => sqlite.close());
   sqlite.exec(await readFile(new URL("../scripts/local-schema.sql", import.meta.url), "utf8"));
   const now = new Date().toISOString();
   sqlite.prepare("INSERT INTO users(id,email,display_name,role,created_at,updated_at) VALUES('admin','a@test','Admin','admin',?,?)").run(now, now);
-  sqlite.prepare("INSERT INTO courses(id,code,title,created_at,updated_at) VALUES(1,'C1','Course',?,?)").run(now, now);
+  sqlite.prepare("INSERT INTO courses(id,code,title,created_by,created_at,updated_at) VALUES(1,'C1','Course','admin',?,?)").run(now, now);
   sqlite.prepare("INSERT INTO documents(id,course_id,object_key,name,size,content_type,created_at) VALUES('pdf',1,'pdf','File.pdf',1,'application/pdf',?)").run(now);
   const db = { prepare(sql) { let values = []; return { bind(...args) { values = args; return this; }, async first() { return sqlite.prepare(sql).get(...values) ?? null; }, async run() { return sqlite.prepare(sql).run(...values); } }; } };
   let calls = 0;
@@ -85,13 +87,15 @@ async function fixture(t, { missingKey = false, badOutput = false, unauthorized 
   }, {
     "@/lib/quiz-extraction": extraction,
     "@/lib/ai-errors": aiErrors,
-    "@/db/runtime": { getGeminiApiKey() { if (missingKey) throw Error("Missing"); return "test-key"; }, getGeminiBaseUrl: () => undefined, getGeminiImportModel: () => "test-model" },
-    "@google/genai": { GoogleGenAI: class { models = { generateContent: async (request) => {
-      calls++; assert.equal(request.config.responseMimeType, "application/json"); assert.match(request.config.systemInstruction, /never.*SOLVE|not.*SOLVE/i);
-      assert.match(request.config.systemInstruction, /transcribe ONLY the explanation printed/);
-      if (providerStatus) throw Object.assign(new Error("Provider failure"), { status: providerStatus });
-      return { text: JSON.stringify({ questions: [candidate(badOutput ? { sourcePage: 99 } : {})], warnings: [] }), usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 } };
-    } }; } },
+    "@/db/runtime": { getAiConfig: () => missingKey ? null : claude },
+    "@/lib/ai": { AiError, askAi: async (config, request) => {
+      calls++; assert.equal(config, claude); assert.match(request.system, /never.*SOLVE|not.*SOLVE/i);
+      assert.match(request.system, /transcribe ONLY the explanation printed/);
+      assert.equal(request.schema, extraction.extractionSchema); assert.equal(request.effort, "low");
+      assert.deepEqual(request.parts.map((part) => Object.keys(part)[0]), ["text", "jpegBase64"]);
+      if (failure) throw failure;
+      return { data: { questions: [candidate(badOutput ? { sourcePage: 99 } : {})], warnings: [] }, model: "test-model", inputTokens: 100, outputTokens: 50 };
+    } },
   });
   const payload = { courseId: 1, documentId: "pdf", pages: [{ pageNumber: 2, text: "Question 7", imageBase64: "/9j/" + "A".repeat(24) }] };
   const post = (body = payload) => route.POST(new Request("http://studyflow.test/api/admin/ai/extract-quiz", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
@@ -152,13 +156,19 @@ test("an in-flight batch is not called twice and a stale claim can be retried", 
   const initial = await (await f.post()).json();
   f.sqlite.prepare("UPDATE quiz_import_ai_batches SET status = 'processing', updated_at = ? WHERE id = ?").run(new Date().toISOString(), initial.batchId);
   assert.equal((await f.post()).status, 202); assert.equal(f.calls(), 1);
-  f.sqlite.prepare("UPDATE quiz_import_ai_batches SET updated_at = ? WHERE id = ?").run(new Date(Date.now() - 180000).toISOString(), initial.batchId);
+  f.sqlite.prepare("UPDATE quiz_import_ai_batches SET updated_at = ? WHERE id = ?").run(new Date(Date.now() - 200000).toISOString(), initial.batchId);
   assert.equal((await f.post()).status, 200); assert.equal(f.calls(), 2);
 });
 
-test("provider quota, timeout, access and unavailable-model failures are actionable and retryable", async (t) => {
-  for (const [status, expected, pattern] of [[429, 429, /hạn mức/], [504, 502, /thời gian/], [403, 503, /API key/], [404, 502, /GEMINI_IMPORT_MODEL/]]) {
-    const f = await fixture(t, { providerStatus: status });
+const httpError = (status, message = "Provider") => Object.assign(Error(message), { status });
+
+test("AI extraction failures say what to do and can be retried", async (t) => {
+  for (const [failure, expected, pattern] of [
+    [httpError(429), 429, /hạn mức/], [httpError(403), 503, /API key/], [httpError(404), 502, /AI_MODEL/], [httpError(529), 502, /quá tải/],
+    [httpError(400, "Your credit balance is too low to access the Anthropic API."), 503, /hết tiền/],
+    [new AiError("timeout"), 502, /thời gian/], [new AiError("truncated"), 502, /phạm vi trang nhỏ hơn/], [new AiError("refused"), 422, /từ chối/],
+  ]) {
+    const f = await fixture(t, { failure });
     const response = await f.post();
     assert.equal(response.status, expected);
     assert.match((await response.json()).error, pattern);
@@ -175,99 +185,73 @@ test("new AI migration applies to the existing schema without re-adding old colu
   assert.ok(sqlite.prepare("PRAGMA table_info(course_quiz_responses)").all().some(column => column.name === "selected_options_json"));
 });
 
-async function solveFixture({ responses = [], missingKey = false, denied = false } = {}) {
+async function solveFixture({ reply, missingKey = false, denied = false } = {}) {
   const calls = [];
   const route = await loadModule(new URL("../app/api/admin/ai/solve-question/route.ts", import.meta.url), {
-    requireAdmin: async () => { if (denied) throw Response.json({error:"Forbidden"},{status:403}); },
+    requireAdmin: async () => { if (denied) throw Response.json({ error: "Forbidden" }, { status: 403 }); },
   }, {
     "@/lib/ai-errors": aiErrors,
-    "@/db/runtime": { getGeminiApiKey() { if(missingKey) throw Error("Missing");return "test"; }, getGeminiBaseUrl:()=>undefined, getGeminiSolveModels:()=>["gemini-3.1-flash-lite","gemini-3.8-flash"] },
-    "@google/genai": { ThinkingLevel: {LOW:"LOW"}, GoogleGenAI: class {
-      constructor(config) { assert.equal(config.httpOptions.retryOptions.attempts,1); }
-      models={generateContent:async(request)=>{calls.push(request);const response=responses[calls.length-1];if(response instanceof Error)throw response;return {text:typeof response==="string"?response:JSON.stringify(response)};}};
-    } },
+    "@/db/runtime": { getAiConfig: () => missingKey ? null : claude },
+    "@/lib/ai": { AiError, askAi: async (config, request) => { calls.push(request); if (reply instanceof Error) throw reply; return { data: reply, model: "test-model", inputTokens: 1, outputTokens: 1 }; } },
   });
-  return {calls, post:(body={prompt:"1 + 1 = ?",options:["2","3"]})=>route.POST(new Request("http://test/solve",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}))};
+  return { calls, post: (body = { prompt: "1 + 1 = ?", options: ["2", "3"] }) => route.POST(new Request("http://test/solve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })) };
 }
-const solution = {canSolve:true,correctIndices:[0],explanation:"Một cộng một bằng hai."};
+const solution = { canSolve: true, correctIndices: [0], explanation: "Một cộng một bằng hai." };
 
-test("AI solve validates inputs and Admin access before contacting the provider", async () => {
-  const f=await solveFixture();
-  for(const body of [null,{}, {prompt:"",options:["2","3"]},{prompt:"Q",options:["One"]},{prompt:"Q",options:["A",""]}]) assert.equal((await f.post(body)).status,400);
-  assert.equal(f.calls.length,0);
-  assert.equal((await (await solveFixture({denied:true})).post()).status,403);
-  assert.equal((await (await solveFixture({missingKey:true})).post()).status,503);
+test("AI solve validates inputs and access before contacting the provider", async () => {
+  const f = await solveFixture({ reply: solution });
+  for (const body of [null, {}, { prompt: "", options: ["2", "3"] }, { prompt: "Q", options: ["One"] }, { prompt: "Q", options: ["A", ""] }]) assert.equal((await f.post(body)).status, 400);
+  assert.equal(f.calls.length, 0);
+  assert.equal((await (await solveFixture({ denied: true })).post()).status, 403);
+  const missing = await (await solveFixture({ missingKey: true })).post();
+  assert.equal(missing.status, 503); assert.match((await missing.json()).error, /ANTHROPIC_API_KEY.*GEMINI_API_KEY/);
 });
 
-test("AI solve uses structured output and one fallback after timeout, never auto-approving a question", async () => {
-  const f=await solveFixture({responses:[Object.assign(Error("Deadline"),{status:504}),solution]});
-  const response=await f.post();assert.equal(response.status,200);
-  const body=await response.json();assert.deepEqual(body.correctIndices,[0]);assert.equal(body.fallbackUsed,true);
-  assert.equal(body.model,"gemini-3.8-flash");assert.equal(f.calls.length,2);
-  assert.equal(f.calls[0].config.responseMimeType,"application/json");
-  assert.deepEqual(f.calls[0].config.responseJsonSchema.properties.correctIndices.items,{type:"integer",minimum:0,maximum:1});
-  assert.equal(f.calls[0].config.thinkingConfig.thinkingLevel,"LOW");
+test("AI solve lets the model think and returns a suggestion only", async () => {
+  const f = await solveFixture({ reply: { ...solution, correctIndices: [0, 0] } });
+  const response = await f.post(); assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { correctIndices: [0], explanation: solution.explanation, model: "test-model" });
+  assert.equal(f.calls.length, 1); assert.equal(f.calls[0].effort, "high");
+  assert.deepEqual(JSON.parse(f.calls[0].parts[0].text), { question: "1 + 1 = ?", options: [{ index: 0, content: "2" }, { index: 1, content: "3" }] });
 });
 
-test("AI solve rejects fractional, string, out-of-range and malformed responses and reports insufficient context", async () => {
-  for(const bad of ["not json",{...solution,correctIndices:[0.5]},{...solution,correctIndices:["0"]},{...solution,correctIndices:[2]},{...solution,correctIndices:[]},{...solution,explanation:4},null]){
-    const f=await solveFixture({responses:[bad,bad]});assert.equal((await f.post()).status,502);assert.equal(f.calls.length,2);
+test("AI solve rejects malformed or out-of-range answers and reports insufficient context", async () => {
+  for (const reply of [{ ...solution, correctIndices: [0.5] }, { ...solution, correctIndices: ["0"] }, { ...solution, correctIndices: [2] }, { ...solution, correctIndices: [] }, { ...solution, explanation: 4 }, null]) {
+    assert.equal((await (await solveFixture({ reply })).post()).status, 502);
   }
-  const f=await solveFixture({responses:[{canSolve:false,correctIndices:[],explanation:"Thiếu hình minh họa."}]});
-  const response=await f.post();assert.equal(response.status,422);assert.match((await response.json()).error,/Thiếu hình/);assert.equal(f.calls.length,1);
-});
-
-test("AI solve does not retry authentication/quota errors and returns actionable messages", async () => {
-  for(const [status,pattern] of [[429,/hạn mức/],[403,/API key/],[400,/GEMINI_SOLVE_MODEL/]]){
-    const f=await solveFixture({responses:[Object.assign(Error("Provider"),{status}),solution]});
-    const response=await f.post();assert.equal(response.status,status===429?429:status===403?503:502);assert.match((await response.json()).error,pattern);assert.equal(f.calls.length,1);
+  // A guess alongside "cannot solve" is not offered as an answer.
+  for (const correctIndices of [[], [1]]) {
+    const response = await (await solveFixture({ reply: { canSolve: false, correctIndices, explanation: "Thiếu hình minh họa." } })).post();
+    assert.equal(response.status, 422); assert.match((await response.json()).error, /Thiếu hình/);
   }
 });
 
-test("direct Google mode ignores a historical gateway and trims credentials and model settings", async () => {
-  const env={GEMINI_API_KEY:" test-key \n",GEMINI_BASE_URL:" https://legacy.example.invalid ",GEMINI_PROVIDER:" google ",GEMINI_IMPORT_MODEL:" pinned-model "};
-  const runtime=await loadModule(new URL("../db/runtime.ts",import.meta.url),{}, {"cloudflare:workers":{env}});
-  assert.equal(runtime.getGeminiBaseUrl(),undefined);
-  assert.equal(runtime.getGeminiApiKey(),"test-key");
-  assert.equal(runtime.getGeminiImportModel(),"pinned-model");
-  delete env.GEMINI_PROVIDER;
-  assert.equal(runtime.getGeminiBaseUrl(),"https://legacy.example.invalid");
-  env.GEMINI_BASE_URL="   ";assert.equal(runtime.getGeminiBaseUrl(),undefined);
-  env.GEMINI_API_KEY="   ";assert.throws(()=>runtime.getGeminiApiKey(),/GEMINI_API_KEY/);
-});
-
-test("invalid Google keys reported as HTTP 400 are authentication failures, without exposing provider data", async () => {
-  const sensitive="private-key-and-source-content";
-  const error=Object.assign(Error(JSON.stringify({error:{details:[{reason:"API_KEY_INVALID"}],message:sensitive}})),{status:400});
-  for(const operation of ["solve","extract"]){
-    const failure=aiErrors.aiProviderFailure(error,operation);
-    assert.equal(failure.status,503);assert.equal(failure.code,"AI_AUTH_CONFIGURATION");
-    assert.doesNotMatch(JSON.stringify(failure),new RegExp(sensitive));
-  }
-  const f=await solveFixture({responses:[error,solution]});
-  const response=await f.post();assert.equal(response.status,503);
-  assert.equal((await response.json()).code,"AI_AUTH_CONFIGURATION");assert.equal(f.calls.length,1);
-});
-
-test("Google region errors from an edge runtime are distinguished from model and credential failures", async () => {
-  for (const status of [400,403]) {
-    const error=Object.assign(Error(JSON.stringify({error:{message:"User location is not supported for the API use.",status:"FAILED_PRECONDITION"}})),{status});
-    for(const operation of ["solve","extract"]){
-      const failure=aiErrors.aiProviderFailure(error,operation);
-      assert.equal(failure.status,503);assert.equal(failure.code,"AI_PROVIDER_REGION");
-      assert.match(failure.error,/vùng máy chủ/);assert.doesNotMatch(failure.error,/MODEL|API key/);
-    }
-    const f=await solveFixture({responses:[error,solution]});
-    const response=await f.post();assert.equal(response.status,503);
-    assert.equal((await response.json()).code,"AI_PROVIDER_REGION");assert.equal(f.calls.length,1);
+test("provider errors are told apart without exposing provider data", async () => {
+  const secret = "private-key-and-source-content";
+  for (const [error, code] of [
+    [httpError(400, JSON.stringify({ error: { details: [{ reason: "API_KEY_INVALID" }], message: secret } })), "AI_AUTH_CONFIGURATION"],
+    [httpError(401, secret), "AI_AUTH_CONFIGURATION"],
+    [httpError(400, `User location is not supported for the API use. ${secret}`), "AI_PROVIDER_REGION"],
+    [httpError(403, `User location is not supported for the API use. ${secret}`), "AI_PROVIDER_REGION"],
+    [httpError(400, secret), "AI_MODEL_CONFIGURATION"],
+    [new AiError("refused"), "AI_REFUSED"],
+  ]) {
+    for (const operation of ["solve", "extract"]) assert.doesNotMatch(JSON.stringify(aiErrors.aiProviderFailure(error, operation)), new RegExp(secret));
+    const response = await (await solveFixture({ reply: error })).post(), body = await response.json();
+    assert.equal(body.code, code); assert.ok(response.status >= 422);
   }
 });
 
-test("solver models are configurable, deduplicated and fallback can be disabled", async () => {
-  const env={};
-  const runtime=await loadModule(new URL("../db/runtime.ts",import.meta.url),{}, {"cloudflare:workers":{env}});
-  assert.deepEqual(runtime.getGeminiSolveModels(),["gemini-3.1-flash-lite","gemini-3.8-flash"]);
-  env.GEMINI_SOLVE_MODEL=" custom-model ";env.GEMINI_SOLVE_FALLBACK_MODEL="custom-model";
-  assert.deepEqual(runtime.getGeminiSolveModels(),["custom-model"]);
-  env.GEMINI_SOLVE_FALLBACK_MODEL="none";assert.deepEqual(runtime.getGeminiSolveModels(),["custom-model"]);
+test("one key is the whole AI setup; Claude comes first and AI_MODEL is optional", async () => {
+  const env = {};
+  const { getAiConfig } = await loadModule(new URL("../db/runtime.ts", import.meta.url), {}, { "cloudflare:workers": { env } });
+  assert.equal(getAiConfig(), null);
+  env.GEMINI_API_KEY = " g-key \n"; env.GEMINI_BASE_URL = "https://legacy.example.invalid"; env.GEMINI_SOLVE_MODEL = "gemini-3.1-flash-lite";
+  assert.deepEqual(getAiConfig(), { provider: "gemini", apiKey: "g-key", model: "gemini-4-hydrogen" }, "old settings are ignored");
+  env.AI_MODEL = "claude-sonnet-5-6";
+  assert.equal(getAiConfig().model, "gemini-4-hydrogen", "a model without a key cannot be chosen");
+  env.ANTHROPIC_API_KEY = "c-key";
+  assert.deepEqual(getAiConfig(), { provider: "claude", apiKey: "c-key", model: "claude-sonnet-5-6" });
+  env.AI_MODEL = " "; assert.equal(getAiConfig().model, "claude-opus-5-6");
+  env.AI_MODEL = "gemini-4-carbon"; assert.deepEqual(getAiConfig(), { provider: "gemini", apiKey: "g-key", model: "gemini-4-carbon" });
 });

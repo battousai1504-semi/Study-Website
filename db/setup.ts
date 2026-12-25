@@ -33,8 +33,8 @@ async function insertBootstrapAdmin(db: D1DatabaseLike, password: string) {
 }
 
 const schemaStatements = [
-  `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY NOT NULL, email TEXT NOT NULL UNIQUE, username TEXT UNIQUE, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'learner' CHECK(role IN ('admin','learner')), password_hash TEXT, password_salt TEXT, must_change_password INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#8b5cf6', status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')), created_by TEXT REFERENCES users(id), position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY NOT NULL, email TEXT NOT NULL UNIQUE, username TEXT UNIQUE, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'learner' CHECK(role IN ('admin','learner')), password_hash TEXT, password_salt TEXT, must_change_password INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, approval TEXT NOT NULL DEFAULT 'approved' CHECK(approval IN ('approved','pending','rejected')), google_sub TEXT, request_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#8b5cf6', status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')), sharing TEXT NOT NULL DEFAULT 'private' CHECK(sharing IN ('private','selected','everyone')), created_by TEXT REFERENCES users(id), position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, title TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY NOT NULL, course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE, object_key TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT NOT NULL, is_visible_to_learners INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`,
@@ -43,11 +43,11 @@ const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS question_bank_archives (bank_question_id INTEGER PRIMARY KEY NOT NULL REFERENCES question_bank_items(id) ON DELETE CASCADE, archived_by TEXT REFERENCES users(id) ON DELETE SET NULL, archived_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_question_bank_archives_actor ON question_bank_archives(archived_by)`,
   `CREATE TABLE IF NOT EXISTS question_bank_options (id INTEGER PRIMARY KEY AUTOINCREMENT, bank_question_id INTEGER NOT NULL REFERENCES question_bank_items(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0)`,
-  `CREATE TABLE IF NOT EXISTS course_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, bank_question_id INTEGER REFERENCES question_bank_items(id) ON DELETE SET NULL, chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL, source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, source_page INTEGER, source_number INTEGER, confidence INTEGER NOT NULL DEFAULT 100, review_status TEXT NOT NULL DEFAULT 'ready' CHECK(review_status IN ('ready','needs_review')), warnings TEXT NOT NULL DEFAULT '[]')`,
+  `CREATE TABLE IF NOT EXISTS course_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, prompt TEXT NOT NULL, explanation TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, bank_question_id INTEGER REFERENCES question_bank_items(id) ON DELETE SET NULL, chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL, source_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL, source_page INTEGER, source_number INTEGER, confidence INTEGER NOT NULL DEFAULT 100, review_status TEXT NOT NULL DEFAULT 'ready' CHECK(review_status IN ('ready','needs_review')), warnings TEXT NOT NULL DEFAULT '[]', corrected_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS course_answer_options (id INTEGER PRIMARY KEY AUTOINCREMENT, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, content TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS course_quiz_attempts (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, score INTEGER NOT NULL, total INTEGER NOT NULL, submitted_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS course_quiz_responses (id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT NOT NULL REFERENCES course_quiz_attempts(id) ON DELETE CASCADE, question_id INTEGER NOT NULL REFERENCES course_questions(id) ON DELETE CASCADE, selected_option_id INTEGER REFERENCES course_answer_options(id), selected_options_json TEXT NOT NULL DEFAULT '[]', is_correct INTEGER NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS course_quiz_drafts (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, answers_json TEXT NOT NULL DEFAULT '{}', flagged_question_ids_json TEXT NOT NULL DEFAULT '[]', current_index INTEGER NOT NULL DEFAULT 0, seconds_left INTEGER, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, quiz_id))`,
+  `CREATE TABLE IF NOT EXISTS course_quiz_drafts (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, answers_json TEXT NOT NULL DEFAULT '{}', flagged_question_ids_json TEXT NOT NULL DEFAULT '[]', current_index INTEGER NOT NULL DEFAULT 0, seconds_left INTEGER, attempt_id TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, quiz_id))`,
   `CREATE TABLE IF NOT EXISTS quiz_import_jobs (id TEXT PRIMARY KEY NOT NULL, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, quiz_id INTEGER NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing','review','failed')), progress INTEGER NOT NULL DEFAULT 0, total_pages INTEGER NOT NULL DEFAULT 0, processed_pages INTEGER NOT NULL DEFAULT 0, detected_questions INTEGER NOT NULL DEFAULT 0, warning_count INTEGER NOT NULL DEFAULT 0, error_message TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS enrollments (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, enrolled_at TEXT NOT NULL, expires_at TEXT, PRIMARY KEY(user_id, course_id))`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_token_expires ON sessions(token_hash, expires_at)`,
@@ -145,7 +145,28 @@ async function ensureColumn(db: D1DatabaseLike, table: string, column: string, d
   const columns = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
   if (!columns.results.some((item) => item.name === column)) {
     await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+    return true;
   }
+  return false;
+}
+
+// Same data step as drizzle/0018: runs only when the sharing column is new.
+async function upgradeOwnershipAndSharing(db: D1DatabaseLike) {
+  await ensureColumn(db, "users", "approval", "TEXT NOT NULL DEFAULT 'approved' CHECK(approval IN ('approved','pending','rejected'))");
+  await ensureColumn(db, "users", "google_sub", "TEXT");
+  await ensureColumn(db, "users", "request_note", "TEXT NOT NULL DEFAULT ''");
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)").run();
+  await ensureColumn(db, "course_questions", "corrected_at", "TEXT");
+  await ensureColumn(db, "course_quiz_drafts", "attempt_id", "TEXT");
+  if (!await ensureColumn(db, "courses", "sharing", "TEXT NOT NULL DEFAULT 'private' CHECK(sharing IN ('private','selected','everyone'))")) return;
+  await db.batch([
+    db.prepare("UPDATE courses SET sharing = 'selected' WHERE status = 'published'"),
+    db.prepare(`UPDATE courses SET created_by = (SELECT id FROM users WHERE role = 'admin' AND is_active = 1 ORDER BY created_at, id LIMIT 1)
+      WHERE EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND is_active = 1)
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = courses.created_by AND u.role = 'admin' AND u.is_active = 1)`),
+    db.prepare("DELETE FROM enrollments WHERE expires_at IS NOT NULL AND expires_at <= ?").bind(new Date().toISOString()),
+    db.prepare("UPDATE enrollments SET expires_at = NULL WHERE expires_at IS NOT NULL"),
+  ]);
 }
 
 const adminWorkflowSchema = `-- Additive Admin workflow upgrade; apply remotely only with approval for this release.
@@ -205,6 +226,7 @@ export async function prepareDatabase(db: D1DatabaseLike, bootstrapAdminPassword
   await ensureColumn(db, "course_questions", "review_status", "TEXT NOT NULL DEFAULT 'ready'");
   await ensureColumn(db, "course_questions", "warnings", "TEXT NOT NULL DEFAULT '[]'");
   await ensureColumn(db, "enrollments", "expires_at", "TEXT");
+  await upgradeOwnershipAndSharing(db);
 
   for (const statement of adminWorkflowSchema.replace(/--[^\n]*/g, "").split(";").filter((part) => part.trim())) await db.prepare(statement).run();
 

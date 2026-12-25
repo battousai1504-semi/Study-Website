@@ -1,13 +1,13 @@
-# Import PDF với parser và Gemini
+# Import PDF với parser và AI
 
 Luồng: **Phân tích PDF → kiểm tra kết quả → AI hỗ trợ phần khó (tùy chọn) → tạo quiz nháp → Admin đối chiếu và duyệt → xuất bản**.
 
 ## Cách dùng
 
 1. Admin mở khóa học, tải PDF lên và chọn **Tạo câu hỏi**.
-2. Nhập tên quiz, phạm vi trang và số câu dự kiến nếu biết. Chọn **Phân tích PDF**. Bước này đọc văn bản trong trình duyệt, chưa gọi Gemini và chưa thay thế ngân hàng cũ.
+2. Nhập tên quiz, phạm vi trang và số câu dự kiến nếu biết. Chọn **Phân tích PDF**. Bước này đọc văn bản trong trình duyệt, chưa gọi AI và chưa thay thế ngân hàng cũ.
 3. Xem số câu, số câu có giải thích, trang có vấn đề và bản xem trước cạnh PDF nguồn. Phần **Giải thích từ tài liệu** hiển thị nội dung sẽ được lưu. Dùng nút Trước/Sau hoặc mở PDF tại đúng trang để đối chiếu cả câu hỏi, đáp án và giải thích.
-4. Nếu có trang khó, bật **AI hỗ trợ các trang khó** rồi chọn **Dùng AI cho các trang này**. Giao diện nêu số trang sẽ gửi, bao gồm trang liền kề để giữ câu nối trang. Ảnh JPEG và văn bản của các trang này được gửi qua API Admin tới Gemini, tối đa 3 trang mỗi đợt; không gửi cả file mặc định.
+4. Nếu có trang khó, bật **AI hỗ trợ các trang khó** rồi chọn **Dùng AI cho các trang này**. Giao diện nêu số trang sẽ gửi, bao gồm trang liền kề để giữ câu nối trang. Ảnh JPEG và văn bản của các trang này được gửi qua API Admin tới dịch vụ AI đang cấu hình, tối đa 3 trang mỗi đợt; không gửi cả file mặc định.
 5. Có thể **Dừng AI**, tiếp tục/thử lại, hoặc **Lưu nháp để duyệt thủ công** nếu không muốn dùng AI hoặc provider đang lỗi. Kết quả đã hoàn thành vẫn được giữ.
 6. Chọn **Tạo quiz nháp** để lưu ngân hàng và mở Quiz Editor. Mọi câu AI hỗ trợ đều có trạng thái `needs_review`, kèm trang nguồn và dấu hiệu nhận diện đáp án. Đối chiếu PDF, sửa nếu cần và duyệt từng câu trước khi xuất bản.
 
@@ -33,26 +33,26 @@ Giải thích được lưu cùng câu hỏi và ngân hàng câu hỏi, giữ k
 
 ## Cấu hình
 
-Trong `.dev.vars` local (không commit):
+Đọc PDF và giải câu hỏi dùng chung một cấu hình. Trong `.dev.vars` local (không commit):
 
 ```dotenv
-GEMINI_API_KEY=YOUR_KEY
-GEMINI_PROVIDER=google
-# Tùy chọn: model cụ thể để kiểm soát phiên bản và giá.
-GEMINI_IMPORT_MODEL=gemini-flash-latest
-# Tùy chọn nếu dùng endpoint tương thích riêng:
-# GEMINI_BASE_URL=https://your-endpoint.example
+# Chỉ cần MỘT trong hai khóa. Có cả hai thì web dùng Claude.
+ANTHROPIC_API_KEY=YOUR_KEY
+# GEMINI_API_KEY=YOUR_KEY
+# Tùy chọn, chỉ khi muốn đổi model:
+# AI_MODEL=claude-sonnet-5-6
 ```
 
-`gemini-flash-latest` là giá trị mặc định tương thích cách cấu hình AI đang có; alias có thể đổi model theo thời gian. Production nên đặt model cố định sau khi kiểm chứng chất lượng và chi phí. Khởi động lại local sau khi đổi biến. Key chỉ nằm ở backend.
+- Có `ANTHROPIC_API_KEY`: dùng `claude-opus-5-6`. Chỉ có `GEMINI_API_KEY`: dùng `gemini-4-hydrogen`. Các biến `GEMINI_PROVIDER`, `GEMINI_BASE_URL`, `GEMINI_IMPORT_MODEL`, `GEMINI_SOLVE_*` cũ không còn được đọc.
+- Đọc PDF dùng mức suy nghĩ thấp vì chỉ chép lại nội dung; mỗi đợt tối đa 3 trang, 170 giây.
+- Khởi động lại local sau khi đổi biến. Trên production, đặt khóa bằng `wrangler secret put`; xem [PRODUCTION.md](PRODUCTION.md#cấu-hình-ai-production). Không đưa khóa vào frontend.
+- Dữ liệu gửi đi: gói miễn phí của Gemini cho phép Google dùng nội dung để cải thiện sản phẩm. Claude Opus 5.6 yêu cầu lưu dữ liệu 30 ngày ở phía Anthropic. Không gửi tài liệu riêng tư nếu không chấp nhận điều này.
 
-Luồng trích xuất giảm mức thinking cho Gemini 3.x/Flash Latest và tắt thinking với 2.5 Flash để ưu tiên chép nội dung trong giới hạn thời gian. Model khác giữ cấu hình mặc định của provider. Tham khảo [cấu hình thinking của Gemini](https://ai.google.dev/gemini-api/docs/thinking).
-
-Nếu tự host Cloudflare: đặt key bằng `wrangler secret put GEMINI_API_KEY` với đúng file cấu hình production; đặt `GEMINI_IMPORT_MODEL` trong vars/secret của Worker. Với Sites: dùng phần biến môi trường của Site. Không đưa key vào frontend.
+Mã gọi AI nằm ở một chỗ duy nhất là `lib/ai.ts`; thông báo lỗi ở `lib/ai-errors.ts`.
 
 ## Tiến độ, cache và lỗi
 
-Bảng `quiz_import_ai_batches` lưu trạng thái, số trang, kết quả đã chuẩn hóa, model và token sử dụng. Không lưu ảnh trang trong bảng này. Gemini vẫn nhận dữ liệu trang và áp dụng chính sách dữ liệu của dịch vụ/tài khoản được sử dụng.
+Bảng `quiz_import_ai_batches` lưu trạng thái, số trang, kết quả đã chuẩn hóa, model và token sử dụng. Không lưu ảnh trang trong bảng này. Dịch vụ AI vẫn nhận dữ liệu trang và áp dụng chính sách dữ liệu của dịch vụ/tài khoản được sử dụng.
 
 Kết quả được nhận diện bằng hash gồm tài liệu, cấu hình model, văn bản, ảnh từng trang và phiên bản prompt. Cùng dữ liệu gửi sẽ dùng lại kết quả đã hoàn thành, không gọi provider lần nữa. Mở lại modal cần phân tích lại; khi tiếp tục AI, các đợt có cùng hash được dùng lại. Đổi ảnh/cấu hình/model có thể tạo đợt mới.
 

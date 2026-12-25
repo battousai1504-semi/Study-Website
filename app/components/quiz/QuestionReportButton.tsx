@@ -14,9 +14,11 @@ export function useQuestionReports(questions: Question[]) {
   return { reports, reported: (id: number, report: LearnerQuestionReport) => setReports((current) => ({ ...current, [id]: report })) };
 }
 
-export default function QuestionReportButton({ quizId, question, report, onReported }: {
+export default function QuestionReportButton({ quizId, question, report, onReported, onEdit }: {
   quizId: number; question: Question; report: LearnerQuestionReport | null;
   onReported: (questionId: number, report: LearnerQuestionReport) => void;
+  /** Given to the course owner, who fixes the question instead of reporting it. */
+  onEdit?: (questionId: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,18 +39,23 @@ export default function QuestionReportButton({ quizId, question, report, onRepor
     finally { setBusy(false); }
   }
 
-  return <section className="question-report" aria-label="Báo cáo câu hỏi">
-    {(!!question.openReportCount || report?.status === "open") && <p className="question-report-warning">Câu này có báo cáo đang chờ giáo viên đối chiếu. Hãy kiểm tra lại tài liệu nếu thấy đáp án chưa hợp lý.</p>}
-    {report?.status === "resolved" && <p role="status">Giáo viên đã duyệt báo cáo.{report.resolutionNote && <> {report.resolutionNote}</>}</p>}
+  if (onEdit) return <section className="question-report" aria-label="Sửa câu hỏi">
+    {!!question.openReportCount && <p className="question-report-warning">Có bạn học báo câu này có vấn đề.</p>}
+    <button type="button" className="secondary" onClick={() => onEdit(question.id)}>✎ Sửa câu này</button>
+  </section>;
+
+  return <section className="question-report" aria-label="Báo câu hỏi sai">
+    {(!!question.openReportCount || report?.status === "open") && <p className="question-report-warning">Câu này đang được báo có vấn đề, chủ khóa chưa kiểm tra xong. Đáp án có thể chưa đúng.</p>}
+    {report?.status === "resolved" && <p role="status">{report.resolutionNote || "Chủ khóa đã xử lý báo cáo của bạn."}</p>}
     <button type="button" className="secondary" disabled={busy || report?.status === "open"} aria-expanded={open} onClick={() => setOpen(!open)}>
-      {report?.status === "open" ? "Đã báo cáo · chờ duyệt" : report?.status === "resolved" ? "Báo cáo lại câu này" : "⚑ Báo câu hỏi có vấn đề"}
+      {report?.status === "open" ? "Đã báo · chờ kiểm tra" : report?.status === "resolved" ? "Báo lại câu này" : "⚑ Báo câu sai"}
     </button>
     {open && <form onSubmit={submit}>
       <label>Lý do<select name="reason" defaultValue="wrong_answer" disabled={busy}>{Object.entries(reportReasons).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label>Mô tả<textarea name="details" rows={3} maxLength={2000} disabled={busy} placeholder="Bạn thấy sai ở đâu? Gợi ý đáp án hoặc nội dung cần kiểm tra…" /></label>
-      <small>Báo cáo sẽ đưa câu vào danh sách cần duyệt; không thay đổi đáp án hay điểm của bạn.</small>
+      <small>Chủ khóa sẽ thấy báo cáo này. Đáp án và điểm của bạn không đổi ngay.</small>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="item-actions"><button className="primary" disabled={busy}>{busy ? "Đang gửi…" : "Gửi giáo viên"}</button><button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>Hủy</button></div>
+      <div className="dialog-actions"><button className="primary" disabled={busy}>{busy ? "Đang gửi…" : "Gửi báo cáo"}</button><button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>Hủy</button></div>
     </form>}
   </section>;
 }

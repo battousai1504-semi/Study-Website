@@ -90,21 +90,22 @@ test("draft writes serialize, coalesce queued state, skip unchanged data and exp
 test("every API method reports database quota as 503 before any protected action", async () => {
   const quota = new Error("Your account has exceeded D1's free tier daily row read limit.");
   const deny = async () => { throw quota; };
-  const auth = { requireAdmin: deny, requireReadyUser: deny, requireUser: deny, destroySession: deny };
+  const auth = { requireAdmin: deny, requireReadyUser: deny, requireUser: deny, destroySession: deny, createSession: deny };
   const dependencies = {
-    "@/db/runtime": { getDatabase() { throw quota; } },
-    "@/db/password": {}, "@/db/setup": {},
+    "@/db/runtime": { getDatabase() { throw quota; }, getGoogleCredentials: () => null },
+    "./runtime": {}, "@/db/setup": {},
     "@google/genai": {}, "@/lib/ai-errors": {}, "@/lib/quiz-extraction": {},
     "@/app/lib/study-progress": {},
   };
   let checked = 0;
   for (const path of await readdir(new URL("../app/api/", import.meta.url), { recursive: true })) {
-    if (!path.endsWith("route.ts")) continue;
+    // Google sign-in answers with a redirect to the sign-in screen, never with JSON.
+    if (!path.endsWith("route.ts") || path.includes("google")) continue;
     const route = await loadModule(new URL(`../app/api/${path}`, import.meta.url), auth, dependencies);
     for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
-      if (!route[method]) continue;
+      if (!route[method] || path.includes("register") && method === "GET") continue;
       const response = await route[method](new Request("https://test/api", {
-        method, ...(method === "GET" ? {} : { body: JSON.stringify({ username: "synthetic", password: "Synthetic1", role: "learner" }) }),
+        method, ...(method === "GET" ? {} : { body: JSON.stringify({ username: "synthetic", displayName: "Synthetic", password: "Synthetic1" }) }),
       }));
       assert.equal(response.status, 503, `${path} ${method}`);
       assert.equal((await response.json()).code, "DATABASE_DAILY_LIMIT");
@@ -116,13 +117,11 @@ test("every API method reports database quota as 503 before any protected action
 
 test("a failed D1 delete cannot remove a still-referenced PDF from R2", async () => {
   const deleted = [];
-  const db = { prepare() { return { bind() { return this; }, async first() { throw new Error("Your account has exceeded D1's free tier daily row read limit."); }, async all() { return { results: [{ objectKey: "synthetic.pdf" }] }; }, async run() { throw new Error("Your account has exceeded D1's free tier daily row read limit."); } }; } };
+  const db = { prepare() { return { bind() { return this; }, async first() { return { id: "synthetic", name: "a.pdf", objectKey: "synthetic.pdf" }; }, async all() { return { results: [{ objectKey: "synthetic.pdf" }] }; }, async run() { throw new Error("Your account has exceeded D1's free tier daily row read limit."); } }; } };
   const dependencies = { "@/db/runtime": { getDocumentBucket: () => ({ delete: async key => { deleted.push(key); } }) } };
-  for (const path of ["../app/api/upload/route.ts", "../app/api/admin/content/route.ts"]) {
-    const route = await loadModule(new URL(path, import.meta.url), { requireAdmin: async () => ({ db }) }, dependencies);
-    const response = await route.DELETE(new Request("https://test/delete", { method: "DELETE", body: JSON.stringify({ id: path.includes("content") ? 1 : "synthetic", entity: "course" }) }));
-    assert.equal(response.status, 503); assert.deepEqual(deleted, []);
-  }
+  const route = await loadModule(new URL("../app/api/upload/route.ts", import.meta.url), { requireReadyUser: async () => ({ db, user: { id: "owner" } }) }, dependencies);
+  const response = await route.DELETE(new Request("https://test/delete", { method: "DELETE", body: JSON.stringify({ id: "synthetic" }) }));
+  assert.equal(response.status, 503); assert.deepEqual(deleted, []);
 });
 
 test("portable D1 backups preserve embedded PDF NUL bytes, quotes and comment boundaries", async (t) => {

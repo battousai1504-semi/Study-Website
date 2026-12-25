@@ -1,11 +1,14 @@
 "use client";
 
-export default function Empty({ title, copy }: { title: string; copy: string }) {
+import type { ReactNode } from "react";
+
+export default function Empty({ title, copy, action }: { title: string; copy: string; action?: ReactNode }) {
   return (
     <div className="empty-state">
-      <span>✦</span>
+      <span aria-hidden="true">✦</span>
       <strong>{title}</strong>
       <p>{copy}</p>
+      {action && <div className="empty-actions">{action}</div>}
     </div>
   );
 }
