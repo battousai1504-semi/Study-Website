@@ -10,7 +10,17 @@ Việc người chủ dự án cần làm, không thuộc quy trình deploy:
 2. Xem mọi bản triển khai khác (staging, local dùng chung) có dùng lại mật khẩu đó không.
 3. Chỉ viết lại lịch sử Git (`git filter-repo`) khi thực sự cần; nó đổi mã băm commit và đòi force-push, nên cần quyết định riêng và sao lưu trước. Đổi mật khẩu mới là biện pháp bắt buộc.
 
-## Latest release: StudyFlow 3.0 — December 25, 2026
+## Latest release: night-coffee look — December 25, 2026
+
+The owner reviewed the change locally, then approved the commit, Git push and deployment on December 25, 2026. Production version: **`7ea6738a-cbe5-44c0-a949-d70078af904c`**. Previous code version (rollback target): `783d6556-cafd-457f-a511-271ae9ba94fe`.
+
+- Changes: new logo, palette, type scale and self-hosted font; clearer quiz player, home, course, members and progress screens. See the [design guide](DESIGN.md). The only server change is the default colour of new courses.
+- **No migration.** No D1 or R2 data was changed, so no new backup was taken.
+- Checks before release: 173 regression tests, database audit, TypeScript, lint, production build and dry run; main screens viewed on desktop and mobile in both themes with sample data.
+- After release: both hosts return 200 and the page renders in a browser. For about a minute after the deploy some requests still got the previous page or a 404 for the new stylesheet; three later passes each matched 18 of 18 assets. Routes that need an account return 401 without one. No production account was signed in to.
+- Rollback: `npx wrangler rollback 783d6556-cafd-457f-a511-271ae9ba94fe --config wrangler.studyflow.jsonc`. Code only; no data to revert.
+
+## Previous release: StudyFlow 3.0 — December 25, 2026
 
 The owner approved the Git push, deployment and migration for this release on December 25, 2026. Production version: **`783d6556-cafd-457f-a511-271ae9ba94fe`**. Previous code version: `97312a76-9cb7-4320-89fc-03b2f28b1a55`.
 
