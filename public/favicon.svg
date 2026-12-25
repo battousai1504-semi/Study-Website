@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <title>StudyFlow</title>
-  <rect width="64" height="64" rx="16" fill="#6846D8"/>
-  <path d="M13 17c7-1 13 1 19 5 6-4 12-6 19-5v28c-7-1-13 1-19 5-6-4-12-6-19-5V17Z" stroke="#FFF" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M32 22v28M21 29c8 0 8 10 15 10 4 0 6-4 8-7" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>StudyFlow</title><rect width="64" height="64" rx="13" fill="#fbefdf"/><g transform="translate(2.099999999999998 3.4800000000000004) scale(0.92)"><path d="M52 33c12-3 12 16 0 15" fill="none" stroke="#6f4529" stroke-width="6" stroke-linecap="round"/><path d="M6 28q15-3 24 4v26Q21 51 11 52 6 44 6 28z" fill="#6f4529"/><path d="M54 28q-15-3-24 4v26q9-7 19-6 5-8 5-24z" fill="#a5683d"/><path d="M34 4c-9 5 5 9-3 17" fill="none" stroke="#cf8c4a" stroke-width="6" stroke-linecap="round"/></g></svg>

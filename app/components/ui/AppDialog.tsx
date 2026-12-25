@@ -1,4 +1,5 @@
 "use client";
+import Icon from "@/app/components/ui/Icon";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 export default function AppDialog({ title, children, onClose, busy = false, className = "" }: { title: string; children: ReactNode; onClose?: () => void; busy?: boolean; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null), id = useId();
@@ -15,7 +16,7 @@ export default function AppDialog({ title, children, onClose, busy = false, clas
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }} onCancel={(e) => { e.preventDefault(); if (!busy) onClose?.(); }}>
-    <header className="app-dialog-head"><h2 id={id}>{title}</h2>{onClose && <button autoFocus type="button" className="icon-button" aria-label="Đóng hộp thoại" disabled={busy} onClick={onClose}>×</button>}</header>
+    <header className="app-dialog-head"><h2 id={id}>{title}</h2>{onClose && <button autoFocus type="button" className="icon-button" aria-label="Đóng hộp thoại" disabled={busy} onClick={onClose}><Icon name="close" size={18} /></button>}</header>
     {children}
   </dialog>;
 }

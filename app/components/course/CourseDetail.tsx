@@ -3,8 +3,9 @@
 import type { Course, CourseTab, DocumentItem, QuizSummary } from "@/app/types";
 import QuestionBankPicker from "@/app/components/modals/QuestionBankPicker";
 import Empty from "@/app/components/ui/Empty";
+import MoreMenu from "@/app/components/ui/MoreMenu";
 import { formatBytes } from "@/app/lib/api-client";
-import { formatDate, quizMeta, sharingLabel } from "@/app/lib/format";
+import { courseColor, formatDate, quizMeta, sharingLabel } from "@/app/lib/format";
 
 export type CourseActions = {
   onBack: () => void;
@@ -33,7 +34,7 @@ function QuizRow({ quiz, course, actions }: { quiz: QuizSummary; course: Course;
   return <li className="quiz-row">
     <div className="quiz-row-main">
       <strong>{quiz.title}</strong>
-      <span>{quizMeta(quiz)}{quiz.lastTotal ? ` · lần gần nhất ${quiz.lastScore}/${quiz.lastTotal}` : ""}{editable && quiz.attemptCount > 0 ? ` · bạn học làm ${quiz.attemptCount} lượt` : ""}</span>
+      <span>{quizMeta(quiz)}{editable && quiz.attemptCount > 0 ? ` · bạn học làm ${quiz.attemptCount} lượt` : ""}</span>
       <span className="tags">
         {quiz.hasDraft && <span className="tag">Đang làm dở</span>}
         {quiz.hasStudyProgress && !quiz.hasDraft && <span className="tag">Đang ôn dở</span>}
@@ -41,14 +42,17 @@ function QuizRow({ quiz, course, actions }: { quiz: QuizSummary; course: Course;
         {editable && shared && quiz.status === "draft" && <span className="tag">Đang ẩn với bạn học</span>}
       </span>
     </div>
+    {quiz.lastTotal ? <div className="quiz-row-score"><strong className="score">{quiz.lastScore}/{quiz.lastTotal}</strong><small>lần gần nhất</small></div> : null}
     <div className="quiz-row-actions">
       {usable ? <>
         <button className="primary" title="Xem đáp án ngay sau mỗi câu, không tính điểm" onClick={() => actions.onStudy(quiz.id)}>Ôn tập</button>
         <button className="secondary" title="Nộp bài để chấm điểm, kết quả lưu vào Tiến độ" onClick={() => actions.onPlay(quiz.id)}>{quiz.hasDraft ? "Làm tiếp" : "Làm bài"}</button>
       </> : !editable && <span className="muted">Chưa có câu dùng được</span>}
       {editable && <button className={usable ? "secondary" : "primary"} onClick={() => actions.onEdit(quiz.id)}>{usable ? "Sửa" : "Soạn câu hỏi"}</button>}
-      {editable && shared && <button className="text-button" onClick={() => actions.onToggleQuiz(quiz)}>{quiz.status === "published" ? "Ẩn" : "Cho xem"}</button>}
-      {(editable || quiz.kind === "practice") && <button className="text-button danger" aria-label={`Xóa ${quiz.title}`} onClick={() => actions.onDeleteQuiz(quiz)}>Xóa</button>}
+      {(editable || quiz.kind === "practice") && <MoreMenu label={`Thao tác khác với ${quiz.title}`}>
+        {editable && shared && <button type="button" onClick={() => actions.onToggleQuiz(quiz)}>{quiz.status === "published" ? "Ẩn với bạn học" : "Cho bạn học xem"}</button>}
+        <button type="button" className="danger" onClick={() => actions.onDeleteQuiz(quiz)}>Xóa quiz</button>
+      </MoreMenu>}
     </div>
   </li>;
 }
@@ -63,14 +67,13 @@ export default function CourseDetail({ course, tab, wrongCount, actions }: { cou
   const active = tabs.some((item) => item.id === tab) ? tab : "quizzes";
   return <>
     <button className="back-button" onClick={actions.onBack}>← Khóa học</button>
-    <header className="course-head" style={{ "--course-color": course.color } as React.CSSProperties}>
+    <header className="course-head" style={{ "--course-color": courseColor(course.color) } as React.CSSProperties}>
       <div>
         <h1>{course.title}</h1>
         {course.description && <p>{course.description}</p>}
         <div className="course-head-meta">
           {owner ? <button type="button" className={`share-status ${course.sharing}`} onClick={actions.onShare}><span>{sharingLabel(course)}</span><b>{course.sharing === "private" ? "Chia sẻ" : "Đổi"}</b></button> : <span className="tag shared">{sharingLabel(course)}</span>}
-          {owner && <button className="text-button" onClick={actions.onEditCourse}>Sửa khóa</button>}
-          {owner && <button className="text-button" onClick={actions.onArchive}>Lưu trữ</button>}
+          {owner && <MoreMenu label="Thao tác khác với khóa học"><button type="button" onClick={actions.onEditCourse}>Sửa tên, mô tả, màu</button><button type="button" onClick={actions.onArchive}>Lưu trữ khóa học</button></MoreMenu>}
         </div>
       </div>
       <div className="course-head-actions">
@@ -97,8 +100,10 @@ export default function CourseDetail({ course, tab, wrongCount, actions }: { cou
         <div className="quiz-row-actions">
           <a className="secondary" href={`/api/documents?id=${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer">Mở</a>
           {owner && <button className="secondary" onClick={() => actions.onImport(document)}>Tạo quiz</button>}
-          {owner && course.sharing !== "private" && <button className="text-button" onClick={() => actions.onToggleDocument(document)}>{document.isVisibleToLearners ? "Ẩn" : "Cho xem"}</button>}
-          {owner && <button className="text-button danger" aria-label={`Xóa ${document.name}`} onClick={() => actions.onDeleteDocument(document)}>Xóa</button>}
+          {owner && <MoreMenu label={`Thao tác khác với ${document.name}`}>
+            {course.sharing !== "private" && <button type="button" onClick={() => actions.onToggleDocument(document)}>{document.isVisibleToLearners ? "Ẩn với bạn học" : "Cho bạn học xem"}</button>}
+            <button type="button" className="danger" onClick={() => actions.onDeleteDocument(document)}>Xóa tài liệu</button>
+          </MoreMenu>}
         </div>
       </li>)}</ul> : <Empty title="Chưa có tài liệu" copy={owner ? "Tải tệp PDF đầu tiên lên, tối đa 20 MB mỗi tệp." : "Chủ khóa chưa chia sẻ tài liệu nào."} />}
     </section>}

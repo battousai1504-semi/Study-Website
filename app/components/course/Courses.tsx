@@ -2,12 +2,12 @@
 import type { Course } from "@/app/types";
 import Empty from "@/app/components/ui/Empty";
 import PageHeading from "@/app/components/ui/PageHeading";
-import { formatAgo, sharingLabel } from "@/app/lib/format";
+import { courseColor, formatAgo, sharingLabel } from "@/app/lib/format";
 
 export function CourseTile({ course, onOpen }: { course: Course; onOpen: (course: Course) => void }) {
   const waiting = course.quizzes.reduce((sum, quiz) => sum + quiz.importWarningCount, 0);
   const quizzes = course.quizzes.filter((quiz) => quiz.kind !== "practice").length;
-  return <button type="button" className="course-tile" style={{ "--course-color": course.color } as React.CSSProperties} onClick={() => onOpen(course)}>
+  return <button type="button" className="course-tile" style={{ "--course-color": courseColor(course.color) } as React.CSSProperties} onClick={() => onOpen(course)}>
     <strong>{course.title}</strong>
     <span>{quizzes} quiz · {course.documents.length} tài liệu</span>
     <span className="tile-foot"><span className={`tag ${course.isOwner && course.sharing === "private" ? "" : "shared"}`}>{sharingLabel(course)}</span>{waiting > 0 && <span className="tag warning">{waiting} câu cần xem lại</span>}</span>
@@ -20,7 +20,7 @@ export default function Courses({ courses, reportCount, onOpen, onCreate, onRest
 }) {
   const active = courses.filter((course) => !course.isArchived), mine = active.filter((course) => course.isOwner), shared = active.filter((course) => !course.isOwner), archived = courses.filter((course) => course.isArchived);
   return <>
-    <PageHeading title="Khóa học" action={<div className="heading-actions">{reportCount > 0 && <button className="secondary" onClick={onReports}>{reportCount} câu bị báo sai</button>}<button className="primary" onClick={onCreate}>＋ Tạo khóa học</button></div>} />
+    <PageHeading title="Khóa học" action={<div className="heading-actions">{reportCount > 0 && <button className="secondary" onClick={onReports}><b className="count warning">{reportCount}</b> câu bị báo sai</button>}<button className="primary" onClick={onCreate}>＋ Tạo khóa học</button></div>} />
     <section className="tile-section"><h2>Khóa của tôi</h2>
       {mine.length ? <div className="tile-grid">{mine.map((course) => <CourseTile key={course.id} course={course} onOpen={onOpen} />)}</div>
         : <Empty title="Bạn chưa có khóa học nào" copy="Tạo một khóa, tải PDF lên rồi tạo quiz từ đó." action={<button className="primary" onClick={onCreate}>＋ Tạo khóa học</button>} />}

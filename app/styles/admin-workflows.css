@@ -1,33 +1,30 @@
-.app-dialog { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; margin: auto; padding: 24px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 70px #0006; font-size: 16px; line-height: 1.65; }
-.app-dialog::backdrop { background: #080a13b8; backdrop-filter: blur(4px); }
+.app-dialog { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; margin: auto; padding: 24px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-pop); font-size: var(--fs-body); line-height: 1.65; }
+.app-dialog::backdrop { background: rgb(20 12 8 / 65%); backdrop-filter: blur(4px); }
 .app-dialog-head { display: flex; align-items: flex-start; gap: 16px; justify-content: space-between; margin-bottom: 16px; }
-.app-dialog h2 { font-size: 23px; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
-.app-dialog h3 { font-size: 18px; }
+.app-dialog h2 { font-size: var(--fs-title); line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
+.app-dialog h3 { font-size: var(--fs-item); }
 .app-dialog p { color: var(--muted); }
-.app-dialog label, .admin-filters label { display: grid; gap: 6px; margin-bottom: 14px; font-size: 15px; font-weight: 600; }
-.app-dialog input:not([type=checkbox]):not([type=color]), .app-dialog select, .app-dialog textarea, .admin-filters input, .admin-filters select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px 12px; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); font: inherit; font-size: 16px; }
+.app-dialog label, .admin-filters label { display: grid; gap: 6px; margin-bottom: 14px; font-size: var(--fs-body); font-weight: 600; }
+.app-dialog input:not([type=checkbox]):not([type=color]), .app-dialog select, .app-dialog textarea, .admin-filters input, .admin-filters select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 10px 12px; color: var(--ink); border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); font-weight: 400; }
 .app-dialog textarea { min-height: 100px; resize: vertical; }
-.app-dialog input[type=checkbox] { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; accent-color: var(--purple); }
+.app-dialog input[type=checkbox] { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; position: sticky; bottom: -24px; padding: 16px 0 4px; margin-top: 20px; background: var(--surface); border-top: 1px solid var(--line); }
-.app-dialog .secondary, .app-dialog .primary, .admin-filters button { min-height: 44px; font-size: 15px; white-space: normal; }
+.app-dialog .secondary, .app-dialog .primary { white-space: normal; }
 .admin-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin: 16px 0 24px; }
 .admin-filters label { flex: 1 1 200px; margin: 0; }
 .admin-filters > span { padding-bottom: 10px; color: var(--muted); }
-.topbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.topbar-actions { margin-left: auto; flex-wrap: nowrap; }
 .credentials { padding: 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
 .credentials dd { margin: 0 0 14px; overflow-wrap: anywhere; user-select: all; }
-.credentials dt { color: var(--muted); font-size: 14px; }
+.credentials dt { color: var(--muted); font-size: var(--fs-note); }
 .search-dialog { width: min(740px, calc(100vw - 24px)); }
 .search-results { display: grid; gap: 10px; }
 .search-result { width: 100%; display: grid; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--surface-2); font: inherit; overflow-wrap: anywhere; }
-.search-result small, .search-result span { color: var(--muted); font-size: 14px; }
-.search-result:hover { border-color: var(--purple); }
-@media (max-width: 600px) { .app-dialog { padding: 16px; } .dialog-actions { bottom: -16px; } .app-dialog h2 { font-size: 21px; } }
-.app-dialog input[type=color] { width: 100%; height: 46px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
-.login-card .text-button { min-height: 44px; }
+.search-result small, .search-result span { color: var(--muted); font-size: var(--fs-note); }
+.search-result:hover { border-color: var(--accent); }
+@media (max-width: 600px) { .app-dialog { padding: 16px; } .dialog-actions { bottom: -16px; } .app-dialog h2 { font-size: var(--fs-title); } }
+.app-dialog input[type=color] { width: 100%; height: 46px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); }
 .toast-stack { position: fixed; top: 88px; right: 24px; width: min(380px, calc(100vw - 32px)); display: grid; gap: 10px; z-index: 90; pointer-events: none; }
-.toast-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--purple); background: var(--surface); border-radius: 10px; box-shadow: var(--shadow); font-size: 15px; line-height: 1.6; pointer-events: auto; }
-.toast-success { border-left-color: var(--green); } .toast-error { border-left-color: #e86a81; } .toast-warning { border-left-color: var(--orange); }
+.toast-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--surface); border-radius: 10px; box-shadow: var(--shadow); font-size: var(--fs-body); line-height: 1.6; pointer-events: auto; }
+.toast-success { border-left-color: var(--green); } .toast-error { border-left-color: var(--red); } .toast-warning { border-left-color: var(--warn); }
 .toast-item button { flex: 0 0 40px; min-height: 40px; color: var(--ink); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
 @media (max-width: 600px) { .toast-stack { top: 76px; right: 16px; } .toast-item:not(:last-child) { display: none; } }

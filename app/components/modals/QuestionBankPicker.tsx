@@ -1,5 +1,6 @@
 "use client";
 
+import Icon from "@/app/components/ui/Icon";
 import { authenticatedFetch as fetch } from "@/app/lib/api-client";
 
 import { useEffect, useRef, useState } from "react";
@@ -174,14 +175,14 @@ export default function QuestionBankPicker({ courseId, quizId, chapters, onClose
         {questions.map((q) => <article key={q.id} className={`bank-picker-card ${selection.has(q.id) ? "is-selected" : ""}`}>
           <label className="bank-picker-choice">
             <input type="checkbox" checked={selection.has(q.id)} aria-label={`Chọn câu ${q.sourceNumber ?? q.id}`} disabled={adding || (!selection.has(q.id) && selection.size >= 1500)} onChange={() => toggle(q.id)} />
-            <span className="bank-picker-copy"><span className="bank-picker-meta"><span>{q.chapterTitle ?? "Chưa gắn chương"}</span>{q.sourceNumber != null && <span>Câu gốc {q.sourceNumber}</span>}{q.sourcePage != null && <span>Trang {q.sourcePage}</span>}<span className={q.reviewStatus === "ready" ? "bank-ready" : "bank-review"}>{q.reviewStatus === "ready" ? "Dùng được" : "Cần xem lại"}</span></span><strong>{q.prompt}</strong></span>
+            <span className="bank-picker-copy"><span className="bank-picker-meta"><span>{q.chapterTitle ?? "Chưa gắn chương"}</span>{q.sourceNumber != null && <span>Câu gốc {q.sourceNumber}</span>}{q.sourcePage != null && <span>Trang {q.sourcePage}</span>}{q.reviewStatus !== "ready" && <span className="tag warning">Cần xem lại</span>}</span><strong>{q.prompt}</strong></span>
           </label>
           <details className="bank-picker-preview"><summary>Xem đáp án và giải thích</summary>
             <ol type="A">{q.options.map((option, i) => <li key={i} className={option.isCorrect ? "bank-correct" : undefined}>{option.content}{option.isCorrect && <strong> · Đáp án đúng</strong>}</li>)}</ol>
             {q.explanation ? <div className="bank-picker-explanation"><strong>Giải thích</strong><p>{q.explanation}</p></div> : <p>Chưa có giải thích.</p>}
             {q.reviewStatus !== "ready" && <p className="bank-review">Câu này cần xem lại nên chưa dùng để luyện tập.{q.warnings.length > 0 && ` ${q.warnings.join(" ")}`}</p>}
           </details>
-          {manage && <div className="bank-manager-row-actions">{scope === "active" && q.editTarget && onEdit && <button type="button" className="secondary" disabled={adding} onClick={() => onEdit(q.editTarget!.quizId, q.editTarget!.questionId)}>Sửa câu</button>}<button type="button" className={scope === "archived" ? "secondary" : "danger-button"} disabled={adding} aria-label={`${scope === "archived" ? "Khôi phục" : "Xóa"} câu ${q.sourceNumber ?? q.id}`} onClick={() => askArchive([q])}>{scope === "archived" ? "Khôi phục câu" : "Xóa khỏi ngân hàng"}</button></div>}
+          {manage && <div className="bank-manager-row-actions">{scope === "active" && q.editTarget && onEdit && <button type="button" className="secondary" disabled={adding} onClick={() => onEdit(q.editTarget!.quizId, q.editTarget!.questionId)}>Sửa câu</button>}<button type="button" className={scope === "archived" ? "secondary" : "text-button danger"} disabled={adding} aria-label={`${scope === "archived" ? "Khôi phục" : "Xóa"} câu ${q.sourceNumber ?? q.id}`} onClick={() => askArchive([q])}>{scope === "archived" ? "Khôi phục câu" : "Xóa khỏi ngân hàng"}</button></div>}
         </article>)}
         {loadError && <div className="bank-picker-state" role="alert"><p>{loadError}</p><button type="button" className="secondary" disabled={loading || adding} onClick={() => page.nextCursor && questions.length ? void loadMore() : setRetry((n) => n + 1)}>Thử tải lại</button></div>}
         {page.nextCursor && !loadError && <button type="button" className="secondary bank-picker-more" disabled={pending || adding} onClick={() => void loadMore()}>{loading ? "Đang tải thêm…" : "Tải thêm 30 câu"}</button>}
@@ -199,7 +200,7 @@ export default function QuestionBankPicker({ courseId, quizId, chapters, onClose
     : <dialog ref={dialog} className="bank-picker-dialog" aria-labelledby="bank-picker-title" onCancel={(event) => { event.preventDefault(); if (!adding) onClose?.(); }}>
       <header className="bank-picker-head">
         <h2 id="bank-picker-title">Thêm câu từ ngân hàng</h2>
-        <button type="button" className="secondary bank-picker-close" aria-label="Đóng ngân hàng câu hỏi" disabled={adding} onClick={onClose}>×</button>
+        <button type="button" className="secondary bank-picker-close" aria-label="Đóng ngân hàng câu hỏi" disabled={adding} onClick={onClose}><Icon name="close" size={18} /></button>
       </header>
       {content}
     </dialog>}{action && <BankArchiveDialog questions={action.questions} restore={action.restore}

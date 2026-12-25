@@ -242,7 +242,6 @@ export default function QuizPlayer({
             <span>câu đúng</span>
           </div>
           <div>
-            <span className="eyebrow">KẾT QUẢ</span>
             <h1>{wrongCount ? "Hoàn thành rồi, xem lại phần còn nhầm nhé." : "Xuất sắc, bạn đúng hết!"}</h1>
             <p>{quiz.title} · Đúng {result.score}, sai {wrongCount}.{wrongCount > 0 && " Các câu sai đã được thêm vào mục Ôn lại câu sai."}</p>
             <div className="result-actions">
@@ -258,7 +257,7 @@ export default function QuizPlayer({
             const chosen = answers[question.id] ?? [];
             return (
               <article className={`question-card ${response!.isCorrect ? "correct" : "wrong"}`} key={question.id}>
-                <span className="eyebrow">CÂU {index + 1} · {response!.isCorrect ? "ĐÚNG" : "SAI"}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span>
+                <span className="eyebrow">Câu {index + 1} · {response!.isCorrect ? "Đúng" : "Sai"}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span>
                 <h2>{question.prompt}</h2>
                 <p>Bạn chọn: <strong>{chosen.length ? letters(chosen) : "Chưa trả lời"}</strong></p>
                 {!response!.isCorrect && <p>Đáp án đúng: <strong>{letters(response!.correctIndices)}</strong></p>}
@@ -295,33 +294,25 @@ export default function QuizPlayer({
 
   return (
     <div className="quiz-session">
-      <div className="quiz-session-topbar">
+      <header className="player-head">
         <button className="back-button" onClick={() => { void persistDraft().then((saved) => { if (saved) onBack(); }); }}>← Lưu & thoát</button>
-        <span className="quiz-session-type">Làm bài có điểm</span>
+        <h1>{quiz.title}</h1>
+        <span className="tag">Tính điểm</span>
+      </header>
+      <div className="player-bar">
+        <div className="player-progress"><p><span><strong>{answeredCount}/{quiz.questions.length}</strong> câu đã trả lời</span></p><div><i style={{ width: `${progress}%` }} /></div></div>
+        {secondsLeft !== null && <div className={`player-time ${secondsLeft <= 300 ? "warning" : ""}`} role="timer"><strong>{formatClock(secondsLeft)}</strong><span>còn lại</span></div>}
       </div>
       {saveError && <div className="form-error" role="alert">Chưa lưu được bài làm: {saveError} <button type="button" onClick={() => { quotaPausedRef.current = false; void persistDraft(); }}>Thử lưu lại</button> <button type="button" onClick={onBack}>Thoát, bỏ phần chưa lưu</button></div>}
       {quiz.skippedCount > 0 && <p className="quiz-skipped" role="status">{quiz.skippedCount} câu chưa hoàn chỉnh được bỏ qua trong lần làm này.</p>}
       {timeIsUp && !busy && <p className="quiz-skipped warning" role="alert">Đã hết giờ. Bấm Nộp bài để chấm các câu đã trả lời.</p>}
-      <header className="quiz-session-header">
-        <div>
-          <span className="eyebrow">LÀM BÀI</span>
-          <h1>{quiz.title}</h1>
-          <p>{quiz.questions.length} câu hỏi · {quiz.durationMinutes ? `${quiz.durationMinutes} phút` : "Không giới hạn thời gian"}</p>
-        </div>
-        <div className="quiz-progress-summary">
-          <span><strong>{answeredCount}/{quiz.questions.length}</strong> đã trả lời</span>
-          <div><i style={{ width: `${progress}%` }} /></div>
-          <small>{progress}% hoàn thành</small>
-        </div>
-      </header>
       <div className="quiz-workspace">
         <main className="quiz-question-panel">
           <div className="quiz-question-meta">
-            <span>Câu {currentIndex + 1} / {quiz.questions.length} {currentQuestion.isMultipleSelect && "· Chọn nhiều đáp án"}</span>
+            <span>Câu {currentIndex + 1}/{quiz.questions.length}{currentQuestion.isMultipleSelect && " · Chọn nhiều đáp án"}</span>
             {currentQuestion.chapterTitle && <b>{currentQuestion.chapterTitle}</b>}
           </div>
           <h2>{currentQuestion.prompt}</h2>
-          <QuestionReportButton key={currentQuestion.id} quizId={quiz.id} question={currentQuestion} report={reports[currentQuestion.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${currentIndex + 1}`}>
             {currentQuestion.options.map((option, optionIndex) => {
               const selectedArr = answers[currentQuestion.id] ?? [];
@@ -356,17 +347,10 @@ export default function QuizPlayer({
               ? <button className="primary" type="button" onClick={() => moveTo(currentIndex + 1)}>Câu sau →</button>
               : <button className="primary" type="button" disabled={busy} onClick={requestSubmit}>Nộp bài</button>}
           </div>
+          <QuestionReportButton key={currentQuestion.id} quizId={quiz.id} question={currentQuestion} report={reports[currentQuestion.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
         </main>
         <aside className="quiz-side-panel" aria-label="Tiến độ làm bài">
-          <div className={`quiz-time-card ${secondsLeft !== null && secondsLeft <= 300 ? "warning" : ""}`}>
-            <span>THỜI GIAN CÒN LẠI</span>
-            <strong>{secondsLeft !== null ? formatClock(secondsLeft) : "Không giới hạn"}</strong>
-            <small>{secondsLeft !== null ? "Bài tự nộp khi hết giờ. Thoát ra thì đồng hồ dừng." : "Bạn có thể làm theo nhịp riêng"}</small>
-          </div>
-          <div className="quiz-navigator-head">
-            <div><strong>Danh sách câu hỏi</strong><small>Chọn số để chuyển nhanh</small></div>
-            <b>{answeredCount}/{quiz.questions.length}</b>
-          </div>
+          <h2>Danh sách câu hỏi</h2>
           <div className="quiz-question-grid">
             {quiz.questions.map((question, index) => {
               const answered = answers[question.id]?.length > 0;
@@ -381,7 +365,7 @@ export default function QuizPlayer({
                   onClick={() => moveTo(index)}
                 >
                   <span>{index + 1}</span>
-                  {flagged && <i>•</i>}
+                  {flagged && <i aria-hidden="true">⚑</i>}
                 </button>
               );
             })}
@@ -389,13 +373,11 @@ export default function QuizPlayer({
           <div className="quiz-legend">
             <span><i className="current" />Đang xem</span>
             <span><i className="answered" />Đã trả lời</span>
-            <span><i className="flagged" />Đánh dấu</span>
+            <span><i className="flagged">⚑</i>Đánh dấu</span>
           </div>
           {error && <div className="form-error">{error}</div>}
-          <button className="quiz-final-submit" type="button" disabled={busy} onClick={requestSubmit}>
-            {busy ? "Đang chấm bài..." : "Nộp bài"}
-          </button>
-          <small className="quiz-submit-note">Bạn vẫn có thể nộp khi còn câu chưa trả lời.</small>
+          <button className="primary wide" type="button" disabled={busy} onClick={requestSubmit}>{busy ? "Đang chấm bài…" : "Nộp bài"}</button>
+          <p className="note">Bạn vẫn nộp được khi còn câu chưa trả lời.{secondsLeft !== null && " Hết giờ bài tự nộp. Thoát ra thì đồng hồ dừng."}</p>
         </aside>
       </div>
     </div>

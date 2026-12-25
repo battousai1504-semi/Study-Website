@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     description: "Tài liệu rõ ràng, quiz đúng trọng tâm và một không gian đủ yên để học.",
     locale: "vi_VN",
     type: "website",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "StudyFlow — Học đúng trọng tâm" }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "StudyFlow: tải tài liệu lên, tạo quiz và ôn tập" }],
   },
   twitter: {
     card: "summary_large_image",
@@ -25,9 +25,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   // previously sent them to a placeholder domain, leaving a generic tab icon.
   return <html lang="vi" data-theme="dark" suppressHydrationWarning><head>
     <script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem('studyflow-theme')||'dark'}catch{}` }} />
-    <link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48" />
-    <link rel="icon" href="/favicon-32.png?v=2" type="image/png" sizes="32x32" />
-    <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" sizes="any" />
-    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png?v=2" sizes="180x180" />
+    <link rel="icon" href="/favicon.ico?v=3" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon-32.png?v=3" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png?v=3" sizes="180x180" />
   </head><body>{children}</body></html>;
 }

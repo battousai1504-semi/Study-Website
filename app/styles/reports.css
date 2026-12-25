@@ -1,20 +1,15 @@
-.study-save-status { margin: 8px 0 18px; color: var(--muted); font-size: 15px; line-height: 1.6; }
-.study-save-status p { margin: 5px 0; }
-.study-save-status button { margin: 5px; }
-.question-report { margin: 0 0 20px; font-size: 15px; }
-.question-report > button { font-size: 14px; }
-.question-report-warning { padding: 12px; color: var(--orange); border-left: 3px solid var(--orange); background: var(--surface-2); line-height: 1.7; }
+.question-report { margin: 0 0 20px; font-size: var(--fs-body); }
+.question-report-warning { margin: 0 0 10px; padding: 10px 14px; color: var(--on-warn); border-radius: 10px; background: var(--warn-bg); font-weight: 600; }
 .question-report form { padding: 16px; margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .question-report form small { display: block; margin: 10px 0; color: var(--muted); }
-.question-report label, .report-card label { display: grid; gap: 8px; margin-bottom: 12px; font-size: 16px; }
-.question-report select, .question-report textarea, .reports-panel select, .report-card textarea { width: 100%; min-width: 0; padding: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font: inherit; line-height: 1.6; }
+.question-report label, .report-card label { display: grid; gap: 8px; margin-bottom: 12px; font-size: var(--fs-body); }
+.question-report select, .question-report textarea, .reports-panel select, .report-card textarea { width: 100%; min-width: 0; padding: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; font-weight: 400; line-height: 1.6; }
 .reports-panel > p { color: var(--muted); line-height: 1.7; }
 .reports-panel { margin-bottom: 20px; }
 .report-card { padding: 20px; margin-bottom: 14px; overflow-wrap: anywhere; }
-.report-card h3 { font-size: 20px; line-height: 1.6; white-space: pre-wrap; }
-.report-card p, .report-card li { font-size: 16px; line-height: 1.7; }
+.report-card p, .report-card li { font-size: var(--fs-body); line-height: 1.7; }
 .report-card details { padding: 12px; margin: 12px 0; background: var(--surface-2); border-radius: 8px; }
-.report-card summary { cursor: pointer; font-size: 16px; }
+.report-card summary { cursor: pointer; font-size: var(--fs-body); }
 .report-card form { margin-top: 16px; }
 .report-card .item-actions { flex-wrap: wrap; margin-top: 12px; }
 .report-text { white-space: pre-wrap; }

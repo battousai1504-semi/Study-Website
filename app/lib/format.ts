@@ -1,5 +1,8 @@
 import type { Course, QuizSummary } from "@/app/types";
 
+/** Courses made before the coffee palette kept the old default purple; show those in the theme colour. */
+export const courseColor = (color: string) => ["#8b5cf6", "#7158e2"].includes(color.toLowerCase()) ? "var(--accent)" : color;
+
 const zone = "Asia/Ho_Chi_Minh";
 export const formatDate = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { timeZone: zone });
 export const formatDateTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: zone, dateStyle: "short", timeStyle: "short" });

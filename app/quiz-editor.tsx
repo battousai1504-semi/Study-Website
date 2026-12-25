@@ -1,5 +1,6 @@
 "use client";
 
+import Icon from "@/app/components/ui/Icon";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Chapter, Quiz } from "@/app/types";
 import DeleteQuestionsDialog from "@/app/components/modals/DeleteQuestionsDialog";
@@ -283,7 +284,7 @@ export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQu
           {form.options.map((option, index) => { const correct = form.answers.includes(index); return <div key={index} className={correct ? "correct" : ""}>
             <button type="button" role="checkbox" aria-checked={correct} aria-label={`${letter(index)} là đáp án đúng`} onClick={() => edit({ answers: correct ? form.answers.filter((value) => value !== index) : [...form.answers, index] })}>{correct ? "✓" : letter(index)}</button>
             <input aria-label={`Lựa chọn ${letter(index)}`} value={option} onChange={(event) => edit({ options: form.options.map((value, item) => item === index ? event.target.value : value) })} />
-            {form.options.length > 2 && <button type="button" tabIndex={-1} className="icon-button" aria-label={`Bỏ lựa chọn ${letter(index)}`} onClick={() => edit({ options: form.options.filter((_, item) => item !== index), answers: form.answers.filter((value) => value !== index).map((value) => value > index ? value - 1 : value) })}>×</button>}
+            {form.options.length > 2 && <button type="button" tabIndex={-1} className="icon-button" aria-label={`Bỏ lựa chọn ${letter(index)}`} onClick={() => edit({ options: form.options.filter((_, item) => item !== index), answers: form.answers.filter((value) => value !== index).map((value) => value > index ? value - 1 : value) })}><Icon name="close" size={18} /></button>}
           </div>; })}
           {form.options.length < 8 && <button type="button" className="text-button" onClick={() => edit({ options: [...form.options, ""] })}>＋ Thêm lựa chọn</button>}
         </fieldset>

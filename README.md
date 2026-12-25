@@ -44,6 +44,14 @@ A large rework that follows the [3.0 specification](docs/SPECIFICATION_V3_DRAFT.
 
 Migration `0018_ownership_sharing_signup.sql` is applied to this installation; other installations must back up and apply it before running this version. `npm run dev` upgrades the local database once, after saving a copy under `.wrangler/`.
 
+### New look — December 25, 2026
+
+- **"Night coffee" identity.** The logo is an open book that is also a coffee cup. A brown, cream and ink palette covers the light and dark themes, the tab icon and the link preview image.
+- **One type scale.** Five text sizes plus one for large numbers replace the previous fifteen; nothing is smaller than 14px. Be Vietnam Pro is served from `public/fonts`, so text looks the same on every device.
+- **Important information first.** Time left and progress stay visible while taking a quiz, the last score and study activity are easy to spot, and rarely used actions sit behind a "⋯" menu.
+
+The rules are in the [design guide](docs/DESIGN.md). This change needs no database migration.
+
 ## What you can do
 
 | Everyone with an approved account | Site owner only |
@@ -253,6 +261,7 @@ db/            Schema declarations, runtime bindings, auth, and setup
 drizzle/       Versioned SQL migrations and schema snapshots
 lib/           PDF processing, AI validation, and shared server utilities
 public/brand/  StudyFlow identity assets
+public/fonts/  Be Vietnam Pro (SIL Open Font License)
 scripts/       Local runtime, schema audits, usage reports, and backup tools
 tests/         Regression tests and D1 fixtures
 worker/        Cloudflare Worker entry point

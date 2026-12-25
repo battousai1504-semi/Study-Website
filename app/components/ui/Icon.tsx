@@ -1,4 +1,4 @@
-export type IconName = "home" | "book" | "users" | "chart" | "settings" | "menu" | "close" | "search" | "sun" | "moon";
+export type IconName = "home" | "book" | "users" | "chart" | "settings" | "menu" | "close" | "search" | "sun" | "moon" | "more";
 const paths: Record<IconName, React.ReactNode> = {
   home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></>,
   book: <><path d="M3 4c4-1 6 0 9 2 3-2 5-3 9-2v15c-4-1-6 0-9 2-3-2-5-3-9-2Z" /><path d="M12 6v15" /></>,
@@ -9,6 +9,7 @@ const paths: Record<IconName, React.ReactNode> = {
   close: <><path d="m6 6 12 12M18 6 6 18" /></>,
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1" /></>,
+  more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
   moon: <><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z" /></>,
 };
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { Member } from "@/app/types";
 import AppDialog from "@/app/components/ui/AppDialog";
 import ConfirmDialog from "@/app/components/ui/ConfirmDialog";
 import CredentialsDialog from "@/app/components/admin/CredentialsDialog";
+import MoreMenu from "@/app/components/ui/MoreMenu";
 import Empty from "@/app/components/ui/Empty";
 import PageHeading from "@/app/components/ui/PageHeading";
 import { api } from "@/app/lib/api-client";
@@ -38,24 +39,22 @@ export default function Members({ onNotice, onChanged }: { onNotice: (message: s
     run: async () => { await send("DELETE", { userId: member.id }); await changed("Đã xóa tài khoản."); } });
 
   const pending = members?.filter((member) => member.approval === "pending") ?? [], approved = members?.filter((member) => member.approval === "approved") ?? [], rejected = members?.filter((member) => member.approval === "rejected") ?? [];
-  const identity = (member: Member) => <div className="member-name"><span className="avatar" aria-hidden="true">{member.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{member.displayName}</strong><small>@{member.username}{member.email ? ` · ${member.email} (Google)` : ""}</small></div></div>;
+  const identity = (member: Member, tags?: ReactNode) => <div className="member-name"><span className="avatar" aria-hidden="true">{member.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{member.displayName}</strong><small>@{member.username}{member.email ? ` · ${member.email} (Google)` : ""}</small>{tags}</div></div>;
 
   return <>
     <PageHeading title="Bạn học" copy="Bạn chỉ thấy lần học gần nhất và số quiz đã làm của mỗi người." action={<button className="secondary" onClick={() => setEditing("new")}>＋ Tạo tài khoản hộ</button>} />
     {error && <p className="form-error" role="alert">{error} <button type="button" onClick={() => void load()}>Tải lại</button></p>}
     {!members && !error && <p role="status">Đang tải…</p>}
-    {pending.length > 0 && <section className="home-block"><h2>Chờ duyệt ({pending.length})</h2><ul className="member-list">{pending.map((member) => <li key={member.id} className="panel">
-      {identity(member)}
+    {pending.length > 0 && <section className="home-block"><h2>Chờ duyệt ({pending.length})</h2><ul className="member-list">{pending.map((member) => <li key={member.id} className="member-row member-request">
+      {identity(member, <small>Đăng ký {formatAgo(member.createdAt).toLowerCase()}</small>)}
       {member.requestNote && <p>“{member.requestNote}”</p>}
-      <small>Đăng ký {formatAgo(member.createdAt).toLowerCase()}</small>
       <div className="card-buttons"><button className="primary" disabled={Boolean(busyId)} onClick={() => void decide(member, "approve")}>Duyệt</button><button className="secondary" disabled={Boolean(busyId)} onClick={() => void decide(member, "reject")}>Từ chối</button></div>
     </li>)}</ul></section>}
     {members && <section className="home-block"><h2>Đang dùng ({approved.length})</h2>
-      {approved.length ? <ul className="member-list">{approved.map((member) => <li key={member.id} className="panel">
-        {identity(member)}
-        <p>{member.lastStudyAt ? `Học gần nhất: ${formatAgo(member.lastStudyAt).toLowerCase()}` : "Chưa học lần nào"} · đã làm {member.attemptCount} quiz</p>
-        <span className="tags">{!member.isActive && <span className="tag warning">Đang khóa</span>}{member.mustChangePassword && <span className="tag">Chưa đổi mật khẩu tạm</span>}</span>
-        <div className="card-buttons"><button className="text-button" onClick={() => setEditing(member)}>Đổi tên</button><button className="text-button" onClick={() => askReset(member)}>Đặt lại mật khẩu</button><button className="text-button" onClick={() => askLock(member)}>{member.isActive ? "Khóa" : "Mở lại"}</button>{!member.attemptCount && !member.lastStudyAt && <button className="text-button danger" onClick={() => askDelete(member)}>Xóa</button>}</div>
+      {approved.length ? <ul className="member-list">{approved.map((member) => <li key={member.id} className="member-row">
+        {identity(member, <span className="tags">{!member.isActive && <span className="tag warning">Đang khóa</span>}{member.mustChangePassword && <span className="tag">Chưa đổi mật khẩu tạm</span>}</span>)}
+        <dl className="member-stats"><div><dt>Học gần nhất</dt><dd>{member.lastStudyAt ? formatAgo(member.lastStudyAt) : "Chưa học"}</dd></div><div><dt>Quiz đã làm</dt><dd>{member.attemptCount}</dd></div></dl>
+        <MoreMenu label={`Quản lý tài khoản ${member.displayName}`}><button type="button" onClick={() => setEditing(member)}>Đổi tên</button><button type="button" onClick={() => askReset(member)}>Đặt lại mật khẩu</button><button type="button" onClick={() => askLock(member)}>{member.isActive ? "Khóa tài khoản" : "Mở lại tài khoản"}</button>{!member.attemptCount && !member.lastStudyAt && <button type="button" className="danger" onClick={() => askDelete(member)}>Xóa tài khoản</button>}</MoreMenu>
       </li>)}</ul> : <Empty title="Chưa có bạn học nào" copy="Gửi địa chỉ web cho bạn của bạn. Họ bấm Tạo tài khoản, rồi bạn duyệt ở đây." />}
     </section>}
     {rejected.length > 0 && <details className="archived-courses"><summary>Đã từ chối ({rejected.length})</summary><ul>{rejected.map((member) => <li key={member.id}><span>{member.displayName} · @{member.username}</span><span className="card-buttons"><button className="secondary" disabled={Boolean(busyId)} onClick={() => void decide(member, "approve")}>Duyệt lại</button><button className="text-button danger" onClick={() => askDelete(member)}>Xóa</button></span></li>)}</ul></details>}

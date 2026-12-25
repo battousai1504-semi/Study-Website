@@ -21,7 +21,7 @@ export default function Sidebar({ user, view, pendingMembers, onNav, onLogout }:
   return (
     <aside id="studyflow-sidebar" className="sidebar" hidden={!expanded} role={isMobile && expanded ? "dialog" : undefined} aria-modal={isMobile && expanded ? true : undefined} aria-label="Thanh điều hướng">
       <div className="sidebar-heading">
-        <button className="brand" type="button" aria-label="StudyFlow, về trang chủ" onClick={() => { onNav("home"); closeMobile(); }}><StudyFlowBrand /></button>
+        <button className="brand" type="button" aria-label="StudyFlow, về trang chủ" onClick={() => { onNav("home"); closeMobile(); }}><StudyFlowBrand size={34} /></button>
         <button className="icon-button sidebar-close" type="button" aria-label="Ẩn thanh điều hướng" onClick={toggle}><Icon name="close" size={18} /></button>
       </div>
       <nav aria-label="Điều hướng chính">

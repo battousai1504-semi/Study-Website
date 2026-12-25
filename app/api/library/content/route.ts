@@ -18,7 +18,7 @@ async function courseCode(db: D1DatabaseLike, value: unknown, title: string, own
 }
 
 function courseFields(body: Record<string, unknown>) {
-  const title = String(body.title ?? "").trim(), description = String(body.description ?? "").trim(), color = String(body.color ?? "#8b5cf6");
+  const title = String(body.title ?? "").trim(), description = String(body.description ?? "").trim(), color = String(body.color ?? "#a5683d");
   if (!title) throw json({ error: "Vui lòng nhập tên khóa học." }, 400);
   if (title.length > 160 || description.length > 4000) throw json({ error: "Tên tối đa 160 ký tự, mô tả tối đa 4.000 ký tự." }, 400);
   if (!COLOR.test(color)) throw json({ error: "Màu khóa học không hợp lệ." }, 400);

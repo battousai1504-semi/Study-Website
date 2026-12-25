@@ -24,7 +24,7 @@ export default function ProgressDashboard({ progress, error, onRetry, onOpenQuiz
       <div><dt>Quiz đã nộp</dt><dd>{summary.attemptCount}</dd></div>
       <div><dt>Tỷ lệ đúng</dt><dd>{summary.accuracy}%</dd></div>
       <div><dt>Câu sai cần ôn</dt><dd>{summary.wrongQuestionCount}</dd></div>
-      <div><dt>Làm bài gần nhất</dt><dd>{summary.lastStudyAt ? formatAgo(summary.lastStudyAt) : "Chưa có"}</dd></div>
+      <div><dt>Lần gần nhất</dt><dd className="words">{summary.lastStudyAt ? formatAgo(summary.lastStudyAt) : "Chưa có"}</dd></div>
     </dl>
 
     {progress.unfinished.length > 0 && <section className="home-block"><h2>Đang làm dở</h2><ul className="todo-list">{progress.unfinished.map((work) => <li key={`${work.mode}-${work.quizId}`}>
@@ -44,8 +44,8 @@ export default function ProgressDashboard({ progress, error, onRetry, onOpenQuiz
       <b>{chapter.accuracy}%<small>{chapter.correct}/{chapter.answered} câu</small></b></li>)}</ul></section>}
 
     {progress.history.length > 0 && <section className="home-block"><h2>Các lần làm bài</h2><ul className="todo-list">{progress.history.map((item) => <li key={item.id}>
-      <span>{item.title}<small>{item.courseTitle} · {formatDateTime(item.submittedAt)}{item.isCorrected && <> · <b className="tag">Đáp án đã được sửa sau lần này</b></>}</small></span>
-      <strong className="history-score">{item.score}/{item.total}</strong>
+      <span>{item.title}<small>{item.courseTitle} · {formatDateTime(item.submittedAt)}{item.isCorrected && <> · <b>đáp án đã được sửa sau lần này</b></>}</small></span>
+      <strong className="score">{item.score}/{item.total}</strong>
       {item.canOpen ? <button className="text-button" onClick={() => onOpenQuiz(item.quizId)}>Làm lại</button> : <span className="muted">Không còn mở được</span>}</li>)}</ul></section>}
   </>;
 }

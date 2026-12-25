@@ -24,11 +24,12 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
     if (await save()) onBack();
   }
 
-  const saveNotice = <div className="study-save-status" role="status">
-    <span>{status === "saving" ? "Đang đồng bộ tiến độ…" : status === "pending" ? "Đang chờ đồng bộ…" : status === "error" ? "Tiến độ chưa đồng bộ" : "Tiến độ được tự động lưu"}</span>
-    {contentChanged && <p>Nội dung quiz đã thay đổi. Tiến độ các câu không đổi được giữ; câu đã sửa cần ôn lại.</p>}
+  const saveStatus = status === "saving" ? "Đang đồng bộ tiến độ…" : status === "pending" ? "Đang chờ đồng bộ…" : status === "error" ? "Tiến độ chưa đồng bộ" : "Tiến độ được tự động lưu";
+  // Only what needs attention goes above the question; the routine status sits in the side panel.
+  const saveNotice = <div className="study-alerts" role="status">
+    {contentChanged && <p className="form-notice">Nội dung quiz đã thay đổi. Tiến độ các câu không đổi được giữ; câu đã sửa cần ôn lại.</p>}
     {recoveryAvailable && <div className="study-recovery" role="alert"><p>Thiết bị còn một bản chưa đồng bộ, còn hệ thống có bản lưu mới hơn. Chọn bản muốn tiếp tục để tránh ghi đè tiến độ.</p><button className="secondary" type="button" onClick={() => chooseRecovery(false)}>Dùng bản trên hệ thống</button><button className="secondary" type="button" onClick={() => chooseRecovery(true)}>Khôi phục bản trên thiết bị</button></div>}
-    {localError && <p>{localError}</p>}
+    {localError && <p className="quiz-skipped warning">{localError}</p>}
     {error && <div className="form-error">{error} <button type="button" onClick={retry}>Thử đồng bộ lại</button> <button type="button" onClick={() => window.location.reload()}>Tải bản trên hệ thống</button>{!localError && <button type="button" onClick={onBack}>Thoát, giữ bản trên thiết bị</button>}</div>}
   </div>;
 
@@ -39,7 +40,6 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
       <section className="quiz-result">
         <div className="result-score"><strong>{stats.correct}/{total}</strong><span>câu đúng trong lượt {state.round}</span></div>
         <div>
-          <span className="eyebrow">KẾT QUẢ ÔN TẬP · LƯỢT {state.round}</span>
           <h1 ref={headingRef} tabIndex={-1}>{stats.wrongIds.length ? "Ôn lại những câu còn nhầm nhé." : "Bạn đã hoàn thành lượt ôn tập!"}</h1>
           <p>{quiz.title} · Đúng {stats.correct}, sai {stats.wrongIds.length}.</p>
           <p>Lượt đầu: {firstCorrect}/{quiz.questions.length} câu đúng. Kết quả này không đổi khi ôn lại câu sai.</p>
@@ -48,7 +48,7 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
             <button className="secondary" onClick={() => dispatch({ type: "restart" })}>Ôn lại toàn bộ</button>
             <button className="secondary" onClick={() => { void leave(); }}>Về khóa học</button>
           </div>
-          <p className="study-note">Phiên ôn tập không ghi vào lịch sử điểm quiz.</p>
+          <p className="muted">Phiên ôn tập không ghi vào lịch sử điểm quiz.</p>
         </div>
       </section>
     </div>
@@ -64,29 +64,23 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
 
   return (
     <div className="quiz-session quiz-study">
-      <div className="quiz-session-topbar">
+      <header className="player-head">
         <button className="back-button" onClick={() => { void leave(); }}>← Lưu & thoát</button>
-        <span className="quiz-session-type">Ôn tập · không tính điểm</span>
+        <h1>{quiz.title}</h1>
+        <span className="tag">{state.round > 1 ? `Ôn tập, lượt ${state.round}` : "Ôn tập"}</span>
+      </header>
+      <div className="player-bar">
+        <div className="player-progress">
+          <p><span><strong>{stats.checked}/{total}</strong> câu đã làm</span><span><span className="right">✓ {stats.correct} đúng</span> · <span className="wrong">✕ {stats.wrongIds.length} sai</span></span></p>
+          <div><i style={{ width: `${total ? stats.checked / total * 100 : 0}%` }} /></div>
+        </div>
       </div>
       {saveNotice}
       {quiz.skippedCount > 0 && <p className="quiz-skipped" role="status">{quiz.skippedCount} câu chưa hoàn chỉnh được bỏ qua.</p>}
-      <header className="quiz-session-header">
-        <div>
-          <span className="eyebrow">ÔN TẬP · LƯỢT {state.round}</span>
-          <h1>{quiz.title}</h1>
-          <p>Chọn đáp án để xem đúng, sai và giải thích. Câu nhiều đáp án cần bấm kiểm tra.</p>
-        </div>
-        <div className="quiz-progress-summary">
-          <span><strong>{stats.checked}/{total}</strong> đã kiểm tra</span>
-          <div><i style={{ width: `${total ? stats.checked / total * 100 : 0}%` }} /></div>
-          <small>✓ {stats.correct} đúng · ✕ {stats.wrongIds.length} sai</small>
-        </div>
-      </header>
       <div className="quiz-workspace">
         <main className="quiz-question-panel">
-          <div className="quiz-question-meta"><span>Câu {state.currentIndex + 1} / {total}{question.answers.length > 1 ? " · Chọn nhiều đáp án" : " · Chọn một đáp án"}</span>{question.chapterTitle && <b>{question.chapterTitle}</b>}</div>
+          <div className="quiz-question-meta"><span>Câu {state.currentIndex + 1}/{total}{question.answers.length > 1 && " · Chọn nhiều đáp án rồi bấm kiểm tra"}</span>{question.chapterTitle && <b>{question.chapterTitle}</b>}</div>
           <h2 ref={headingRef} tabIndex={-1}>{question.prompt}</h2>
-          <QuestionReportButton key={question.id} quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${state.currentIndex + 1}`}>
             {question.options.map((option, index) => {
               const selected = response?.selected.includes(index) ?? false;
@@ -115,10 +109,10 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
             <button className="secondary" disabled={state.currentIndex === 0} onClick={() => dispatch({ type: "move", index: state.currentIndex - 1 })}>← Câu trước</button>
             <button className="primary" disabled={!response?.checked} onClick={next}>{state.currentIndex < total - 1 ? "Câu tiếp theo →" : stats.checked === total ? "Xem kết quả" : "Tới câu chưa làm →"}</button>
           </div>
+          <QuestionReportButton key={question.id} quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
         </main>
         <aside className="quiz-side-panel" aria-label="Tiến độ ôn tập">
-          <div className="study-guide"><strong>Học theo nhịp của bạn</strong><p>Đáp án được giữ khi quay lại câu trước. Chỉ lần kiểm tra đầu tiên của mỗi câu được tính trong lượt.</p>{state.round > 1 && <p>Lượt đầu: {firstCorrect}/{quiz.questions.length} câu đúng.</p>}</div>
-          <div className="quiz-navigator-head"><div><strong>Danh sách câu hỏi</strong><small>✓ Đúng · ✕ Sai · Số: chưa kiểm tra</small></div></div>
+          <h2>Danh sách câu hỏi</h2>
           <div className="quiz-question-grid">
             {state.questionIds.map((id, index) => {
               const item = state.responses[id];
@@ -128,8 +122,9 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
                 onClick={() => dispatch({ type: "move", index })}>{index + 1}{item?.checked && <i aria-hidden="true">{item.correct ? "✓" : "✕"}</i>}</button>;
             })}
           </div>
-          <button className="primary study-summary" disabled={stats.checked !== total} onClick={() => dispatch({ type: "finish" })}>Xem kết quả lượt này</button>
-          <p className="study-note">Tiến độ ôn tập được lưu riêng cho tài khoản, có bản dự phòng trên thiết bị khi mất mạng. Không ảnh hưởng bản nháp hay điểm quiz.</p>
+          <button className="primary wide" disabled={stats.checked !== total} onClick={() => dispatch({ type: "finish" })}>Xem kết quả lượt này</button>
+          <p className="note">{saveStatus}</p>
+          <p className="note">Ôn tập không tính điểm; mỗi câu chỉ tính lần chọn đầu tiên trong lượt.{state.round > 1 && ` Lượt đầu: ${firstCorrect}/${quiz.questions.length} câu đúng.`}</p>
         </aside>
       </div>
     </div>

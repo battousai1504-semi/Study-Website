@@ -32,24 +32,25 @@ test("a quiz nobody can take yet leads the owner to the editor and offers no bro
 });
 
 test("hide/show controls appear only when the course is shared", () => {
-  assert.ok(!detail(course()).includes(">Ẩn<"));
+  assert.ok(!detail(course()).includes(">Ẩn với bạn học<"));
   const shared = course({ sharing: "everyone", quizzes: [quiz(), quiz({ id: 6, status: "draft" })] });
-  assert.ok(detail(shared).includes(">Ẩn<")); assert.ok(detail(shared).includes(">Cho xem<")); assert.ok(detail(shared).includes("Đang ẩn với bạn học"));
+  assert.ok(detail(shared).includes(">Ẩn với bạn học<")); assert.ok(detail(shared).includes(">Cho bạn học xem<")); assert.ok(detail(shared).includes("Đang ẩn với bạn học"));
 });
 
 test("home shows what is left to do and to study, and guides an empty account", () => {
   const props = { user: { id: "u", displayName: "Lan" }, progress: { unfinished: [{ quizId: 5, quizTitle: "Chương 1", courseId: 3, courseTitle: "Giải phẫu", mode: "exam", answeredCount: 3, questionCount: 10, updatedAt: "2026-12-24T00:00:00Z" }], wrongByCourse: [{ courseId: 3, count: 4 }] }, progressError: "", onRetryProgress: noop, onCourse: noop, onCourses: noop, onCreate: noop, onContinue: noop, onRetryWrong: noop, onEdit: noop, onReports: noop, onMembers: noop };
   const busy = render("app/components/home/Home.tsx", { ...props, data: { courses: [course()], questionReportCount: 1, pendingMemberCount: 2 } });
-  for (const text of ["2 người xin tạo tài khoản", "1 câu bị bạn học báo sai", "2 câu cần xem lại", "xong 3/10 câu", "Câu sai cần ôn lại", "Khóa học gần đây"]) assert.ok(busy.includes(text), text);
+  const words = busy.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"');
+  for (const text of ["2 người xin tạo tài khoản", "1 câu bị bạn học báo sai", "2 câu cần xem lại", "xong 3/10 câu", "Câu sai cần ôn lại", "Khóa học gần đây"]) assert.ok(words.includes(text), text);
   const empty = render("app/components/home/Home.tsx", { ...props, data: { courses: [], questionReportCount: 0, pendingMemberCount: 0 } });
   assert.ok(empty.includes("Tạo khóa học")); assert.ok(!empty.includes("Việc cần làm"));
 });
 
-test("the screens use one vocabulary: no Admin/Learner labels, and no text below 12px", async () => {
+test("the screens use one vocabulary: no Admin/Learner labels, and text sizes come from the shared scale", async () => {
   const files = (await readdir(new URL("../app/", import.meta.url), { recursive: true })).filter((file) => /\.(tsx|css)$/.test(file) && !file.includes("flashcard"));
   for (const file of files) {
     const source = await readFile(new URL(`../app/${file}`, import.meta.url), "utf8");
-    if (file.endsWith(".css")) { for (const [, size] of source.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) assert.ok(Number(size) === 0 || Number(size) >= 12, `${file}: ${size}px`); }
+    if (file.endsWith(".css")) { for (const [, size] of source.matchAll(/font-size:\s*([^;}]+)/g)) assert.match(size, /^(var\(--fs-(note|body|item|title|page|number)\)|clamp\(2\.125rem)/, `${file}: ${size}`); }
     else assert.doesNotMatch(source.replace(/\/\*[\s\S]*?\*\/|\/\/.*|import .*|"\/api[^"]*"/g, ""), />[^<{]*\b(Admin|Learner|Học viên|học viên)\b/, file);
   }
 });
