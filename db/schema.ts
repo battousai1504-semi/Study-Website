@@ -289,26 +289,6 @@ export const quizImportAiBatches = sqliteTable("quiz_import_ai_batches", {
   index("idx_quiz_import_ai_requested_by").on(table.requestedBy),
 ]);
 
-export const flashcards = sqliteTable("flashcards", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
-  front: text("front").notNull(),
-  back: text("back").notNull(),
-  status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
-  position: integer("position").notNull().default(0),
-});
-
-export const courseFlashcards = sqliteTable("course_flashcards", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  courseId: integer("course_id").notNull().references(() => courses.id, { onDelete: "cascade" }),
-  front: text("front").notNull(),
-  back: text("back").notNull(),
-  status: text("status", { enum: ["draft", "published"] }).notNull().default("published"),
-  position: integer("position").notNull().default(0),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-}, (table) => [index("idx_course_flashcards_course_id").on(table.courseId)]);
-
 export const quizzes = sqliteTable("quizzes", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
@@ -346,28 +326,6 @@ export const lessonProgress = sqliteTable("lesson_progress", {
   lessonId: integer("lesson_id").notNull().references(() => lessons.id, { onDelete: "cascade" }),
   completedAt: text("completed_at").notNull(),
 }, (table) => [primaryKey({ columns: [table.userId, table.lessonId] }),
-]);
-
-export const flashcardReviews = sqliteTable("flashcard_reviews", {
-  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  flashcardId: integer("flashcard_id").notNull().references(() => flashcards.id, { onDelete: "cascade" }),
-  result: text("result", { enum: ["again", "remembered"] }).notNull(),
-  reviewedAt: text("reviewed_at").notNull(),
-}, (table) => [primaryKey({ columns: [table.userId, table.flashcardId] }),
-]);
-
-export const courseFlashcardReviews = sqliteTable("course_flashcard_reviews", {
-  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  flashcardId: integer("flashcard_id").notNull().references(() => courseFlashcards.id, { onDelete: "cascade" }),
-  difficulty: text("difficulty", { enum: ["again", "hard", "good", "easy"] }).notNull(),
-  nextReviewAt: text("next_review_at").notNull(),
-  lastReviewedAt: text("last_reviewed_at").notNull(),
-  intervalDays: integer("interval_days").notNull().default(0),
-  easeFactor: integer("ease_factor").notNull().default(250),
-}, (table) => [
-  primaryKey({ columns: [table.userId, table.flashcardId] }),
-  index("idx_course_flashcard_reviews_next").on(table.userId, table.nextReviewAt),
-  index("idx_course_flashcard_reviews_flashcard").on(table.flashcardId),
 ]);
 
 export const quizAttempts = sqliteTable("quiz_attempts", {

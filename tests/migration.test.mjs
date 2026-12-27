@@ -33,7 +33,9 @@ test("0018 keeps every row, gives each course an owner and maps old access to th
 });
 
 test("an upgraded database has the same columns and indexes as a new one, and the bootstrap file can run again", (t) => {
-  const upgraded = old(t); upgraded.exec(migration); upgraded.exec(local); upgraded.exec(local);
+  const upgraded = old(t); upgraded.exec(migration);
+  // Flashcards were removed on 2026-12-27. Older databases keep these two empty tables; nothing reads them.
+  upgraded.exec("DROP TABLE course_flashcard_reviews; DROP TABLE course_flashcards"); upgraded.exec(local); upgraded.exec(local);
   for (const [name, sql] of [["local", local], ["remote", remote]]) {
     const fresh = new DatabaseSync(":memory:"); t.after(() => fresh.close()); fresh.exec(sql);
     const shape = (sqlite) => Object.fromEntries(all(sqlite, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map(({ name: table }) => [table, all(sqlite, `SELECT name, type, "notnull" AS required, dflt_value AS value FROM pragma_table_info('${table}') ORDER BY name`)]));

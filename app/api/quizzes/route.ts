@@ -28,11 +28,11 @@ export async function GET(request: Request) {
     const quiz = await db.prepare(`
       SELECT q.id, q.course_id AS courseId, q.title, q.status, q.kind, q.duration_minutes AS durationMinutes,
         q.source_document_id AS sourceDocumentId, c.created_by = ? AS isOwner,
-        (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id != ?) AS attemptCount,
+        CASE WHEN c.created_by = ? THEN (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id != ?) ELSE 0 END AS attemptCount,
         (SELECT COUNT(*) FROM course_quiz_attempts a WHERE a.quiz_id = q.id AND a.user_id = ?) AS userAttemptCount,
         (SELECT COUNT(*) FROM course_questions cq WHERE cq.quiz_id = q.id AND (cq.review_status = 'needs_review' OR ${hasOpenReport("cq")})) AS importWarningCount
       FROM course_quizzes q JOIN courses c ON c.id = q.course_id WHERE q.id = ? AND ${QUIZ_VISIBLE}
-    `).bind(user.id, user.id, user.id, quizId, ...quizVisibleArgs(user.id)).first<QuizRow>();
+    `).bind(user.id, user.id, user.id, user.id, quizId, ...quizVisibleArgs(user.id)).first<QuizRow>();
     if (!quiz || edit && (!quiz.isOwner || quiz.kind === "practice")) return json({ error: "Quiz không tồn tại hoặc không còn được chia sẻ với bạn." }, 404);
 
     const rows = await db.prepare(`

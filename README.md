@@ -40,7 +40,7 @@ A large rework that follows the [3.0 specification](docs/SPECIFICATION_V3_DRAFT.
 - **New main screens.** Home, course, PDF-to-quiz, quiz editor, sharing and members were rebuilt, on desktop and phone, in light and dark themes.
 - **Safer results.** Fixed lost answers, duplicate submissions, drifting timers and outdated answers in the wrong-question review.
 - **Simpler, stronger AI.** One API key is the whole setup, and the default models are much more capable than before.
-- **Hidden for now.** Flashcards, access expiry dates, notifications and the audit screen. Flashcard data is kept.
+- **Hidden.** Access expiry dates, notifications and the audit screen.
 
 Migration `0018_ownership_sharing_signup.sql` is applied to this installation; other installations must back up and apply it before running this version. `npm run dev` upgrades the local database once, after saving a copy under `.wrangler/`.
 
@@ -73,6 +73,12 @@ Production version `dfcea7ea-651b-4edc-b698-f84eaf35bb57`; no database migration
 
 Production version `3ff24b6a-0e60-4483-a34b-6f34e6beba1b`; no database migration. Rollback steps are in the [production runbook](docs/PRODUCTION.md).
 
+### Flashcards removed — released December 27, 2026
+
+Flashcards had been hidden since version 3.0, and the last backup held no cards. Their screens, API routes and table definitions are gone. Opening a shared quiz also no longer tells friends how many times other people took it.
+
+No database migration: an existing database keeps two unused tables. Version and rollback details are in the [production runbook](docs/PRODUCTION.md).
+
 ## What you can do
 
 | Everyone with an approved account | Site owner only |
@@ -83,8 +89,6 @@ Production version `3ff24b6a-0e60-4483-a34b-6f34e6beba1b`; no database migration
 | Take quizzes with server-graded results, or study with instant feedback | |
 | Build practice sets and revisit wrong answers | |
 | Report a questionable question to the course's owner | |
-
-Flashcards are hidden for now; their data is kept.
 
 > The dated sections below record earlier releases. Where they say "administrator", version 3.0 means the owner of the course.
 
@@ -312,6 +316,6 @@ Detailed operational guides are currently maintained in Vietnamese.
 
 ## Current focus
 
-Production reliability, trustworthy question content, and a focused quiz experience guide the current work. Existing flashcard functionality is maintained while new flashcard development stays paused.
+Production reliability, trustworthy question content, and a focused quiz experience guide the current work.
 
 The next priorities are reproducible releases, recovery drills, stronger content-quality feedback, and a more useful review loop built on learners' mistakes and progress.

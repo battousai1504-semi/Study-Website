@@ -104,16 +104,13 @@
 .question-card > p { margin: 4px 0; }
 .question-card > .question-report { margin: 14px 0 0; }
 
-/* Delete dialogs and the flashcard manager (kept for phase 3) */
+/* Delete dialogs */
 .question-delete-dialog { width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 24px; overflow-y: auto; color: var(--ink); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-pop); }
 .question-delete-dialog::backdrop { background: rgb(20 12 8 / 65%); }
 .question-delete-dialog h2 { margin: 0 0 14px; }
 .question-delete-dialog p, .question-delete-dialog li { overflow-wrap: anywhere; }
 .question-delete-dialog ul { margin: 14px 0; padding-left: 24px; }
 .question-delete-dialog .delete-warning { padding: 10px 14px; color: var(--on-warn); border-radius: 10px; background: var(--warn-bg); }
-.editor-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 22px; margin-bottom: 14px; }
-.editor-actions { display: flex; align-items: center; gap: 8px; }
-.quiz-status { padding: 2px 10px; border-radius: 99px; background: var(--surface-3); font-size: var(--fs-note); font-weight: 600; }
 
 @media (max-width: 960px) {
   .quiz-workspace { grid-template-columns: minmax(0, 1fr); }

@@ -132,7 +132,7 @@ test("the current password cannot be guessed from a signed-in computer either", 
 
 test("broken JSON is the sender's mistake, not a server failure", async (t) => {
   const app = createApp(t), admin = await app.person("chuweb", { role: "admin", secret: "MatKhau123" });
-  for (const [method, path] of [["post", "/api/auth/change-password"], ["post", "/api/library/quiz-imports"], ["patch", "/api/library/quiz-imports"], ["delete", "/api/library/quiz-imports"], ["post", "/api/admin/flashcards"], ["post", "/api/learner/flashcards"]]) {
+  for (const [method, path] of [["post", "/api/auth/change-password"], ["post", "/api/library/quiz-imports"], ["patch", "/api/library/quiz-imports"], ["delete", "/api/library/quiz-imports"]]) {
     assert.equal((await admin[method](path, "{hỏng")).status, 400, `${method} ${path}`);
   }
 });

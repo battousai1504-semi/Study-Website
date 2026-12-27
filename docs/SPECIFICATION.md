@@ -13,7 +13,7 @@ Khóa học
 ├── Tài liệu PDF
 ├── Chương → Ngân hàng câu hỏi (câu nguồn)
 ├── Quiz (đầy đủ / thủ công / đề luyện tập của Learner)
-└── Flashcard (đang tạm dừng phát triển)
+└── Flashcard (đã bỏ ngày 27/12/2026)
 ```
 
 Giao diện hiện bằng tiếng Việt, có theme tối/sáng và thanh bên thu gọn được. Hệ thống không có đăng ký công khai, nhiều Admin hoặc phân cấp quản lý.
@@ -133,7 +133,9 @@ Learner không được: tự đăng ký, gọi API quản trị, xem khóa họ
 
 Giao dịch quản trị quan trọng (khóa học, tài khoản, quyền học, xuất bản/hủy xuất bản/xóa quiz) ghi sự kiện cùng giao dịch: người thực hiện, hành động, đối tượng, thời gian; không chứa mật khẩu hay nội dung câu hỏi. Admin xem có lọc và phân trang.
 
-### FR-12 — Flashcard (tạm dừng phát triển)
+### FR-12 — Flashcard (đã bỏ ngày 27/12/2026)
+
+Phần dưới mô tả bản cũ.
 
 Admin quản lý thẻ (thêm/sửa/xóa, kéo-thả, AI tạo thẻ); Learner lật thẻ và đánh giá để xếp lịch ôn lặp lại. Chức năng được giữ nguyên nhưng không phát triển thêm.
 

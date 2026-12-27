@@ -10,36 +10,6 @@ const loadModule = (relativePath, auth) => loadSourceModule(new URL(relativePath
   "@/lib/database-errors": databaseErrors,
 });
 
-const { reorderVisibleCards } = await loadModule("../app/lib/flashcard-order.ts");
-const ids = (cards) => cards.map((card) => card.id);
-
-test("filtered flashcard moves preserve hidden cards and do not mutate the original list", () => {
-  const cards = [1, 2, 3, 4, 5, 6].map((id) => Object.freeze({ id }));
-  Object.freeze(cards);
-  const reordered = reorderVisibleCards(cards, [2, 4, 6], 2, 4);
-  assert.deepEqual(ids(reordered), [1, 4, 3, 2, 5, 6]);
-  assert.deepEqual(ids(cards), [1, 2, 3, 4, 5, 6]);
-  assert.equal(reordered[0], cards[0]);
-  assert.equal(reordered[2], cards[2]);
-  assert.equal(reordered[4], cards[4]);
-});
-
-test("filtered drag and drop supports both directions and nonadjacent targets", () => {
-  const cards = [1, 2, 3, 4, 5, 6].map((id) => ({ id }));
-  assert.deepEqual(ids(reorderVisibleCards(cards, [2, 4, 6], 2, 6)), [1, 4, 3, 6, 5, 2]);
-  assert.deepEqual(ids(reorderVisibleCards(cards, [2, 4, 6], 6, 2)), [1, 6, 3, 2, 5, 4]);
-  assert.deepEqual(ids(reorderVisibleCards(cards, [2, 6], 2, 6)), [1, 6, 3, 4, 5, 2]);
-});
-
-test("flashcard reorder ignores missing or hidden drag targets and supports unfiltered lists", () => {
-  const cards = [1, 2, 3].map((id) => ({ id }));
-  for (const [from, to] of [[1, 2], [2, 1], [2, 2], [2, 99]]) {
-    assert.equal(reorderVisibleCards(cards, [2, 3], from, to), cards);
-  }
-  assert.equal(reorderVisibleCards(cards, [], 1, 2), cards);
-  assert.deepEqual(ids(reorderVisibleCards(cards, [1, 2, 3], 1, 3)), [2, 3, 1]);
-});
-
 async function createFixture(t) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());

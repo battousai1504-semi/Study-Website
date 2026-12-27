@@ -67,13 +67,6 @@ CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_document_id ON quiz_import_jobs(
 
 CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_quiz_id ON quiz_import_jobs(quiz_id);
 
-CREATE TABLE IF NOT EXISTS course_flashcards (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, front TEXT NOT NULL, back TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')), position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-
-CREATE INDEX IF NOT EXISTS idx_course_flashcards_course_id ON course_flashcards(course_id);
-
-CREATE TABLE IF NOT EXISTS course_flashcard_reviews (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, flashcard_id INTEGER NOT NULL REFERENCES course_flashcards(id) ON DELETE CASCADE, difficulty TEXT NOT NULL CHECK(difficulty IN ('again','hard','good','easy')), next_review_at TEXT NOT NULL, last_reviewed_at TEXT NOT NULL, interval_days INTEGER NOT NULL DEFAULT 0, ease_factor INTEGER NOT NULL DEFAULT 250, PRIMARY KEY(user_id, flashcard_id));
-
-CREATE INDEX IF NOT EXISTS idx_course_flashcard_reviews_next ON course_flashcard_reviews(user_id, next_review_at);
 CREATE TABLE IF NOT EXISTS `quiz_import_ai_batches` (
 	`id` text PRIMARY KEY NOT NULL,
 	`document_id` text NOT NULL,
@@ -115,8 +108,6 @@ CREATE INDEX IF NOT EXISTS idx_quiz_import_jobs_created_by ON quiz_import_jobs(c
 CREATE INDEX IF NOT EXISTS idx_quiz_import_ai_course ON quiz_import_ai_batches(course_id);
 CREATE INDEX IF NOT EXISTS idx_quiz_import_ai_requested_by ON quiz_import_ai_batches(requested_by);
 CREATE INDEX IF NOT EXISTS idx_enrollments_course_id ON enrollments(course_id);
-CREATE INDEX IF NOT EXISTS idx_course_flashcard_reviews_flashcard ON course_flashcard_reviews(flashcard_id);
-
 
 CREATE TABLE IF NOT EXISTS course_study_progress (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

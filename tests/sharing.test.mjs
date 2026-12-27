@@ -106,6 +106,8 @@ test("bootstrap never exposes answers, other people's counts or the bank to frie
   assert.deepEqual([course.sharedCount, quiz.attemptCount, quiz.userAttemptCount, quiz.lastScore], [0, 0, 1, 0]);
   assert.ok(!JSON.stringify(seen).includes("Đúng"));
   assert.equal((await owner.get("/api/bootstrap")).body.courses[0].quizzes[0].attemptCount, 2, "the owner's own attempts are not counted as friends'");
+  const opened = async (person) => (await person.get(`/api/quizzes?quizId=${quizId}`)).body.quiz.attemptCount;
+  assert.deepEqual([await opened(friend), await opened(owner)], [0, 2], "opening the quiz tells friends no more than the first screen");
   const taking = (await friend.get(`/api/quizzes?quizId=${quizId}`)).body.quiz;
   assert.ok(taking.questions.every((item) => !("answers" in item) && item.explanation === ""), "taking a quiz must not reveal answers");
 });

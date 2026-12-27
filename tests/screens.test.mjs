@@ -72,7 +72,7 @@ test("each page has one main area, and icon-only buttons say what they do", asyn
 });
 
 test("the screens use one vocabulary: no Admin/Learner labels, and text sizes come from the shared scale", async () => {
-  const files = (await readdir(new URL("../app/", import.meta.url), { recursive: true })).filter((file) => /\.(tsx|css)$/.test(file) && !file.includes("flashcard"));
+  const files = (await readdir(new URL("../app/", import.meta.url), { recursive: true })).filter((file) => /\.(tsx|css)$/.test(file));
   for (const file of files) {
     const source = await readFile(new URL(`../app/${file}`, import.meta.url), "utf8");
     if (file.endsWith(".css")) { for (const [, size] of source.matchAll(/font-size:\s*([^;}]+)/g)) assert.match(size, /^(var\(--fs-(note|body|item|title|page|number)\)|clamp\(2\.125rem)/, `${file}: ${size}`); }

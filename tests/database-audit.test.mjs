@@ -18,7 +18,7 @@ test("every live-schema foreign key is indexed in bootstrap and the Drizzle decl
   const declaration = await loadModule(new URL("../db/schema.ts", import.meta.url), {}, { "drizzle-orm/sqlite-core": sqliteCore });
   const liveTables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
   // These historical exports do not exist in the current production/bootstrap DB.
-  const historical = new Set(["app_state", "lessons", "flashcards", "quizzes", "questions", "answer_options", "lesson_progress", "flashcard_reviews", "quiz_attempts", "quiz_responses"]);
+  const historical = new Set(["app_state", "lessons", "quizzes", "questions", "answer_options", "lesson_progress", "quiz_attempts", "quiz_responses"]);
   const configs = Object.values(declaration).map(table => sqliteCore.getTableConfig(table)).filter(table => !historical.has(table.name));
   assert.deepEqual(configs.map(t => t.name).sort(), liveTables.toSorted(), "New active tables need bootstrap SQL as well as Drizzle declarations");
   for (const table of configs) {
@@ -37,9 +37,9 @@ test("every live-schema foreign key is indexed in bootstrap and the Drizzle decl
   }
 });
 
-test("index migration applies to the actual bootstrap tables, is repeatable and leaves stored rows unchanged", async (t) => {
+test("index migration applies to the tables of its time, is repeatable and leaves stored rows unchanged", async (t) => {
   const sqlite = new DatabaseSync(":memory:"); t.after(() => sqlite.close());
-  sqlite.exec(await read("../scripts/local-schema.sql"));
+  sqlite.exec(await read("./fixtures/schema-before-0018.sql")); // 0014 is from before flashcards were removed
   sqlite.exec("INSERT INTO users(id,email,username,display_name,created_at,updated_at) VALUES('synthetic','s@test.invalid','synthetic','Synthetic','','')");
   const migration = await read("../drizzle/0014_database_read_audit.sql");
   const names = [...migration.matchAll(/CREATE INDEX IF NOT EXISTS `([^`]+)`/g)].map(m => m[1]);

@@ -71,8 +71,7 @@ Khởi động lại server sau khi đổi biến. Không đưa API key vào mã
 3. **Ngân hàng:** chọn câu cùng khóa để thêm vào quiz. API từ chối toàn bộ yêu cầu nếu chứa câu thuộc khóa khác, ID không tồn tại hoặc câu đã có trong quiz. Câu hỏi không bị thêm một phần khi phát hiện lựa chọn sai.
 4. **Hai learner:** A làm quiz; B chưa làm vẫn thấy “MỚI”. B nộp bài thì badge biến mất ngay trên sidebar, danh sách quiz và thông báo của B.
 5. **Thông báo Admin:** learner nộp bài, tải lại tab Admin rồi mở chuông. Phải thấy đúng tên learner, quiz và điểm. Lịch sử của learner chỉ chứa bài của chính họ. Thông báo hiện lấy khi tải/làm mới dữ liệu, chưa đẩy realtime giữa các tab.
-6. **Flashcard:** bật lọc trạng thái hoặc tìm kiếm rồi thử ↑↓ và kéo-thả. Chỉ các thẻ nhìn thấy đổi chỗ; thẻ bị ẩn giữ vị trí. Tải lại trang để kiểm tra thứ tự đã lưu.
-7. Đăng xuất/đăng nhập lại, kiểm tra PDF và đổi mật khẩu. Quiz đã có bài làm vẫn bị khóa chỉnh nội dung; cần tạo bản sao.
+6. Đăng xuất/đăng nhập lại, kiểm tra PDF và đổi mật khẩu. Quiz đã có bài làm vẫn bị khóa chỉnh nội dung; cần tạo bản sao.
 
 Không xóa `.wrangler/`: thư mục này chứa dữ liệu local. Luồng AI import PDF bổ sung bảng cache qua `drizzle/0011_violet_vapor.sql`. Local tự tạo bảng còn thiếu; production cần áp dụng migration chưa chạy. Xem [PDF_IMPORT.md](PDF_IMPORT.md).
 

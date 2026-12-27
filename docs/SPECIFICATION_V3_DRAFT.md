@@ -81,7 +81,7 @@ Nếu PDF không có câu hỏi sẵn, tài liệu vẫn được lưu để đ�
 | AI đọc trang khó, AI gợi ý lời giải | Hỗ trợ | Giữ, luôn là tùy chọn, chỉ chủ web dùng được vì có thể tốn phí |
 | Báo lỗi câu hỏi | Hỗ trợ | Giữ, thu gọn thành một danh sách |
 | Tìm kiếm, giao diện sáng/tối | Hỗ trợ | Giữ |
-| Thẻ ghi nhớ | Tạm ẩn | Giữ dữ liệu, xem lại ở giai đoạn 3 |
+| Thẻ ghi nhớ | Bỏ | Không hợp với các môn đang học (quyết định ngày 27/12/2026) |
 | Ngày hết hạn quyền học | Bỏ khỏi giao diện | Không cần với nhóm bạn |
 | Nhật ký quản trị | Bỏ khỏi giao diện | Vẫn ghi ngầm để tra khi có sự cố |
 | Bảng thống kê toàn bộ học viên | Thu gọn | Xem YC-11 |
@@ -208,6 +208,7 @@ Quy tắc giao diện: mỗi màn chỉ có một nút chính, dùng chung một
 - Thi có giám sát hoặc chống gian lận.
 - Diễn đàn, nhắn tin, bảng xếp hạng.
 - Tài liệu ngoài PDF, video, ghi âm.
+- Thẻ ghi nhớ.
 - AI tự tạo câu hỏi hoặc tự xuất bản mà không có người xem lại.
 - Ứng dụng cài trên điện thoại.
 
@@ -225,19 +226,19 @@ Bảng dưới ghi tình trạng của web trước đợt sửa ngày 25/12/202
 
 Hướng đã chọn là giữ phần lõi và dữ liệu cũ, sửa các lỗi làm mất bài, rồi làm lại từng màn hình. Mỗi khóa học vốn đã ghi người tạo, nên cho bạn bè tạo nội dung riêng không cần xây lại từ đầu.
 
-Theo đặc tả này, một số mục trong danh sách rà soát R01 đến R109 không cần làm nữa: R30 (giấu đáp án), R54 và R55 (ngày hết hạn và hộp cấp quyền), R62 (nhật ký quản trị), R63 (xem chi tiết bài làm của học viên). Các mục về thẻ ghi nhớ được hoãn cùng tính năng đó.
+Theo đặc tả này, một số mục trong danh sách rà soát R01 đến R109 không cần làm nữa: R30 (giấu đáp án), R54 và R55 (ngày hết hạn và hộp cấp quyền), R62 (nhật ký quản trị), R63 (xem chi tiết bài làm của học viên). Các mục về thẻ ghi nhớ (R05, R10, R29, R53, R81, R89, R100) cũng không cần nữa vì tính năng đó đã bỏ.
 
 Thứ tự thực hiện (giai đoạn 1 và 2 đã xong trên máy ngày 25/12/2026 và đã phát hành cùng ngày):
 
 1. **Giai đoạn 1, học được và không mất bài:** các lỗi ở Đợt 1 của danh sách rà soát, YC-01, và cập nhật thư viện bảo mật.
 2. **Giai đoạn 2, làm lại các màn chính:** khóa học, tạo quiz từ PDF, soạn quiz, trang chủ, chia sẻ cho bạn.
-3. **Giai đoạn 3, xem lại sau khi dùng thật:** thẻ ghi nhớ và các đề xuất mới từ bạn bè.
+3. **Giai đoạn 3, xem lại sau khi dùng thật:** các đề xuất mới từ bạn bè.
 
 ## 11. Quyết định của chủ dự án ngày 25/12/2026
 
 1. **Bạn bè có được tự tải tài liệu và tạo quiz riêng không?** Có. Mỗi người có khóa riêng, và quyền sửa thuộc về người tạo khóa.
 2. **Ba chế độ chia sẻ khóa học ở YC-02 đã hợp lý chưa?** Có. Khóa mới mặc định "Chỉ mình tôi".
-3. **Tạm ẩn thẻ ghi nhớ?** Có. Dữ liệu vẫn giữ, xem lại ở giai đoạn 3.
+3. **Tạm ẩn thẻ ghi nhớ?** Có. Ngày 27/12/2026 chủ dự án quyết định bỏ hẳn, vì chưa hợp với các môn đang học.
 4. **Chủ web xem được gì về việc học của bạn?** Chỉ lần học gần nhất và số quiz đã làm.
 5. **Bỏ ngày hết hạn quyền học?** Có, bỏ hẳn. Quyền đã hết hạn từ trước không tự mở lại.
 6. **Nhóm có thể vượt 20 người không?** Hiện tại chưa. Khi nhóm lớn hơn sẽ tính tiếp.
