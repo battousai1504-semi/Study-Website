@@ -7,7 +7,7 @@ import { loadModule } from "./helpers/load-module.mjs";
 const extraction = await loadModule(new URL("../lib/quiz-extraction.ts", import.meta.url));
 const { AiError } = await loadModule(new URL("../lib/ai.ts", import.meta.url));
 const aiErrors = await loadModule(new URL("../lib/ai-errors.ts", import.meta.url), {}, { "@/lib/ai": { AiError } });
-const claude = { provider: "claude", apiKey: "test-key", model: "test-model" };
+const claude = { provider: "claude", apiKey: "test-key", model: "test-model", backups: [] };
 const { validateAiExtraction, mergeAiQuestions, planAiBatches } = extraction;
 const candidate = (overrides = {}) => ({ sourcePage: 2, sourceNumber: 7, chapterTitle: "Chapter", prompt: "Original wording?", options: [{ label: "A", content: "One" }, { label: "B", content: "Two" }], correctLabels: ["B"], answerEvidence: "B. Two is underlined", explanation: "Giữ nguyên lời giải tiếng Việt: x[n] = δ[n].\nA. Đây là nhận xét trong lời giải, không phải lựa chọn mới.", ...overrides });
 
@@ -247,11 +247,12 @@ test("one key is the whole AI setup; Claude comes first and AI_MODEL is optional
   const { getAiConfig } = await loadModule(new URL("../db/runtime.ts", import.meta.url), {}, { "cloudflare:workers": { env } });
   assert.equal(getAiConfig(), null);
   env.GEMINI_API_KEY = " g-key \n"; env.GEMINI_BASE_URL = "https://legacy.example.invalid"; env.GEMINI_SOLVE_MODEL = "gemini-3.1-flash-lite";
-  assert.deepEqual(getAiConfig(), { provider: "gemini", apiKey: "g-key", model: "gemini-4-hydrogen" }, "old settings are ignored");
+  assert.deepEqual(getAiConfig(), { provider: "gemini", apiKey: "g-key", model: "gemini-4-hydrogen", backups: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] }, "old settings are ignored");
   env.AI_MODEL = "claude-sonnet-5-6";
   assert.equal(getAiConfig().model, "gemini-4-hydrogen", "a model without a key cannot be chosen");
   env.ANTHROPIC_API_KEY = "c-key";
-  assert.deepEqual(getAiConfig(), { provider: "claude", apiKey: "c-key", model: "claude-sonnet-5-6" });
+  assert.deepEqual(getAiConfig(), { provider: "claude", apiKey: "c-key", model: "claude-sonnet-5-6", backups: [] });
   env.AI_MODEL = " "; assert.equal(getAiConfig().model, "claude-opus-5-6");
-  env.AI_MODEL = "gemini-4-carbon"; assert.deepEqual(getAiConfig(), { provider: "gemini", apiKey: "g-key", model: "gemini-4-carbon" });
+  env.AI_MODEL = "gemini-3.5-flash-lite"; assert.deepEqual(getAiConfig().backups, ["gemini-3.1-flash-lite"], "a model is not its own backup");
+  env.AI_MODEL = "gemini-4-carbon"; assert.deepEqual(getAiConfig(), { provider: "gemini", apiKey: "g-key", model: "gemini-4-carbon", backups: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] });
 });

@@ -168,7 +168,7 @@ test("R69: the first screen does not count every question; one course is counted
     assert.ok(!app.metrics.statements.some((sql) => /course_answer_options|question_bank/.test(sql)), "counting per question made one page load read 180,000 rows");
   }
   const counts = async (person) => (await person.get(`/api/course-counts?courseId=${courseId}`));
-  assert.deepEqual((await counts(owner)).body, { courseId, bankQuestionCount: 3, quizzes: { [quizId]: { questionCount: 3, readyCount: 2 }, [hidden]: { questionCount: 0, readyCount: 0 } } });
-  assert.deepEqual((await counts(friend)).body, { courseId, bankQuestionCount: 0, quizzes: { [quizId]: { questionCount: 3, readyCount: 2 } } }, "hidden quizzes and the bank stay private");
+  assert.deepEqual((await counts(owner)).body, { courseId, bankQuestionCount: 3, chapters: { [app.one("SELECT chapter_id AS id FROM question_bank_items").id]: 3 }, quizzes: { [quizId]: { questionCount: 3, readyCount: 2 }, [hidden]: { questionCount: 0, readyCount: 0 } } });
+  assert.deepEqual((await counts(friend)).body, { courseId, bankQuestionCount: 0, chapters: {}, quizzes: { [quizId]: { questionCount: 3, readyCount: 2 } } }, "hidden quizzes and the bank stay private");
   assert.equal((await counts(stranger)).status, 404); assert.equal((await stranger.get(`/api/learner/practice-quizzes?courseId=${courseId}`)).status, 404);
 });

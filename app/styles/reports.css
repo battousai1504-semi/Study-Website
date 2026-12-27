@@ -8,8 +8,8 @@
 .reports-panel { margin-bottom: 20px; }
 .report-card { padding: 20px; margin-bottom: 14px; overflow-wrap: anywhere; }
 .report-card p, .report-card li { font-size: var(--fs-body); line-height: 1.7; }
-.report-card details { padding: 12px; margin: 12px 0; background: var(--surface-2); border-radius: 8px; }
-.report-card summary { cursor: pointer; font-size: var(--fs-body); }
+.report-card details { padding: 2px 12px; margin: 12px 0; background: var(--surface-2); border-radius: 8px; }
+.report-card summary { min-height: 44px; padding: 10px 0; cursor: pointer; font-size: var(--fs-body); }
 .report-card form { margin-top: 16px; }
 .report-card .item-actions { flex-wrap: wrap; margin-top: 12px; }
 .report-text { white-space: pre-wrap; }

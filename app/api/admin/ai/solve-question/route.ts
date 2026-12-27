@@ -35,7 +35,7 @@ export async function POST(request: Request) {
         schema: { type: "object", properties: {
           canSolve: { type: "boolean" }, correctIndices: { type: "array", items: { type: "integer" } }, explanation: { type: "string" },
         }, required: ["canSolve", "correctIndices", "explanation"], additionalProperties: false },
-        effort: "high", maxTokens: 16_000, timeoutMs: 100_000, signal: request.signal,
+        effort: "high", maxTokens: 16_000, timeoutMs: 60_000, patienceMs: 10_000, signal: request.signal,
       });
       const result = reply.data as { canSolve?: unknown; correctIndices?: unknown; explanation?: unknown } | null;
       if (!result || typeof result.canSolve !== "boolean" || typeof result.explanation !== "string" || !result.explanation.trim()

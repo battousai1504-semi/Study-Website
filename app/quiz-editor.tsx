@@ -4,6 +4,7 @@ import Icon from "@/app/components/ui/Icon";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Chapter, Quiz } from "@/app/types";
 import DeleteQuestionsDialog from "@/app/components/modals/DeleteQuestionsDialog";
+import AiSuggestion, { AI_BULK_LIMIT, useAiSuggestions } from "@/app/ai-suggestion";
 import QuestionBankPicker from "@/app/components/modals/QuestionBankPicker";
 import { api } from "@/app/lib/api-client";
 import { EMPTY_FORM, formFrom, formProblem, nextToReview, sameForm, toPayload, type QuestionForm } from "@/app/lib/question-form";
@@ -11,6 +12,7 @@ import { confirmDiscardUnsaved, setUnsavedChanges } from "@/app/lib/unsaved-guar
 
 type Selected = number | "new" | null;
 const ENDPOINT = "/api/library/quizzes";
+const aiTag = (status?: string) => status && <i className={`tag${status === "error" ? " warning" : ""}`}>{status === "done" ? "Có gợi ý AI" : status === "error" ? "AI lỗi" : status === "solving" ? "AI đang giải" : "Chờ AI"}</i>;
 const letter = (index: number) => String.fromCharCode(65 + index);
 
 export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQuestionId, onBack, onRefresh, onOpenQuiz, onTry, onNotice }: {
@@ -37,7 +39,8 @@ export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQu
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [solving, setSolving] = useState(false);
+  const ai = useAiSuggestions();
+  const [onlyHere, setOnlyHere] = useState<Set<number>>(new Set());
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState<number[] | null>(null);
   const [showBank, setShowBank] = useState(false);
@@ -121,13 +124,15 @@ export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQu
         const added = await send<{ questionId: number }>("POST", { action: "add", ...toPayload(form) });
         // Usually the next question belongs to the same chapter.
         setDrafts((previous) => ({ ...previous, new: { ...EMPTY_FORM, chapterTitle: form.chapterTitle } }));
+        if (ai.states.new?.status === "done" || ai.states.new?.status === "error") ai.clear("new");
         await reload();
         if (then === "new") open("new"); else open(added.questionId);
         onNotice("Đã thêm câu hỏi.");
         return;
       }
       const wasReview = question.reviewStatus === "needs_review", next = wasReview ? nextToReview(quiz.questions, question.id) : null;
-      const saved = await send<{ corrected: boolean }>("PATCH", { action: "question", questionId: question.id, ...toPayload(form) });
+      const saved = await send<{ corrected: boolean }>("PATCH", { action: "question", questionId: question.id, onlyThisQuiz: onlyHere.has(question.id), ...toPayload(form) });
+      setOnlyHere((previous) => new Set([...previous].filter((id) => id !== question.id)));
       try { await reload(); } finally { forget([key]); }
       if (then === "new") { setDrafts((previous) => ({ ...previous, new: previous.new ?? { ...EMPTY_FORM, chapterTitle: form.chapterTitle } })); open("new"); }
       else if (next) open(next.id);
@@ -181,17 +186,7 @@ export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQu
     if (copy) { onNotice("Đã tạo bản sao."); onOpenQuiz(copy.quizId); }
   };
 
-  async function solve() {
-    const { prompt, options } = toPayload(form);
-    if (!prompt || options.length < 2 || options.some((option) => !option)) { setError("Nhập câu hỏi và ít nhất 2 lựa chọn trước khi nhờ AI."); return; }
-    setSolving(true);
-    await run(async () => {
-      const result = await api<{ correctIndices: number[]; explanation: string }>("/api/admin/ai/solve-question", { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(110_000), body: JSON.stringify({ prompt, options }) });
-      setDrafts((previous) => ({ ...previous, [key]: { ...form, options, answers: result.correctIndices, explanation: result.explanation } }));
-      onNotice("AI đã gợi ý đáp án và giải thích. Hãy kiểm tra rồi bấm Lưu.");
-    }, "AI chưa trả lời được. Hãy thử lại.");
-    setSolving(false);
-  }
+  const askAi = (ids: number[]) => ai.ask(quiz.questions.filter((item) => ids.includes(item.id)).slice(0, AI_BULK_LIMIT).map((item) => ({ key: String(item.id), form: drafts[String(item.id)] ?? formFrom(item) })));
 
   async function addFromBank(ids: number[]) {
     const result = await send<{ addedCount: number; questionId?: number }>("POST", { action: "add-from-bank", bankQuestionIds: ids });
@@ -216,6 +211,7 @@ export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQu
 
   const review = question?.reviewStatus === "needs_review";
   return <div className="editor">
+    <h1 className="sr-only">Soạn quiz {quiz.title}</h1>
     <button className="back-button" disabled={busy} onClick={() => { if (confirmDiscardUnsaved()) onBack(); }}>← Về khóa học</button>
     <header className="editor-head">
       <form className="editor-meta" onSubmit={(event) => { event.preventDefault(); void saveMeta(); }}>
@@ -247,13 +243,17 @@ export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQu
         </>}
         {picking && <div className="editor-bulk">
           <label><input type="checkbox" checked={allPicked} disabled={busy || !visible.length} onChange={() => setPicked((previous) => { const next = new Set(previous); for (const item of visible) { if (allPicked) next.delete(item.id); else next.add(item.id); } return next; })} /> Chọn {visible.length} câu đang hiện</label>
-          <div><button className="secondary" disabled={busy || !pickedReview.length} onClick={() => void approve(pickedReview)}>Xác nhận đúng ({pickedReview.length})</button><button className="danger-button" disabled={busy || !pickedIds.length} onClick={() => { setError(""); setDeleting(pickedIds); }}>Xóa ({pickedIds.length})</button></div>
+          <div><button className="secondary" disabled={busy || !pickedReview.length} onClick={() => void approve(pickedReview)}>Xác nhận đúng ({pickedReview.length})</button><button className="danger-button" disabled={busy || !pickedIds.length} onClick={() => { setError(""); setDeleting(pickedIds); }}>Xóa ({pickedIds.length})</button>
+            {canUseAi && (ai.running ? <button type="button" className="secondary" onClick={ai.stop}>Dừng nhờ AI</button>
+              : <button type="button" className="secondary" disabled={!pickedIds.length || pickedIds.length > AI_BULK_LIMIT} title={`Tối đa ${AI_BULK_LIMIT} câu mỗi lần`} onClick={() => void askAi(pickedIds)}>{pickedIds.length > AI_BULK_LIMIT ? `Nhờ AI: tối đa ${AI_BULK_LIMIT} câu` : `Nhờ AI gợi ý (${pickedIds.length})`}</button>)}</div>
+          {ai.note && <p className="form-error" role="alert">{ai.note}</p>}
         </div>}
         <ol ref={listRef}>
           {visible.map((item) => <li key={item.id}>
             {picking && <input type="checkbox" aria-label={`Chọn câu ${quiz.questions.indexOf(item) + 1}`} checked={picked.has(item.id)} disabled={busy} onChange={() => setPicked((previous) => { const next = new Set(previous); if (!next.delete(item.id)) next.add(item.id); return next; })} />}
             <button type="button" aria-current={question?.id === item.id ? "true" : undefined} disabled={busy} onClick={() => open(item.id)}>
               <b>{quiz.questions.indexOf(item) + 1}</b><span>{item.prompt}</span>
+              {aiTag(ai.states[String(item.id)]?.status)}
               {dirtyKeys.includes(String(item.id)) ? <i className="tag">Chưa lưu</i> : item.reviewStatus === "needs_review" && <i className="tag warning">{item.openReportCount ? "Bị báo sai" : "Xem lại"}</i>}
             </button>
           </li>)}
@@ -289,11 +289,17 @@ export default function QuizEditor({ quiz, chapters, shared, canUseAi, initialQu
           {form.options.length < 8 && <button type="button" className="text-button" onClick={() => edit({ options: [...form.options, ""] })}>＋ Thêm lựa chọn</button>}
         </fieldset>
 
+        {canUseAi && <AiSuggestion form={form} state={ai.states[key]} running={ai.running} onAsk={() => void ai.ask([{ key, form }])} onStop={ai.stop} onDismiss={() => ai.clear(key)}
+          onUse={(change) => { edit(change); ai.clear(key); onNotice("Đã điền gợi ý. Hãy kiểm tra rồi bấm Lưu."); }} />}
+
         <label>Giải thích <small>(không bắt buộc)</small><textarea rows={2} value={form.explanation} disabled={busy} onChange={(event) => edit({ explanation: event.target.value })} /></label>
         <label>Chương <small>(không bắt buộc)</small><input list="editor-chapters" maxLength={180} value={form.chapterTitle} disabled={busy} placeholder="Gõ tên mới hoặc chọn chương có sẵn" onChange={(event) => edit({ chapterTitle: event.target.value })} /><datalist id="editor-chapters">{chapters.map((chapter) => <option key={chapter.id} value={chapter.title} />)}</datalist></label>
 
+        {question && dirty && !!question.otherQuizCount && <div className="editor-scope">
+          <label className="switch-line"><input type="checkbox" role="switch" checked={onlyHere.has(question.id)} disabled={busy} onChange={(event) => { const checked = event.target.checked; setOnlyHere((previous) => { const next = new Set(previous); if (checked) next.add(question.id); else next.delete(question.id); return next; }); }} /><span>Chỉ sửa ở quiz này</span></label>
+          <small>{onlyHere.has(question.id) ? "Câu này sẽ tách thành một câu riêng trong ngân hàng. Bản cũ và các quiz khác giữ nguyên." : `Câu này còn nằm trong ${question.otherQuizCount} quiz khác. Lưu sẽ sửa câu trong ngân hàng; quiz khác có đáp án khác sẽ được nhắc xem lại.`}</small>
+        </div>}
         <div className="editor-extra">
-          {canUseAi && <button type="button" className="text-button" disabled={busy} onClick={() => void solve()}>{solving ? "AI đang giải…" : "✨ Nhờ AI gợi ý đáp án"}</button>}
           {question && <><button type="button" className="text-button" disabled={busy || position === 0} onClick={() => void move(-1)}>Chuyển lên</button><button type="button" className="text-button" disabled={busy || position === quiz.questions.length - 1} onClick={() => void move(1)}>Chuyển xuống</button><button type="button" className="text-button" disabled={busy || review} onClick={() => void duplicate()}>Nhân bản</button><button type="button" className="text-button danger" disabled={busy} onClick={() => { setError(""); setDeleting([question.id]); }}>Xóa câu</button></>}
         </div>
 

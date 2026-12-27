@@ -78,6 +78,8 @@ type WorkingQuestion = {
   chapterTitle: string;
   options: WorkingOption[];
   explicitAnswers: string[] | null;
+  /** Letters from an answer table elsewhere in the document. */
+  tableAnswers: string[] | null;
 };
 
 function ensureRuntimePolyfills() {
@@ -88,6 +90,29 @@ function ensureRuntimePolyfills() {
 const QUESTION_START = /^(?:(?:Câu(?:\s*hỏi)?|Question|Q)\s*[.:-]?\s*)?(\d+)\s*[:.)-]\s*(.*)$/iu;
 const EXPLANATION_START = /^(?:Giải\s*thích|Lời\s*giải|Explanation|Rationale|Solution)(?:\s*[:：–-]\s*(.*))?$/iu;
 const EXPLICIT_ANSWER = /^(?:Đáp\s*án(?:\s*đúng)?|ĐA|Correct\s*answers?|Answers?|Key)(?:\s*[:=\-]\s*|\s+)([A-H](?:(?:\s*[,;&/]\s*|\s+(?:và|and)\s+)[A-H])*)\b/iu;
+const TABLE_HEADING = /^(?:bảng\s+đáp\s*án|đáp\s*án|answer\s*keys?|answers)(?!\p{L})\s*[:：.–-]*\s*/iu;
+const TABLE_PAIR = /(?:(?:câu|Câu|CÂU)\s*)?(?<!\d)(\d{1,4})\s*[-–.:)=]?\s*([A-H](?:\s*[,&/]\s*[A-H](?![\p{L}])|[A-H])*)(?=[\s;,|.]|$)/gu;
+const TABLE_NUMBERS = /^(?:(?:câu(?:\s*hỏi)?|question|stt|q)(?!\p{L})\s*[:.]?\s*)?(\d{1,4}(?:[\s|]+\d{1,4})*)$/iu;
+const TABLE_LETTERS = /^(?:(?:[Đđ]áp\s*án|ĐÁP\s*ÁN|ĐA|Đ\/A|Answers?|Key)\s*[:.]?\s*)?([A-H]{1,8}(?:[\s|]+[A-H]{1,8})*)$/u;
+
+type TableRow = { pairs: { number: number; letters: string[] }[]; lineCount: number };
+
+/**
+ * One row of an answer table such as "1-B 2-AC 3.D", or numbers with the letters on the line below.
+ * Outside a table that already started, a heading or five pairs are needed: a matching question also contains "1-A 2-B".
+ */
+function readTableRow(lines: ParsedLine[], index: number, inTable: boolean): TableRow | null {
+  const text = lines[index]?.text ?? "", rest = text.replace(TABLE_HEADING, ""), headed = rest !== text;
+  const least = inTable ? 1 : headed ? 2 : 5;
+  const ascending = <T,>(values: T[]) => values.every((value, position) => !position || values[position - 1] < value);
+  const accept = (pairs: TableRow["pairs"], lineCount: number) => pairs.length >= least && ascending(pairs.map((pair) => pair.number)) && pairs.every((pair) => ascending(pair.letters)) ? { pairs, lineCount } : null;
+  const pairs = [...rest.matchAll(TABLE_PAIR)].map((match) => ({ number: Number(match[1]), letters: match[2].match(/[A-H]/g)! }));
+  if (pairs.length && !rest.replace(TABLE_PAIR, "").replace(/[\s;,|.]/g, "")) return accept(pairs, 1);
+  const numbers = rest.match(TABLE_NUMBERS)?.[1].split(/[\s|]+/).map(Number), letters = lines[index + 1]?.text.match(TABLE_LETTERS)?.[1].split(/[\s|]+/);
+  if (numbers && letters && numbers.length === letters.length) return accept(numbers.map((number, position) => ({ number, letters: [...letters[position]] })), 2);
+  // The heading alone, when the table itself starts right below it.
+  return headed && text.length <= 80 && (readTableRow(lines, index + 1, true) || readTableRow(lines, index + 2, true)) ? { pairs: [], lineCount: 1 } : null;
+}
 
 function cleanText(value: string) {
   return value
@@ -220,8 +245,7 @@ function isSectionHeading(text: string) {
   return /^(?:Chương|Phần|Mục\s+lục|[IVXLC]+\s*[-–.]|\d+(?:\.\d+)*\s*[.)-]\s+[\p{Lu}Đ])/iu.test(text);
 }
 
-function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion | null {
-  if (!question) return null;
+function finalizeQuestion(question: WorkingQuestion, usualOptionCount: number): ParsedQuizQuestion {
   const warnings: string[] = [];
   const originalOptions = question.options.map((option) => ({ ...option }));
   const boldCandidates = originalOptions
@@ -231,9 +255,8 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
     }))
     .filter((candidate) => candidate.ratio >= 0.62)
     .map((candidate) => candidate.index);
-  const explicitIndices = question.explicitAnswers
-    ? originalOptions.flatMap((option, index) => question.explicitAnswers!.includes(option.label) ? [index] : [])
-    : [];
+  const answers = question.explicitAnswers ?? question.tableAnswers;
+  const explicitIndices = originalOptions.flatMap((option, index) => answers?.includes(option.label) ? [index] : []);
   
   let correctIndices: number[] = [];
   if (explicitIndices.length) {
@@ -244,11 +267,12 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
 
   const prompt = cleanText(question.prompt);
   if (correctIndices.length > 1) warnings.push("Có nhiều lựa chọn được đánh dấu đúng; hãy xác nhận đây là câu nhiều đáp án.");
-  if (question.explicitAnswers && explicitIndices.length !== question.explicitAnswers.length) warnings.push("Ký hiệu đáp án không khớp các lựa chọn.");
+  if (answers && explicitIndices.length !== answers.length) warnings.push("Ký hiệu đáp án không khớp các lựa chọn.");
   if (explicitIndices.length && boldCandidates.length && [...explicitIndices].sort().join() !== [...boldCandidates].sort().join()) warnings.push("Đáp án ghi rõ và định dạng in đậm không trùng nhau.");
+  if (question.explicitAnswers && question.tableAnswers && [...question.explicitAnswers].sort().join() !== question.tableAnswers.join()) warnings.push("Đáp án ghi ở câu và trong bảng đáp án không trùng nhau.");
   if (!prompt) warnings.push("Chưa nhận diện được nội dung câu hỏi; hãy dò lại từ tài liệu.");
   if (originalOptions.length < 2) warnings.push(`Chỉ nhận diện ${originalOptions.length} lựa chọn; hãy bổ sung đáp án.`);
-  else if (originalOptions.length !== 4) warnings.push(`Nhận diện ${originalOptions.length} lựa chọn thay vì 4.`);
+  else if (originalOptions.length !== usualOptionCount) warnings.push(`Nhận diện ${originalOptions.length} lựa chọn thay vì ${usualOptionCount}.`);
   if (originalOptions.some((option) => !cleanText(option.content))) warnings.push("Có lựa chọn chưa nhận diện được nội dung.");
   if (correctIndices.length === 0) {
     warnings.push("Chưa xác định được đáp án đúng.");
@@ -268,12 +292,12 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
     ? 0.1
     : correctIndices.length === 0
     ? 0.5
-    : originalOptions.length === 4 ? 0.99 : 0.9;
+    : originalOptions.length === usualOptionCount ? 0.99 : 0.9;
   return {
     prompt: prompt || `[Cần bổ sung nội dung câu ${question.sourceNumber ?? "chưa rõ"}]`,
     explanation: question.explanationLines.join("\n").trim(),
     extractionSource: "parser",
-    answerEvidence: correctIndices.length ? `${explicitIndices.length ? "Đáp án ghi trong tài liệu" : "Lựa chọn in đậm"}: ${correctIndices.map((index) => originalOptions[index].label).join(", ")}` : "",
+    answerEvidence: correctIndices.length ? `${explicitIndices.length ? question.explicitAnswers ? "Đáp án ghi trong tài liệu" : "Bảng đáp án trong tài liệu" : "Lựa chọn in đậm"}: ${correctIndices.map((index) => originalOptions[index].label).join(", ")}` : "",
     options,
     correctIndices,
     sourcePage: question.sourcePage,
@@ -286,7 +310,11 @@ function finalizeQuestion(question: WorkingQuestion | null): ParsedQuizQuestion 
 }
 
 function parseLines(lines: ParsedLine[]) {
-  const questions: ParsedQuizQuestion[] = [];
+  const questions: WorkingQuestion[] = [];
+  // Rows of the answer table being read. They belong to the questions since the previous table.
+  let table: { number: number; letters: string[]; chapter: string | null }[] = [];
+  let tableChapter: string | null = null;
+  let inTable = false, tableFrom = 0, nextLine = 0;
   let current: WorkingQuestion | null = null;
   let currentOption: WorkingOption | null = null;
   let readingExplanation = false;
@@ -294,20 +322,40 @@ function parseLines(lines: ParsedLine[]) {
   let pendingChapterTitle = false;
 
   function finishCurrent() {
-    const parsed = finalizeQuestion(current);
-    if (parsed) questions.push(parsed);
+    if (current) questions.push(current);
     current = null;
     currentOption = null;
     readingExplanation = false;
   }
 
+  /** Match by printed number. When numbers restart per chapter, the chapter named in the table decides; anything unclear stays unanswered. */
+  function applyTable() {
+    const scope = questions.slice(tableFrom), chapterName = (title: string | null) => title?.split(":")[0].toLocaleLowerCase("vi");
+    for (const question of scope) {
+      const repeated = scope.filter((other) => other.sourceNumber === question.sourceNumber).length > 1;
+      const rows = table.filter((row) => row.number === question.sourceNumber && (!repeated || chapterName(row.chapter) === chapterName(question.chapterTitle)));
+      const ambiguous = repeated && scope.filter((other) => other.sourceNumber === question.sourceNumber && other.chapterTitle === question.chapterTitle).length > 1;
+      if (!ambiguous && new Set(rows.map((row) => row.letters.join())).size === 1) question.tableAnswers = rows[0].letters;
+    }
+    table = []; tableChapter = null; inTable = false; tableFrom = questions.length;
+  }
+
   for (const [lineIndex, line] of lines.entries()) {
+    if (lineIndex < nextLine) continue;
     const chapterMatch = line.text.match(/^(?:chương|chapter)\s+([IVXLC\d]+)\s*[:.\-–]?\s*(.*)$/iu);
     if (chapterMatch) {
       finishCurrent();
       const suffix = cleanText(chapterMatch[2] ?? "");
       currentChapter = cleanText(`Chương ${chapterMatch[1].toUpperCase()}${suffix ? `: ${suffix}` : ""}`);
       pendingChapterTitle = !suffix;
+      if (inTable) tableChapter = currentChapter;
+      continue;
+    }
+    const row = readTableRow(lines, lineIndex, inTable);
+    if (row) {
+      finishCurrent();
+      inTable = true; pendingChapterTitle = false; nextLine = lineIndex + row.lineCount;
+      table.push(...row.pairs.map((pair) => ({ ...pair, chapter: tableChapter })));
       continue;
     }
     const questionMatch = line.text.match(QUESTION_START);
@@ -321,6 +369,7 @@ function parseLines(lines: ParsedLine[]) {
     const nearbyOptions = candidateLines.some((next) => /^[A-H]\s*[.)]\s+/iu.test(next.text));
     if (questionMatch && (!numberedOnly || /^\d+\s*[.)]\s+\S/u.test(line.text) && nearbyOptions)) {
       finishCurrent();
+      if (inTable) applyTable();
       pendingChapterTitle = false;
       current = {
         prompt: questionMatch[2] ?? "",
@@ -330,6 +379,7 @@ function parseLines(lines: ParsedLine[]) {
         chapterTitle: currentChapter,
         options: [],
         explicitAnswers: null,
+        tableAnswers: null,
       };
       continue;
     }
@@ -388,7 +438,12 @@ function parseLines(lines: ParsedLine[]) {
   }
 
   finishCurrent();
-  return questions;
+  applyTable();
+  // Four choices are normal, unless most questions of this document clearly have another number.
+  const counts = new Map<number, number>();
+  for (const question of questions) counts.set(question.options.length, (counts.get(question.options.length) ?? 0) + 1);
+  const common = [...counts].find(([count, total]) => count >= 2 && questions.length >= 5 && total > questions.length / 2);
+  return questions.map((question) => finalizeQuestion(question, common?.[0] ?? 4));
 }
 
 export function parseQuizLineFixtures(lines: Array<{ text: string; page?: number; boldRatio?: number }>) {

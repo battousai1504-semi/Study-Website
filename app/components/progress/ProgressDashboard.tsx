@@ -9,7 +9,7 @@ export default function ProgressDashboard({ progress, error, onRetry, onOpenQuiz
   progress: ProgressData | null; error: string; onRetry: () => void;
   onOpenQuiz: (quizId: number) => void; onContinue: (work: UnfinishedWork) => void; onRetryWrong: (courseId: number) => void;
 }) {
-  if (!progress) return <><PageHeading title="Tiến độ" />{error ? <p className="form-error" role="alert">{error} <button type="button" onClick={onRetry}>Thử lại</button></p> : <p role="status">Đang tải…</p>}</>;
+  if (!progress?.history || !progress.chapterStats) return <><PageHeading title="Tiến độ" />{error ? <p className="form-error" role="alert">{error} <button type="button" onClick={onRetry}>Thử lại</button></p> : <p role="status">Đang tải…</p>}</>;
   const { summary } = progress;
   if (!summary.attemptCount && !progress.unfinished.length) return <><PageHeading title="Tiến độ" /><Empty title="Chưa có kết quả nào" copy="Làm và nộp một quiz để thấy điểm, câu sai và chương cần ôn." /></>;
   const wrongIn = (courseId: number) => progress.wrongQuestions.filter((question) => question.courseId === courseId);

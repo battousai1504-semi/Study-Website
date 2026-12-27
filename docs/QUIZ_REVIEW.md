@@ -12,13 +12,17 @@ Duyệt cập nhật cả câu trong quiz và mục ngân hàng liên kết. Bad
 
 ## Giải bằng AI
 
-Nút **Giải bằng AI** lấy đúng nội dung và lựa chọn hiện đang nhập. AI chỉ điền đề xuất đáp án và giải thích vào form; không tự lưu, duyệt hoặc xuất bản. Cần kiểm tra lại công thức, điều kiện và đáp án rồi nhấn Lưu.
+Nút **Nhờ AI gợi ý đáp án** nằm ngay dưới các lựa chọn và gửi đúng nội dung đang nhập. Trong lúc chờ có đồng hồ đếm giây và nút **Dừng**; vẫn sửa được câu này hoặc sang câu khác.
 
-Dùng chung khóa và model với phần đọc PDF: chỉ cần `ANTHROPIC_API_KEY` hoặc `GEMINI_API_KEY`; xem [PDF_IMPORT.md](PDF_IMPORT.md#cấu-hình). Khác biệt là khi giải, AI được đặt mức suy nghĩ cao và có tối đa 100 giây.
+Kết quả hiện thành một khung gợi ý, nêu đáp án AI chọn giống hay khác đáp án đang có. AI không tự sửa gì: người soạn chọn **Dùng đáp án và giải thích**, **Chỉ lấy đáp án**, **Chỉ lấy giải thích** hoặc **Bỏ qua**, kiểm tra lại rồi nhấn Lưu. Nếu câu hỏi đã đổi sau khi hỏi, gợi ý cũ không còn dùng được.
+
+Hỏi nhiều câu một lần: **Chọn nhiều** → tick tối đa 20 câu → **Nhờ AI gợi ý**. Các câu được hỏi lần lượt, câu nào xong có nhãn "Có gợi ý AI". Hết hạn mức, sai khóa hoặc mất mạng thì dừng và báo còn bao nhiêu câu.
+
+Dùng chung khóa và model với phần đọc PDF: chỉ cần `ANTHROPIC_API_KEY` hoặc `GEMINI_API_KEY`; xem [PDF_IMPORT.md](PDF_IMPORT.md#cấu-hình). Khác biệt là khi giải, AI được đặt mức suy nghĩ cao và có tối đa 60 giây.
 
 AI tự giải trước rồi mới so với các lựa chọn, giải thích cả lý do lựa chọn dễ nhầm bị sai, và gọi lựa chọn theo nội dung thay vì chữ cái vì thứ tự được xáo khi ôn tập.
 
-Khi dịch vụ quá tải, web tự thử lại: Claude một lần, Gemini ba lần cách nhau 1, 2 và 4 giây (gói miễn phí hay bị 503). Lỗi khóa hoặc hết hạn mức không được thử lại. Nếu bộ lọc an toàn của Claude từ chối nhầm một câu, máy chủ của Anthropic tự chuyển câu đó sang một model Claude khác (`fallbacks: "default"`, không áp dụng cho Haiku).
+Gói miễn phí của Gemini có lúc báo quá tải (503), có lúc im lặng không trả lời. Vì vậy, khi model chính lỗi hoặc im lặng quá 10 giây, web hỏi thêm `gemini-3.5-flash-lite`, rồi `gemini-3.1-flash-lite`; câu trả lời tốt đầu tiên được dùng và các lượt còn lại bị hủy. Tên model đã trả lời hiện trong khung gợi ý. Khi đọc PDF, web đợi 45 giây trước khi hỏi model dự phòng. Claude không có model dự phòng và được thử lại một lần. Sai khóa thì báo lỗi ngay. Nếu bộ lọc an toàn của Claude từ chối nhầm một câu, máy chủ của Anthropic tự chuyển câu đó sang một model Claude khác (`fallbacks: "default"`, không áp dụng cho Haiku).
 
 Đầu ra JSON phải có chỉ số nguyên nằm trong phạm vi lựa chọn và giải thích dạng văn bản. Nếu AI báo thiếu hình/công thức/dữ kiện thì hiển thị phần cần bổ sung; không tự chọn đáp án. Khi lỗi, đáp án/giải thích đang có trên form được giữ nguyên. Nếu PDF đã bị đọc sai ký hiệu, đối chiếu PDF và sửa đề trước khi giải.
 

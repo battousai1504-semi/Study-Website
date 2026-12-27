@@ -1,4 +1,5 @@
 import { databaseQuotaResponse } from "@/lib/database-errors";
+import { readBody } from "@/lib/admin-workflows";
 import { requireAdmin } from "@/db/authz";
 
 export async function GET(request: Request) {
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { db } = await requireAdmin(request);
-    const body = await request.json() as { 
+    const body = await readBody(request, 300_000) as { 
       courseId?: number; 
       flashcards?: Array<{ front: string; back: string }>;
       action?: "delete" | "status" | "edit" | "reorder" | "create";

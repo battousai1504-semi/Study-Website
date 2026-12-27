@@ -24,15 +24,16 @@ export type WrongQuestion = {
  * copy correctly also clears the original.
  */
 export async function findWrongQuestions(db: D1DatabaseLike, userId: string, courseId?: number) {
-  const key = "q.course_id, cq.bank_question_id, CASE WHEN cq.bank_question_id IS NULL THEN TRIM(cq.prompt) END";
+  // Grouped, not ranked with window functions: D1 also counts the rows of temporary tables, which tripled the cost.
+  // SQLite takes isCorrect and answeredAt from the row that holds MAX(), i.e. the latest answer.
   const rows = await db.prepare(`
     WITH answered AS (
-      SELECT q.course_id AS courseId, cq.bank_question_id AS bankId, TRIM(cq.prompt) AS prompt, r.is_correct AS isCorrect, a.submitted_at AS answeredAt,
-        SUM(CASE WHEN r.is_correct = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY ${key}) AS wrongCount,
-        ROW_NUMBER() OVER (PARTITION BY ${key} ORDER BY a.submitted_at DESC, r.id DESC) AS recency
+      SELECT q.course_id AS courseId, cq.bank_question_id AS bankId, CASE WHEN cq.bank_question_id IS NULL THEN TRIM(cq.prompt) END AS prompt,
+        r.is_correct AS isCorrect, a.submitted_at AS answeredAt, SUM(r.is_correct = 0) AS wrongCount, MAX(a.submitted_at || printf(' %012d', r.id)) AS latest
       FROM course_quiz_attempts a JOIN course_quiz_responses r ON r.attempt_id = a.id
       JOIN course_questions cq ON cq.id = r.question_id JOIN course_quizzes q ON q.id = a.quiz_id
       WHERE a.user_id = ? ${courseId === undefined ? "" : "AND q.course_id = ?"}
+      GROUP BY 1, 2, 3 HAVING isCorrect = 0
     ), own AS (
       SELECT q.course_id AS courseId, TRIM(s.prompt) AS prompt, MIN(s.id) AS questionId
       FROM course_questions s JOIN course_quizzes q ON q.id = s.quiz_id JOIN courses c ON c.id = q.course_id
@@ -48,7 +49,7 @@ export async function findWrongQuestions(db: D1DatabaseLike, userId: string, cou
     LEFT JOIN own ON l.bankId IS NULL AND own.courseId = l.courseId AND own.prompt = l.prompt
     LEFT JOIN course_questions s ON s.id = own.questionId
     LEFT JOIN chapters ch ON ch.id = COALESCE(b.chapter_id, s.chapter_id)
-    WHERE l.recency = 1 AND l.isCorrect = 0 AND ${COURSE_VISIBLE}
+    WHERE ${COURSE_VISIBLE}
       AND (s.id IS NOT NULL OR (b.id IS NOT NULL AND ${PRACTICE_BANK_ITEM}))
     ORDER BY l.answeredAt DESC, b.id, s.id
   `).bind(userId, ...(courseId === undefined ? [] : [courseId]), ...quizVisibleArgs(userId), ...courseVisibleArgs(userId), userId).all<WrongQuestion>();

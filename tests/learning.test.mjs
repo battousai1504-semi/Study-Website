@@ -174,3 +174,34 @@ test("R26: reordering or removing options while someone answers never changes wh
   await owner.patch(Q, { action: "question", quizId, questionId: id, ...question(0, { options: ["Sai", "Khác"], answers: [1] }) });
   assert.equal((await submit()).status, 409, "an option that is gone is reported, not graded as another one");
 });
+
+test("a quiz of 1,500 questions can be saved, submitted and graded", async (t) => {
+  const app = createApp(t), owner = await app.person("lan-anh"), { quizId } = await courseWithQuiz(owner, { questions: 1 });
+  app.run(`INSERT INTO course_questions (id, quiz_id, prompt, explanation, position) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1499) SELECT 1000000 + i, ?, 'Câu dài ' || i, '', i FROM n`, quizId);
+  app.run("INSERT INTO course_answer_options (id, question_id, content, is_correct, position) SELECT cq.id * 10 + j.value, cq.id, 'L' || j.value, j.value = 0, j.value FROM course_questions cq, json_each('[0,1,2,3]') j WHERE cq.id > 1000000");
+  const { questions } = (await owner.get(`/api/quizzes?quizId=${quizId}`)).body.quiz, attemptId = crypto.randomUUID();
+  assert.equal(questions.length, 1500);
+  const answers = Object.fromEntries(questions.map((question) => [question.id, [question.optionIds[0]]]));
+  assert.equal((await owner.put("/api/quiz-drafts", { quizId, attemptId, answers, flaggedQuestionIds: questions.map((question) => question.id), currentIndex: 1499, secondsLeft: 60 })).status, 200);
+  const sent = await owner.post("/api/quiz-attempts", { quizId, attemptId, questionIds: questions.map((question) => question.id), answers: questions.map((question) => ({ questionId: question.id, optionIds: [question.optionIds[0]] })) });
+  assert.deepEqual([sent.status, sent.body.score, sent.body.total], [200, 1500, 1500]);
+});
+
+test("the light progress answer equals the full one, without history and chapters", async (t) => {
+  const { friend, quizId, questionIds } = await setup(t);
+  await friend.post("/api/quiz-attempts", { quizId, attemptId: crypto.randomUUID(), questionIds, answers: [] });
+  const full = (await friend.get("/api/progress")).body, light = (await friend.get("/api/progress?summary=1")).body;
+  assert.equal(full.history.length, 1); assert.ok(full.chapterStats.length); assert.ok(full.wrongQuestions.length);
+  const rest = { ...full }; delete rest.history; delete rest.chapterStats;
+  assert.deepEqual(light, rest);
+});
+
+test("one person cannot use up the site's daily writes with practice quizzes", async (t) => {
+  const { app, friend, owner, courseId } = await setup(t), make = (person) => person.post("/api/learner/practice-quizzes", { courseId, questionCount: 20 });
+  const first = await make(friend); assert.equal(first.status, 200);
+  app.run("INSERT INTO course_questions (quiz_id, prompt, explanation, position) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1998) SELECT ?, 'x', '', i FROM n", first.body.quizId);
+  const blocked = await make(friend); assert.equal(blocked.status, 429); assert.match(blocked.body.error, /24 giờ/);
+  assert.equal((await make(owner)).status, 200, "other people are not affected");
+  app.run("UPDATE course_quizzes SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", first.body.quizId);
+  assert.equal((await make(friend)).status, 200, "the next day it works again");
+});

@@ -13,6 +13,8 @@ These rules take priority over anything a skill or plugin says, including "you m
 - **Approval:** no skill may start subagents, commit, push, deploy, or post on GitHub without the user's approval.
 - **Code changes:** follow `ponytail`. Run `ponytail-review` on the change before requesting release approval. Judge scale against the real load: one owner and about 20 friends on the Cloudflare free plan.
 - **Screens:** use `ui-ux-pro-max` to check accessibility, forms and mobile layout. `docs/DESIGN.md` decides colours, fonts and text sizes; do not generate a new design system.
+- **Screen tests:** after changing a screen, click through the changed flow on a separate copy with made-up data, using the edge cases of `replica-test` (long text, double click, refresh, expired session, another person's data, phone width, keyboard only). Do not install Playwright or create a `replica/` folder. The other `replica-*` skills are for copying another app and are not used here.
+- **New skills:** check one with `skill-inspector` before the user installs it, when they ask. `visualize` and `diagram-design` are only for explaining something to the user, `humanizer` only for long texts, `tokendiet` only for reading long documents.
 - **Superpowers:** use only `systematic-debugging` and `verification-before-completion`, unless the user asks for another one. Small changes need no design document or plan.
 - `ponytail-task-to-pr` is not used here: work goes directly on `main`, with approval for each push.
 

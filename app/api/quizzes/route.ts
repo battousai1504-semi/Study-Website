@@ -61,6 +61,11 @@ export async function GET(request: Request) {
     if (!edit && !shown.length) {
       return json({ error: quiz.isOwner ? "Quiz chưa có câu nào dùng được. Mở phần soạn quiz để hoàn thiện câu hỏi trước." : "Quiz này chưa có câu hỏi sẵn sàng. Hãy quay lại sau.", code: "QUIZ_NOT_READY" }, 409);
     }
+    const others = !edit ? [] : (await db.prepare(`SELECT cq.id, COUNT(DISTINCT other.quiz_id) AS total FROM course_questions cq
+      JOIN course_questions other ON other.bank_question_id = cq.bank_question_id AND other.quiz_id != cq.quiz_id
+      JOIN course_quizzes oq ON oq.id = other.quiz_id AND oq.kind != 'practice' AND oq.is_archived = 0
+      WHERE cq.quiz_id = ? GROUP BY cq.id`).bind(quizId).all<{ id: number; total: number }>()).results;
+    const otherQuizzes = new Map(others.map((row) => [row.id, row.total]));
     const { isOwner, ...rest } = quiz;
     return json({ quiz: {
       ...rest, isOwner: Boolean(isOwner), questionCount: shown.length, skippedCount: all.length - shown.length,
@@ -73,7 +78,7 @@ export async function GET(request: Request) {
           ...(edit || mode === "study" ? { answers } : {}),
           ...(edit ? {
             sourcePage: question.sourcePage, sourceDocumentId: question.sourceDocumentId, sourceNumber: question.sourceNumber,
-            confidence: question.confidence, bankQuestionId: question.bankQuestionId,
+            confidence: question.confidence, bankQuestionId: question.bankQuestionId, otherQuizCount: otherQuizzes.get(question.id) ?? 0,
             reviewStatus: question.openReportCount ? "needs_review" : question.reviewStatus,
             warnings: parseWarnings(question.warnings),
           } : {}),

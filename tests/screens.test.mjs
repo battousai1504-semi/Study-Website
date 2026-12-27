@@ -50,6 +50,27 @@ test("home shows what is left to do and to study, and guides an empty account", 
   assert.ok(empty.includes("Tạo khóa học")); assert.ok(!empty.includes("Việc cần làm"));
 });
 
+test("an AI suggestion says how it differs and is only offered for the text it was asked about", () => {
+  const form = { prompt: "1 + 1 = ?", options: ["", "2", "3"], answers: [2], explanation: "", chapterTitle: "" };
+  const asked = JSON.stringify({ prompt: "1 + 1 = ?", options: ["2", "3"] }), reply = { correctIndices: [0], explanation: "Một cộng một bằng hai.", model: "m" };
+  const show = (props) => render("app/ai-suggestion.tsx", { form, running: false, onAsk: noop, onStop: noop, onUse: noop, onDismiss: noop, ...props }).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const differs = show({ state: { status: "done", asked, reply } });
+  assert.match(differs, /AI chọn B , khác đáp án đang chọn \(C\)/); assert.match(differs, /Dùng đáp án và giải thích/);
+  const agrees = show({ form: { ...form, answers: [1] }, state: { status: "done", asked, reply } });
+  assert.match(agrees, /AI chọn B , giống/); assert.doesNotMatch(agrees, /Dùng đáp án/); assert.match(agrees, /Chỉ lấy giải thích/);
+  assert.match(show({ form: { ...form, answers: [] }, state: { status: "done", asked, reply } }), /chưa có đáp án/);
+  const stale = show({ form: { ...form, prompt: "1 + 2 = ?" }, state: { status: "done", asked, reply } });
+  assert.match(stale, /Nhờ AI lại/); assert.doesNotMatch(stale, /AI chọn/);
+  assert.match(show({ state: { status: "error", asked, message: "AI đang quá tải." } }), /AI đang quá tải.*Thử lại/);
+  assert.match(show({ state: { status: "solving", asked } }), /AI đang giải.*Dừng/);
+});
+
+test("each page has one main area, and icon-only buttons say what they do", async () => {
+  const topbar = render("app/components/layout/Topbar.tsx", { theme: "dark", onTheme: noop, onSearch: noop });
+  assert.match(topbar, /<button[^>]*search-button[^>]*aria-label="Tìm kiếm"/, "the word is hidden on phones");
+  for (const file of ["QuizPlayer", "QuizStudyPlayer"]) assert.doesNotMatch(await readFile(new URL(`../app/components/quiz/${file}.tsx`, import.meta.url), "utf8"), /<main/, `${file} is shown inside the page's own <main>`);
+});
+
 test("the screens use one vocabulary: no Admin/Learner labels, and text sizes come from the shared scale", async () => {
   const files = (await readdir(new URL("../app/", import.meta.url), { recursive: true })).filter((file) => /\.(tsx|css)$/.test(file) && !file.includes("flashcard"));
   for (const file of files) {

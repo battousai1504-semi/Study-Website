@@ -12,7 +12,7 @@
     "build": "vinext build",
     "prestart": "npm run prepare:local-db",
     "start": "node scripts/start-local.mjs",
-    "test": "npm run db:audit && npm run build && node --test tests/accounts.test.mjs tests/client-logic.test.mjs tests/database-audit.test.mjs tests/learning-regressions.test.mjs tests/learning.test.mjs tests/legacy-proxy.test.mjs tests/migration.test.mjs tests/pdf-parser.test.mjs tests/question-bank.test.mjs tests/quiz-ai.test.mjs tests/quiz-editing.test.mjs tests/quiz-import.test.mjs tests/quiz-study.test.mjs tests/rendered-html.test.mjs tests/reports.test.mjs tests/screens.test.mjs tests/sharing.test.mjs tests/study-persistence.test.mjs tests/unsaved-guard.test.mjs",
+    "test": "npm run db:audit && npm run build && node --test tests/*.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "db:audit": "node scripts/audit-database.mjs",

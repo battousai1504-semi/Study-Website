@@ -9,14 +9,14 @@ const refuse = (message: string, status = 400) => denied(message, status);
 
 // Capture only reports that exist when this review begins. Revision checks keep
 // a concurrent reopen/new report pending instead of silently acknowledging it.
-async function reportResolution(db: Database, quizId: number, questionIds: number[], userId: string, now: string) {
+async function reportResolution(db: Database, quizId: number, questionIds: number[], userId: string, now: string, thisQuizOnly = false) {
   const ids = JSON.stringify(questionIds);
   const reports = await db.prepare(`SELECT r.id, r.revision FROM course_question_reports r INDEXED BY idx_question_reports_question_user
     WHERE r.status = 'open' AND r.question_id IN
       (SELECT id FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?)))
     UNION SELECT r.id, r.revision FROM course_question_reports r INDEXED BY idx_question_reports_bank_status
     WHERE r.status = 'open' AND r.bank_question_id IN
-      (SELECT bank_question_id FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?)))
+      (SELECT bank_question_id FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?))${thisQuizOnly ? " AND 0" : ""})
   `).bind(quizId, ids, quizId, ids).all<{ id: string; revision: number }>();
   return db.prepare(`UPDATE course_question_reports SET status = 'resolved', resolution_note = 'Chủ khóa đã xem lại câu hỏi.',
     resolved_by = ?, revision = revision + 1, updated_at = ?
@@ -242,7 +242,7 @@ export async function PATCH(request: Request) {
     const content = readQuestion(body), chapterId = await resolveChapter(db, quiz.courseId, body);
     const [before, resolveReports, attempted] = await Promise.all([
       db.prepare("SELECT id, content, is_correct AS isCorrect FROM course_answer_options WHERE question_id = ? ORDER BY position, id").bind(current.id).all<{ id: number; content: string; isCorrect: number }>(),
-      reportResolution(db, quizId, [current.id], user.id, now),
+      reportResolution(db, quizId, [current.id], user.id, now, body.onlyThisQuiz === true),
       db.prepare("SELECT 1 AS found FROM course_quiz_responses WHERE question_id = ? LIMIT 1").bind(current.id).first(),
     ]);
     const key = (options: { content: string; isCorrect: unknown }[]) => JSON.stringify(options.filter((option) => option.isCorrect).map((option) => option.content.trim()).sort());
@@ -254,7 +254,9 @@ export async function PATCH(request: Request) {
     for (const row of rows) row.id ??= take(() => true);
     const removed = JSON.stringify(free.map((option) => option.id)), kept = JSON.stringify(rows.map((row, position) => ({ ...row, position })));
 
-    let bankQuestionId = current.bankQuestionId;
+    // "Chỉ sửa ở quiz này": the question gets its own bank item, so the shared one and the other quizzes stay as they are.
+    const shared = body.onlyThisQuiz === true ? null : current.bankQuestionId;
+    let bankQuestionId = shared;
     if (!bankQuestionId) {
       bankQuestionId = (await db.prepare(`INSERT INTO question_bank_items (course_id, chapter_id, prompt, explanation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`)
         .bind(quiz.courseId, chapterId, content.prompt, content.explanation, now, now).first<{ id: number }>())!.id;
@@ -280,7 +282,7 @@ export async function PATCH(request: Request) {
         db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, quizId),
       ]);
     } catch (error) {
-      if (!current.bankQuestionId) await db.prepare("DELETE FROM question_bank_items WHERE id = ?").bind(bankQuestionId).run().catch(() => undefined);
+      if (!shared) await db.prepare("DELETE FROM question_bank_items WHERE id = ?").bind(bankQuestionId).run().catch(() => undefined);
       throw error;
     }
     return json({ ok: true, questionId: current.id, corrected: Boolean(correctedAt) });

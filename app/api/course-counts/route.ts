@@ -12,9 +12,10 @@ export async function GET(request: Request) {
         FROM course_quizzes q JOIN courses c ON c.id = q.course_id LEFT JOIN course_questions cq ON cq.quiz_id = q.id
         WHERE q.course_id = ? AND ${QUIZ_VISIBLE} GROUP BY q.id`)
         .bind(course.id, ...quizVisibleArgs(user.id)).all<{ id: number; questionCount: number; readyCount: number }>(),
-      course.isOwner ? db.prepare(`SELECT COUNT(*) AS total FROM question_bank_items b
-        WHERE b.course_id = ? AND NOT EXISTS (SELECT 1 FROM question_bank_archives a WHERE a.bank_question_id = b.id)`).bind(course.id).first<{ total: number }>() : null,
+      course.isOwner ? db.prepare(`SELECT COALESCE(b.chapter_id, 0) AS chapterId, COUNT(*) AS total FROM question_bank_items b
+        WHERE b.course_id = ? AND NOT EXISTS (SELECT 1 FROM question_bank_archives a WHERE a.bank_question_id = b.id) GROUP BY b.chapter_id`).bind(course.id).all<{ chapterId: number; total: number }>() : null,
     ]);
-    return json({ courseId: course.id, bankQuestionCount: bank?.total ?? 0, quizzes: Object.fromEntries(quizzes.results.map(({ id, ...counts }) => [id, counts])) });
+    const chapters = bank?.results ?? [];
+    return json({ courseId: course.id, bankQuestionCount: chapters.reduce((sum, chapter) => sum + chapter.total, 0), chapters: Object.fromEntries(chapters.map((chapter) => [chapter.chapterId, chapter.total])), quizzes: Object.fromEntries(quizzes.results.map(({ id, ...counts }) => [id, counts])) });
   } catch (error) { return failure(error, "Không thể đếm số câu hỏi."); }
 }

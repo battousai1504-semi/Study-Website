@@ -160,3 +160,41 @@ test("quiz title and time limit are saved together and bounded", async (t) => {
   assert.equal((await owner.patch(Q, { action: "meta", quizId, title: " " })).status, 400);
   assert.equal((await owner.patch(Q, { action: "xóa hết", quizId })).status, 400);
 });
+
+test("R42: an edit can stay in one quiz, leaving the bank and the other quizzes alone", async (t) => {
+  const app = createApp(t), owner = await app.person("lan-anh"), { courseId, quizId, questionIds: [id] } = await courseWithQuiz(owner, { questions: 1 });
+  const { body: { quizId: copy } } = await owner.post("/api/library/quizzes", { action: "duplicate-quiz", quizId });
+  const open = async (quiz) => (await owner.get(`/api/quizzes?quizId=${quiz}&mode=edit`)).body.quiz.questions[0], before = await open(quizId);
+  assert.equal(before.otherQuizCount, 1);
+  const save = (extra) => owner.patch("/api/library/quizzes", { action: "question", quizId, questionId: id, ...question(0, { answers: [1], ...extra }) });
+  assert.equal((await save({ prompt: "Chỉ ở đây", onlyThisQuiz: true })).status, 200);
+  const here = await open(quizId), there = await open(copy);
+  assert.deepEqual([here.prompt, here.answers, here.otherQuizCount], ["Chỉ ở đây", [1], 0]); assert.notEqual(here.bankQuestionId, before.bankQuestionId);
+  assert.deepEqual([there.prompt, there.answers, there.reviewStatus, there.bankQuestionId], ["Câu 1", [0], "ready", before.bankQuestionId]);
+  assert.equal(app.value("SELECT prompt FROM question_bank_items WHERE id = ?", before.bankQuestionId), "Câu 1");
+  assert.equal(app.value("SELECT COUNT(*) FROM question_bank_items WHERE course_id = ?", courseId), 2);
+  assert.equal((await owner.patch("/api/library/quizzes", { action: "question", quizId: copy, questionId: there.id, ...question(0, { answers: [2] }) })).status, 200);
+  assert.equal((await open(quizId)).reviewStatus, "ready", "the separated question is no longer compared");
+});
+
+test("R12: the owner adds, renames, orders and deletes chapters without losing a question", async (t) => {
+  const app = createApp(t), owner = await app.person("lan-anh"), friend = await app.person("ban-a"), C = "/api/library/content";
+  const { courseId, quizId } = await courseWithQuiz(owner, { sharing: "everyone" });
+  const chapters = async () => (await owner.get("/api/bootstrap")).body.courses[0].chapters, titles = async () => (await chapters()).map((chapter) => chapter.title);
+  const first = (await chapters())[0].id, second = (await owner.post(C, { entity: "chapter", courseId, title: "  Chương   2 " })).body.chapterId;
+  assert.deepEqual(await titles(), ["Chương 1", "Chương 2"]);
+  assert.equal((await owner.post(C, { entity: "chapter", courseId, title: "chương 2" })).status, 409); assert.equal((await owner.post(C, { entity: "chapter", courseId, title: " " })).status, 400);
+  app.run("UPDATE chapters SET position = 0");
+  await owner.patch(C, { entity: "chapter", id: second, direction: -1 }); assert.deepEqual(await titles(), ["Chương 2", "Chương 1"], "also when positions were equal");
+  await owner.patch(C, { entity: "chapter", id: second, direction: -1 }); assert.deepEqual(await titles(), ["Chương 2", "Chương 1"]);
+  assert.equal((await owner.patch(C, { entity: "chapter", id: first, title: "Chương 2" })).status, 409);
+  assert.equal((await owner.patch(C, { entity: "chapter", id: first, title: "Hệ xương" })).status, 200);
+  for (const [method, body] of [["post", { courseId, title: "x" }], ["patch", { id: first, title: "x" }], ["patch", { id: first, direction: 1 }], ["delete", { id: first }]]) assert.equal((await friend[method](C, { entity: "chapter", ...body })).status, 404, method);
+  assert.deepEqual((await owner.get(`/api/course-counts?courseId=${courseId}`)).body.chapters, { [first]: 2 });
+  assert.equal((await owner.delete(C, { entity: "chapter", id: first, moveTo: first })).status, 400);
+  assert.equal((await owner.delete(C, { entity: "chapter", id: first, moveTo: second })).status, 200);
+  const asked = async () => (await owner.get(`/api/quizzes?quizId=${quizId}&mode=edit`)).body.quiz.questions.map((item) => item.chapterTitle);
+  assert.deepEqual([await titles(), await asked()], [["Chương 2"], ["Chương 2", "Chương 2"]]);
+  await owner.delete(C, { entity: "chapter", id: second });
+  assert.deepEqual([await titles(), await asked()], [[], [null, null]]); assert.equal(app.value("SELECT COUNT(*) FROM question_bank_items"), 2);
+});

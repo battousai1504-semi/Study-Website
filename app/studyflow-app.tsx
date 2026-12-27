@@ -15,6 +15,7 @@ import SessionRecovery from "@/app/components/auth/SessionRecovery";
 import CourseDetail from "@/app/components/course/CourseDetail";
 import CourseDialog from "@/app/components/course/CourseDialog";
 import Courses from "@/app/components/course/Courses";
+import ChaptersDialog from "@/app/components/course/ChaptersDialog";
 import NewQuizDialog from "@/app/components/course/NewQuizDialog";
 import ShareDialog from "@/app/components/course/ShareDialog";
 import UploadDialog from "@/app/components/course/UploadDialog";
@@ -56,7 +57,7 @@ type Session =
   | { kind: "edit"; id: number; quiz: Quiz; questionId?: number };
 type Dialog =
   | { kind: "course"; course: Course | null }
-  | { kind: "share" | "new-quiz" | "upload" | "practice"; course: Course }
+  | { kind: "share" | "chapters" | "new-quiz" | "upload" | "practice"; course: Course }
   | { kind: "import"; course: Course; document: Pick<DocumentItem, "id" | "name"> | null }
   | { kind: "confirm"; title: string; copy: ReactNode; label: string; danger?: boolean; run: () => Promise<void> };
 
@@ -106,11 +107,12 @@ export default function StudyFlowApp() {
     setUser(payload.user);
     setData({ courses: payload.courses, questionReportCount: payload.questionReportCount, pendingMemberCount: payload.pendingMemberCount });
   }, []);
-  const refreshProgress = useCallback(async () => {
+  /** Only the progress page asks for `full`: history and chapters read every answer again. */
+  const refreshProgress = useCallback(async (full = false) => {
     const epoch = sessionEpoch.current;
     try {
-      const payload = await api<ProgressData>("/api/progress");
-      if (epoch === sessionEpoch.current) { setProgress(payload); setProgressError(""); }
+      const payload = await api<ProgressData>(full ? "/api/progress" : "/api/progress?summary=1");
+      if (epoch === sessionEpoch.current) { setProgress((previous) => ({ ...previous, ...payload })); setProgressError(""); }
     } catch (error) { if (epoch === sessionEpoch.current) setProgressError(message(error, "Không tải được tiến độ.")); }
   }, []);
   /** After a change that is already stored: a failed reload must not look like a failed change. */
@@ -139,11 +141,13 @@ export default function StudyFlowApp() {
   }, []);
 
   const readyUserId = user && !user.mustChangePassword ? user.id : null;
+  const onProgressPage = view === "progress", progressLoadedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!readyUserId) return;
-    const timer = window.setTimeout(() => { void refreshProgress(); }, 0);
+    if (!readyUserId) { progressLoadedFor.current = null; return; }
+    if (!onProgressPage && progressLoadedFor.current === readyUserId) return;
+    const timer = window.setTimeout(() => { progressLoadedFor.current = readyUserId; void refreshProgress(onProgressPage); }, 0);
     return () => window.clearTimeout(timer);
-  }, [readyUserId, refreshProgress]);
+  }, [readyUserId, onProgressPage, refreshProgress]);
 
   useEffect(() => {
     const expired = () => { if (user) setSessionExpired(true); };
@@ -315,6 +319,19 @@ export default function StudyFlowApp() {
   // Search handlers must keep their identity while typing.
   const searchQuiz = useMemo(() => (quiz: QuizSummary, item: Course) => { void openQuiz(quiz.id, "study", { courseId: item.id }); }, [openQuiz]);
 
+  // Each screen has its own tab title. When the button that opened it is gone, the keyboard starts at the new heading, not at the top of the page.
+  const screenName = !user ? "Đăng nhập" : session?.kind === "loading" ? "Đang mở quiz" : session ? session.quiz.title : view === "course" ? course?.title ?? "Khóa học"
+    : { home: "Trang chủ", courses: "Khóa học", members: "Bạn học", progress: "Tiến độ", reports: "Câu bị báo sai", settings: "Cài đặt" }[view];
+  const screenKey = `${view}/${view === "course" ? courseId : ""}/${session?.id ?? ""}/${session?.kind ?? ""}`;
+  useEffect(() => { document.title = `${screenName} · StudyFlow`; }, [screenName]);
+  useEffect(() => {
+    if (!readyUserId || loading || session?.kind === "loading") return;
+    // A page that was just loaded keeps the browser's own starting point.
+    if (document.activeElement !== document.body || !navigator.userActivation?.hasBeenActive) return;
+    const heading = document.querySelector<HTMLElement>(".page-wrap h1");
+    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  }, [screenKey, readyUserId, loading, session?.kind]);
+
   // Keep authentication screens below every hook so transitions preserve hook order.
   if (loading) return <LoadingScreen theme={theme} onTheme={toggleTheme} />;
   if (!user) return <LoginScreen theme={theme} initialError={bootstrapError} onTheme={toggleTheme}
@@ -327,10 +344,11 @@ export default function StudyFlowApp() {
 
   return (
     <NavigationShell>
+      <button type="button" className="skip-link" onClick={() => document.getElementById("content")?.focus()}>Tới nội dung chính</button>
       <Sidebar user={user} view={view} pendingMembers={data.pendingMemberCount} onNav={navigate} onLogout={askLogout} />
       <main className="main">
         <Topbar theme={theme} onTheme={toggleTheme} onSearch={() => setSearchOpen(true)} />
-        <div className="page-wrap">
+        <div className="page-wrap" id="content" tabIndex={-1}>
           <ErrorBoundary key={`${view}-${session?.id ?? courseId ?? ""}`}>
             {view === "home" && <Home user={user} data={data} progress={progress} progressError={progressError} onRetryProgress={() => void refreshProgress()} onCourse={openCourse} onCourses={() => navigate("courses")}
               onCreate={() => setDialog({ kind: "course", course: null })} onContinue={continueWork} onRetryWrong={(id) => void retryWrong(id)} onEdit={(id) => void openQuiz(id, "edit")} onReports={() => navigate("reports")} onMembers={() => navigate("members")} />}
@@ -338,7 +356,7 @@ export default function StudyFlowApp() {
             {view === "reports" && <><PageHeading title="Câu bị báo sai" copy="Câu đang bị báo được tạm bỏ khỏi đề luyện tập cho tới khi bạn kiểm tra." />
               <QuestionReports onResolved={refresh} onOpenQuiz={(id, inCourse, questionId) => void openQuiz(id, "edit", { courseId: inCourse, questionId })} /></>}
             {view === "members" && isAdmin && <Members onNotice={showNotice} onChanged={refresh} />}
-            {view === "progress" && <ProgressDashboard progress={progress} error={progressError} onRetry={() => void refreshProgress()} onOpenQuiz={(id) => void openQuiz(id, "play")} onContinue={continueWork} onRetryWrong={(id) => void retryWrong(id)} />}
+            {view === "progress" && <ProgressDashboard progress={progress} error={progressError} onRetry={() => void refreshProgress(true)} onOpenQuiz={(id) => void openQuiz(id, "play")} onContinue={continueWork} onRetryWrong={(id) => void retryWrong(id)} />}
             {view === "settings" && <Settings user={user} theme={theme} onTheme={toggleTheme} onNotice={showNotice} onLogout={askLogout} />}
 
             {view === "course" && session?.kind === "loading" && <p className="page-loading" role="status">Đang mở quiz…</p>}
@@ -364,6 +382,7 @@ export default function StudyFlowApp() {
                 onEditCourse: () => setDialog({ kind: "course", course }),
                 onArchive: () => setDialog({ kind: "confirm", title: `Lưu trữ “${course.title}”?`, label: "Lưu trữ", copy: `Khóa ẩn khỏi danh sách${course.sharing === "private" ? "" : " và bạn học không mở được nữa"}. Tài liệu, quiz và kết quả vẫn được giữ; bạn khôi phục được ở cuối trang Khóa học.`,
                   run: async () => { await api("/api/library/content", json("DELETE", { entity: "course", id: course.id })); navigate("courses"); await refreshAfterSave(); showNotice("Đã lưu trữ khóa học."); } }),
+                onChapters: () => setDialog({ kind: "chapters", course }),
                 onNewQuiz: () => setDialog({ kind: "new-quiz", course }),
                 onImport: (document) => setDialog({ kind: "import", course, document }),
                 onUpload: () => setDialog({ kind: "upload", course }),
@@ -384,6 +403,7 @@ export default function StudyFlowApp() {
 
       {dialog?.kind === "course" && <CourseDialog course={dialog.course} onClose={() => setDialog(null)} onSaved={async (id) => { await refreshAfterSave(); setDialog(null); showNotice(dialog.course ? "Đã lưu khóa học." : "Đã tạo khóa học."); if (!dialog.course) showCourse(id); }} />}
       {dialog?.kind === "share" && <ShareDialog course={dialog.course} onClose={() => setDialog(null)} onSaved={async (text) => { await refreshAfterSave(); setDialog(null); showNotice(text); }} />}
+      {dialog?.kind === "chapters" && <ChaptersDialog course={data.courses.find((item) => item.id === dialog.course.id) ?? dialog.course} counts={counts?.courseId === dialog.course.id ? counts.chapters : {}} onClose={() => setDialog(null)} onChanged={refresh} />}
       {dialog?.kind === "new-quiz" && <NewQuizDialog courseId={dialog.course.id} onClose={() => setDialog(null)} onCreated={async (id) => { await refreshAfterSave(); setDialog(null); await openQuiz(id, "edit"); }} />}
       {dialog?.kind === "upload" && <UploadDialog courseId={dialog.course.id} onClose={() => setDialog(null)} onUploaded={refreshAfterSave} onCreateQuiz={(document) => setDialog({ kind: "import", course: dialog.course, document })} />}
       {dialog?.kind === "import" && <QuizImportModal courseId={dialog.course.id} documents={data.courses.find((item) => item.id === dialog.course.id)?.documents ?? []} initialDocument={dialog.document} canUseAi={isAdmin} onClose={() => setDialog(null)} onUploaded={refreshAfterSave}

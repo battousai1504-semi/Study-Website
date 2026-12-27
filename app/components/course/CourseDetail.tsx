@@ -17,6 +17,7 @@ export type CourseActions = {
   onRetryWrong: () => void;
   onShare: () => void;
   onEditCourse: () => void;
+  onChapters: () => void;
   onArchive: () => void;
   onNewQuiz: () => void;
   onImport: (document: Pick<DocumentItem, "id" | "name"> | null) => void;
@@ -74,7 +75,7 @@ export default function CourseDetail({ course, counts, tab, wrongCount, actions 
         {course.description && <p>{course.description}</p>}
         <div className="course-head-meta">
           {owner ? <button type="button" className={`share-status ${course.sharing}`} onClick={actions.onShare}><span>{sharingLabel(course)}</span><b>{course.sharing === "private" ? "Chia sẻ" : "Đổi"}</b></button> : <span className="tag shared">{sharingLabel(course)}</span>}
-          {owner && <MoreMenu label="Thao tác khác với khóa học"><button type="button" onClick={actions.onEditCourse}>Sửa tên, mô tả, màu</button><button type="button" onClick={actions.onArchive}>Lưu trữ khóa học</button></MoreMenu>}
+          {owner && <MoreMenu label="Thao tác khác với khóa học"><button type="button" onClick={actions.onEditCourse}>Sửa tên, mô tả, màu</button><button type="button" onClick={actions.onChapters}>Quản lý chương</button><button type="button" onClick={actions.onArchive}>Lưu trữ khóa học</button></MoreMenu>}
         </div>
       </div>
       <div className="course-head-actions">
@@ -109,6 +110,6 @@ export default function CourseDetail({ course, counts, tab, wrongCount, actions 
       </li>)}</ul> : <Empty title="Chưa có tài liệu" copy={owner ? "Tải tệp PDF đầu tiên lên, tối đa 20 MB mỗi tệp." : "Chủ khóa chưa chia sẻ tài liệu nào."} />}
     </section>}
 
-    {active === "bank" && owner && <QuestionBankPicker key={course.id} mode="manage" courseId={course.id} chapters={course.chapters} onChanged={actions.onBankChanged} onEdit={actions.onEdit} />}
+    {active === "bank" && owner && <><div className="tab-actions"><button className="secondary" onClick={actions.onChapters}>Quản lý chương</button></div><QuestionBankPicker key={`${course.id}:${course.chapters.map((chapter) => chapter.title).join("|")}`} mode="manage" courseId={course.id} chapters={course.chapters} onChanged={actions.onBankChanged} onEdit={actions.onEdit} /></>}
   </>;
 }

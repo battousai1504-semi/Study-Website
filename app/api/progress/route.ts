@@ -6,19 +6,22 @@ import { findWrongQuestions } from "@/lib/wrong-questions";
 const percent = (correct: number, total: number) => total ? Math.round(correct / total * 100) : 0;
 const parse = (value: string): Record<string, unknown> => { try { return JSON.parse(value) ?? {}; } catch { return {}; } };
 
-/** One person's own learning: unfinished work, mistakes to repeat, history and results per chapter. */
+/**
+ * One person's own learning: unfinished work, mistakes to repeat, history and results per chapter.
+ * `?summary=1` leaves out history and chapters, which read every answer again and only the progress page shows.
+ */
 export async function GET(request: Request) {
   try {
-    const { db, user } = await requireReadyUser(request);
+    const { db, user } = await requireReadyUser(request), full = !new URL(request.url).searchParams.has("summary");
     const [summary, history, chapters, wrong, drafts, studies] = await Promise.all([
       db.prepare(`SELECT COUNT(*) AS attemptCount, COALESCE(SUM(score), 0) AS correctAnswers, COALESCE(SUM(total), 0) AS totalAnswers, MAX(submitted_at) AS lastStudyAt
         FROM course_quiz_attempts WHERE user_id = ?`).bind(user.id).first<{ attemptCount: number; correctAnswers: number; totalAnswers: number; lastStudyAt: string | null }>(),
-      db.prepare(`SELECT a.id, a.score, a.total, a.submitted_at AS submittedAt, q.id AS quizId, q.title, q.kind, c.id AS courseId, c.title AS courseTitle, c.color,
+      !full ? null : db.prepare(`SELECT a.id, a.score, a.total, a.submitted_at AS submittedAt, q.id AS quizId, q.title, q.kind, c.id AS courseId, c.title AS courseTitle, c.color,
           CASE WHEN ${QUIZ_VISIBLE} THEN 1 ELSE 0 END AS canOpen,
           EXISTS (SELECT 1 FROM course_quiz_responses r JOIN course_questions cq ON cq.id = r.question_id WHERE r.attempt_id = a.id AND cq.corrected_at > a.submitted_at) AS isCorrected
         FROM course_quiz_attempts a JOIN course_quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id
         WHERE a.user_id = ? ORDER BY a.submitted_at DESC, a.id DESC LIMIT 100`).bind(...quizVisibleArgs(user.id), user.id).all<Record<string, unknown>>(),
-      db.prepare(`SELECT c.id AS courseId, c.title AS courseTitle, c.color, COALESCE(ch.id, 0) AS chapterId, COALESCE(ch.title, 'Chưa phân chương') AS chapterTitle,
+      !full ? null : db.prepare(`SELECT c.id AS courseId, c.title AS courseTitle, c.color, COALESCE(ch.id, 0) AS chapterId, COALESCE(ch.title, 'Chưa phân chương') AS chapterTitle,
           COUNT(r.id) AS answered, COALESCE(SUM(r.is_correct), 0) AS correct
         FROM course_quiz_attempts a JOIN course_quiz_responses r ON r.attempt_id = a.id JOIN course_questions cq ON cq.id = r.question_id
         JOIN course_quizzes q ON q.id = a.quiz_id JOIN courses c ON c.id = q.course_id LEFT JOIN chapters ch ON ch.id = cq.chapter_id
@@ -46,8 +49,8 @@ export async function GET(request: Request) {
         accuracy: percent(Number(summary?.correctAnswers ?? 0), Number(summary?.totalAnswers ?? 0)), lastStudyAt: summary?.lastStudyAt ?? null,
         wrongQuestionCount: wrong.ready.length, reportedWrongCount: wrong.reported.length,
       },
-      history: history.results.map((item) => ({ ...item, canOpen: Boolean(item.canOpen), isCorrected: Boolean(item.isCorrected) })),
-      chapterStats: chapters.results.map((chapter) => ({ ...chapter, accuracy: percent(chapter.correct, chapter.answered) })),
+      history: history?.results.map((item) => ({ ...item, canOpen: Boolean(item.canOpen), isCorrected: Boolean(item.isCorrected) })),
+      chapterStats: chapters?.results.map((chapter) => ({ ...chapter, accuracy: percent(chapter.correct, chapter.answered) })),
       wrongByCourse: [...byCourse].map(([courseId, count]) => ({ courseId, count })),
       wrongQuestions: wrong.ready.slice(0, 100),
       unfinished,

@@ -40,6 +40,8 @@ export default function QuizPlayer({
   const [flaggedQuestions, setFlaggedQuestions] = useState<Set<number>>(() => new Set(start.flags));
   const flaggedQuestionsRef = useRef(new Set(start.flags));
   const [result, setResult] = useState<SubmitResult | null>(null);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (result) resultHeading.current?.focus({ preventScroll: true }); }, [result]);
   const [onlyWrong, setOnlyWrong] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -238,7 +240,7 @@ export default function QuizPlayer({
             <span>câu đúng</span>
           </div>
           <div>
-            <h1>{wrongCount ? "Hoàn thành rồi, xem lại phần còn nhầm nhé." : "Xuất sắc, bạn đúng hết!"}</h1>
+            <h1 ref={resultHeading} tabIndex={-1}>{wrongCount ? "Hoàn thành rồi, xem lại phần còn nhầm nhé." : "Xuất sắc, bạn đúng hết!"}</h1>
             <p>{quiz.title} · Đúng {result.score}, sai {wrongCount}.{wrongCount > 0 && " Các câu sai đã được thêm vào mục Ôn lại câu sai."}</p>
             <div className="result-actions">
               <button className="secondary" onClick={restartQuiz}>Làm lại quiz</button>
@@ -304,7 +306,7 @@ export default function QuizPlayer({
       {quiz.skippedCount > 0 && <p className="quiz-skipped" role="status">{quiz.skippedCount} câu chưa hoàn chỉnh được bỏ qua trong lần làm này.</p>}
       {timeIsUp && !busy && <p className="quiz-skipped warning" role="alert">Đã hết giờ. Bấm Nộp bài để chấm các câu đã trả lời.</p>}
       <div className="quiz-workspace">
-        <main className="quiz-question-panel">
+        <section className="quiz-question-panel" aria-label="Câu hỏi">
           <div className="quiz-question-meta">
             <span>Câu {currentIndex + 1}/{quiz.questions.length}{currentQuestion.isMultipleSelect && " · Chọn nhiều đáp án"}</span>
             {currentQuestion.chapterTitle && <b>{currentQuestion.chapterTitle}</b>}
@@ -345,7 +347,7 @@ export default function QuizPlayer({
               : <button className="primary" type="button" disabled={busy} onClick={requestSubmit}>Nộp bài</button>}
           </div>
           <QuestionReportButton key={currentQuestion.id} quizId={quiz.id} question={currentQuestion} report={reports[currentQuestion.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
-        </main>
+        </section>
         <aside className="quiz-side-panel" aria-label="Tiến độ làm bài">
           <h2>Danh sách câu hỏi</h2>
           <div className="quiz-question-grid">

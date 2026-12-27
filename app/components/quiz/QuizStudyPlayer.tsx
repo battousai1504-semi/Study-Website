@@ -78,7 +78,7 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
       {saveNotice}
       {quiz.skippedCount > 0 && <p className="quiz-skipped" role="status">{quiz.skippedCount} câu chưa hoàn chỉnh được bỏ qua.</p>}
       <div className="quiz-workspace">
-        <main className="quiz-question-panel">
+        <section className="quiz-question-panel" aria-label="Câu hỏi">
           <div className="quiz-question-meta"><span>Câu {state.currentIndex + 1}/{total}{question.answers.length > 1 && " · Chọn nhiều đáp án rồi bấm kiểm tra"}</span>{question.chapterTitle && <b>{question.chapterTitle}</b>}</div>
           <h2 ref={headingRef} tabIndex={-1}>{question.prompt}</h2>
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${state.currentIndex + 1}`}>
@@ -110,7 +110,7 @@ export default function QuizStudyPlayer({ quiz, learnerId, initialProgress, onBa
             <button className="primary" disabled={!response?.checked} onClick={next}>{state.currentIndex < total - 1 ? "Câu tiếp theo →" : stats.checked === total ? "Xem kết quả" : "Tới câu chưa làm →"}</button>
           </div>
           <QuestionReportButton key={question.id} quizId={quiz.id} question={question} report={reports[question.id] ?? null} onReported={reported} onEdit={onEditQuestion} />
-        </main>
+        </section>
         <aside className="quiz-side-panel" aria-label="Tiến độ ôn tập">
           <h2>Danh sách câu hỏi</h2>
           <div className="quiz-question-grid">

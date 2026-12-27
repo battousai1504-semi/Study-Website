@@ -34,6 +34,8 @@ Màu có nghĩa cố định: vàng là việc cần xử lý, xanh là đúng, 
 - Trang chủ: Học tiếp, Việc cần làm, Câu sai cần ôn lại, rồi tới khóa học. Số lượng nằm trong huy hiệu tròn đầu dòng.
 - Màn làm bài và ôn tập: thanh tiến độ cùng đồng hồ luôn dính phía trên; đề bài nằm ngay dưới. Báo câu sai hoặc sửa câu nằm sau đáp án.
 - Dòng quiz hiện điểm lần gần nhất thành số lớn. Dòng bạn học hiện lần học gần nhất và số quiz đã làm thành cột riêng.
+- Mỗi màn có một `<main>`, một `h1` và tên tab riêng. Chuyển màn hoặc nộp bài thì focus về tiêu đề mới; phím Tab đầu tiên hiện nút "Tới nội dung chính".
+- Mọi màn phải vừa bề ngang 320px. Từ 360px trở xuống, header chỉ hiện biểu tượng logo.
 
 ## Sidebar
 

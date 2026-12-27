@@ -29,7 +29,7 @@ export function getDocumentBucket(): R2BucketLike {
   return bucket;
 }
 
-export type AiConfig = { provider: "claude" | "gemini"; apiKey: string; model: string };
+export type AiConfig = { provider: "claude" | "gemini"; apiKey: string; model: string; /** Asked when `model` is busy or silent. */ backups: string[] };
 
 /**
  * AI needs one key and nothing else. Claude is used when its key exists, otherwise Gemini.
@@ -38,12 +38,12 @@ export type AiConfig = { provider: "claude" | "gemini"; apiKey: string; model: s
 export function getAiConfig(): AiConfig | null {
   const value = (name: string) => (env[name as keyof typeof env] as string | undefined)?.trim() || "";
   const providers = [
-    { provider: "claude" as const, apiKey: value("ANTHROPIC_API_KEY"), model: "claude-opus-5-6" },
-    { provider: "gemini" as const, apiKey: value("GEMINI_API_KEY"), model: "gemini-4-hydrogen" },
+    { provider: "claude" as const, apiKey: value("ANTHROPIC_API_KEY"), model: "claude-opus-5-6", backups: [] },
+    { provider: "gemini" as const, apiKey: value("GEMINI_API_KEY"), model: "gemini-4-hydrogen", backups: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] },
   ].filter((option) => option.apiKey);
   const model = value("AI_MODEL");
   const chosen = model && providers.find((option) => model.startsWith(`${option.provider}-`));
-  return chosen ? { ...chosen, model } : providers[0] ?? null;
+  return chosen ? { ...chosen, model, backups: chosen.backups.filter((backup) => backup !== model) } : providers[0] ?? null;
 }
 
 /** Google sign-in is optional; without both values the button is hidden. */

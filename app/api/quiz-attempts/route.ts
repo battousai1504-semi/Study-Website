@@ -47,7 +47,7 @@ async function storedResult(db: D1DatabaseLike, attemptId: string, userId: strin
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const body = await readBody(request);
+    const body = await readBody(request, 300_000);
     if (!Array.isArray(body.answers)) return json({ error: "Bài làm không hợp lệ." }, 400);
     const quiz = await requireVisibleQuiz(db, user.id, body.quizId);
     // The browser names the attempt when it starts, so sending it twice still counts once.

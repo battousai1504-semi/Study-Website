@@ -31,7 +31,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const body = await readBody(request);
+    const body = await readBody(request, 300_000);
     const quiz = await requireVisibleQuiz(db, user.id, body.quizId);
     const index = (value: unknown, max: number): value is number => Number.isInteger(value) && Number(value) >= 0 && Number(value) < max;
     const answers = Object.fromEntries(Object.entries(body.answers && typeof body.answers === "object" ? body.answers : {})

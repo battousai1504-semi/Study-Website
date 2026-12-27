@@ -57,6 +57,8 @@ export type Question = {
   chapterTitle?: string | null;
   bankQuestionId?: number | null;
   openReportCount?: number;
+  /** Editor only: how many other quizzes hold a copy of this bank question. */
+  otherQuizCount?: number;
   myReport?: LearnerQuestionReport | null;
 };
 
@@ -131,8 +133,8 @@ export type Course = {
   quizzes: QuizSummary[];
 };
 
-/** Loaded when a course is opened; quizzes are keyed by id. */
-export type CourseCounts = { courseId: number; bankQuestionCount: number; quizzes: Record<number, { questionCount: number; readyCount: number }> };
+/** Loaded when a course is opened; quizzes and chapters (0: no chapter) are keyed by id. */
+export type CourseCounts = { courseId: number; bankQuestionCount: number; chapters: Record<number, number>; quizzes: Record<number, { questionCount: number; readyCount: number }> };
 
 export type AppData = { courses: Course[]; questionReportCount: number; pendingMemberCount: number };
 
@@ -163,11 +165,12 @@ export type ProgressData = {
     attemptCount: number; correctAnswers: number; totalAnswers: number; accuracy: number;
     lastStudyAt: string | null; wrongQuestionCount: number; reportedWrongCount: number;
   };
-  history: {
+  /** Only loaded for the progress page, like chapterStats. */
+  history?: {
     id: string; score: number; total: number; submittedAt: string; quizId: number; title: string; kind: string;
     courseId: number; courseTitle: string; color: string; canOpen: boolean; isCorrected: boolean;
   }[];
-  chapterStats: { courseId: number; courseTitle: string; color: string; chapterId: number; chapterTitle: string; answered: number; correct: number; accuracy: number }[];
+  chapterStats?: { courseId: number; courseTitle: string; color: string; chapterId: number; chapterTitle: string; answered: number; correct: number; accuracy: number }[];
   wrongByCourse: { courseId: number; count: number }[];
   wrongQuestions: {
     questionId: number | null; bankQuestionId: number | null; prompt: string; courseId: number; courseTitle: string; color: string;

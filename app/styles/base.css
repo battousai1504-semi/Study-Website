@@ -25,6 +25,10 @@
 .nav-badge { flex: 0 0 auto; }
 .avatar { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; color: var(--on-highlight); border-radius: 12px; background: var(--highlight); font-weight: 700; }
 
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 60; min-height: 44px; padding: 0 18px; color: var(--on-action); border: 0; border-radius: 10px; background: var(--action-bg); font-weight: 600; }
+.skip-link:not(:focus) { width: 1px; min-height: 0; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.page-wrap:focus, .page-wrap h1:focus { outline: none; }
+
 /* Brand */
 .brand { display: flex; min-height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .studyflow-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
@@ -71,7 +75,7 @@
 .more-menu > div > button.danger { color: var(--red); }
 
 /* Labels and counts */
-.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tags:empty { display: none; }
 .tag { display: inline-block; padding: 2px 10px; color: var(--ink); border: 0; border-radius: 99px; background: var(--surface-3); font-size: var(--fs-note); font-style: normal; font-weight: 600; line-height: 1.6; }
 .tag.shared { color: var(--accent-strong); background: var(--accent-soft); }
@@ -109,3 +113,4 @@ button.tag::after { content: ""; position: absolute; inset: -10px 0; }
   .theme-button, .search-button { width: 44px; padding: 0; }
   .theme-button > span, .search-button > span { display: none; }
 }
+@media (max-width: 360px) { .topbar .brand-word { display: none; } }

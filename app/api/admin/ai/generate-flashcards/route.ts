@@ -17,7 +17,7 @@ export async function POST(request: Request) {
       schema: { type: "object", properties: { flashcards: { type: "array", items: {
         type: "object", properties: { front: { type: "string" }, back: { type: "string" } }, required: ["front", "back"], additionalProperties: false,
       } } }, required: ["flashcards"], additionalProperties: false },
-      effort: "low", maxTokens: 16_000, timeoutMs: 100_000, signal: request.signal,
+      effort: "low", maxTokens: 16_000, timeoutMs: 100_000, patienceMs: 20_000, signal: request.signal,
     });
     const cards = (data as { flashcards?: unknown } | null)?.flashcards;
     if (!Array.isArray(cards)) throw new AiError("invalid");

@@ -74,14 +74,14 @@ export default function LoginScreen({ theme, onTheme, onLogin, initialError = ""
       <section className="login-story">
         <div className="login-brand"><StudyFlowBrand /></div>
         <div className="story-copy">
-          <h1>Tải tài liệu lên,<br /><em>tạo quiz và ôn tập.</em></h1>
+          <p className="story-title">Tải tài liệu lên,<br /><em>tạo quiz và ôn tập.</em></p>
           <p>Góc học tập của một nhóm bạn: mỗi người có khóa học riêng và chia sẻ cho nhau khi muốn.</p>
         </div>
       </section>
       <section className="login-panel">
         <div className="login-top"><ThemeButton theme={theme} onClick={onTheme} /></div>
         <form key={mode} className="login-card" onSubmit={submit}>
-          <h2>{registering ? "Tạo tài khoản" : "Đăng nhập"}</h2>
+          <h1>{registering ? "Tạo tài khoản" : "Đăng nhập"}</h1>
           {registering && <p>Chủ web sẽ duyệt tài khoản trước khi bạn dùng được.</p>}
           {notice && <div className={notice.tone === "error" ? "form-error" : "form-notice"} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</div>}
           {google && <><a className="secondary wide google-button" href="/api/auth/google/start"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z" /><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.3 5.5-4.8 7.2l7.7 6C44.4 38 47 31.9 47 24.6z" /><path fill="#FBBC05" d="M10.5 28.6a14.5 14.5 0 0 1 0-9.2l-7.9-6.2a24 24 0 0 0 0 21.6z" /><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.2C6.5 42.6 14.6 48 24 48z" /></svg>{registering ? "Đăng ký bằng Google" : "Tiếp tục với Google"}</a><p className="login-or"><span>hoặc</span></p></>}

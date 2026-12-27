@@ -106,6 +106,37 @@ test("login limits persist, count unknown names and do not create unbounded buck
   assert.ok(app.value("SELECT COUNT(*) FROM login_rate_limits") < 60);
 });
 
+test("signing in correctly is not counted: a class behind one address does not lock itself out", async (t) => {
+  const app = createApp(t); await app.person("ban-a", { secret: "MatKhau123" });
+  for (let index = 0; index < 45; index++) assert.equal((await login(app, "ban-a", "MatKhau123")).status, 200, `sign-in ${index + 1}`);
+  for (let index = 0; index < 9; index++) await login(app, "ban-a", "SaiMatKhau1");
+  assert.equal((await login(app, "ban-a", "MatKhau123")).status, 200, "nine mistakes and then the right password");
+});
+
+test("guesses against one account from many addresses are stopped, and other accounts still work", async (t) => {
+  const app = createApp(t); await app.person("ban-a", { secret: "MatKhau123" }); await app.person("ban-b", { secret: "MatKhau123" });
+  const statuses = [];
+  for (let index = 0; index < 60; index++) statuses.push((await app.client({ "cf-connecting-ip": `203.0.113.${index}` }).post("/api/auth/login", { username: "ban-a", password: "SaiMatKhau1" })).status);
+  assert.deepEqual([statuses[49], statuses[50]], [401, 429]);
+  assert.equal((await login(app, "ban-b", "MatKhau123")).status, 200);
+});
+
+test("the current password cannot be guessed from a signed-in computer either", async (t) => {
+  const app = createApp(t), friend = await app.person("ban-a", { secret: "MatKhau123" }), change = (currentPassword) => friend.post("/api/auth/change-password", { currentPassword, newPassword: "MatKhauMoi9" });
+  const statuses = [];
+  for (let index = 0; index < 11; index++) statuses.push((await change("SaiMatKhau1")).status);
+  assert.deepEqual([statuses[0], statuses.at(-1)], [400, 429]);
+  assert.equal((await change("MatKhau123")).status, 429);
+  app.run("DELETE FROM login_rate_limits"); assert.equal((await change("MatKhau123")).status, 200);
+});
+
+test("broken JSON is the sender's mistake, not a server failure", async (t) => {
+  const app = createApp(t), admin = await app.person("chuweb", { role: "admin", secret: "MatKhau123" });
+  for (const [method, path] of [["post", "/api/auth/change-password"], ["post", "/api/library/quiz-imports"], ["patch", "/api/library/quiz-imports"], ["delete", "/api/library/quiz-imports"], ["post", "/api/admin/flashcards"], ["post", "/api/learner/flashcards"]]) {
+    assert.equal((await admin[method](path, "{hỏng")).status, 400, `${method} ${path}`);
+  }
+});
+
 // ── Google ────────────────────────────────────────────────
 const google = { clientId: "client-id", clientSecret: "client-secret" };
 async function startGoogle(app) {

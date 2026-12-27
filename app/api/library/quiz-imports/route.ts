@@ -1,7 +1,7 @@
 import { requireReadyUser } from "@/db/authz";
-import { denied, requireOwnedCourse } from "@/db/access";
+import { BANK_ITEM_REPORTED, denied, requireOwnedCourse } from "@/db/access";
 import type { D1DatabaseLike } from "@/db/runtime";
-import { failure } from "@/lib/admin-workflows";
+import { failure, readBody } from "@/lib/admin-workflows";
 
 type ImportedQuestion = {
   prompt?: string;
@@ -14,7 +14,31 @@ type ImportedQuestion = {
   reviewStatus?: "ready" | "needs_review";
   warnings?: string[];
   extractionSource?: "parser" | "ai";
+  /** Notes about the whole import, shown at its first question. They stay when the question itself is already known. */
+  importNotes?: string[];
 };
+type OptionInput = { content: string; isCorrect: boolean };
+const cleanNotes = (value: unknown) => (Array.isArray(value) ? value : []).map((warning) => String(warning).trim()).filter(Boolean).slice(0, 8);
+const answerLetters = (options: OptionInput[]) => options.flatMap((option, index) => option.isCorrect ? [String.fromCharCode(65 + index)] : []).join(", ");
+
+/**
+ * Checked bank questions with exactly the same text and choices, e.g. because this PDF was imported before.
+ * Each is offered once per quiz, so a quiz never holds one bank question twice.
+ */
+async function knownQuestions(db: D1DatabaseLike, job: { id: string; courseId: number; quizId: number }, prompts: string[], offset: number) {
+  const rows = await db.prepare(`SELECT b.id, b.prompt, (SELECT json_group_array(json_object('content', content, 'isCorrect', is_correct)) FROM
+        (SELECT content, is_correct FROM question_bank_options WHERE bank_question_id = b.id ORDER BY position, id)) AS options
+      FROM question_bank_items b WHERE b.course_id = ? AND b.review_status = 'ready' AND b.import_job_id IS NOT ? AND b.prompt IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM question_bank_archives a WHERE a.bank_question_id = b.id) AND NOT ${BANK_ITEM_REPORTED}
+        AND NOT EXISTS (SELECT 1 FROM course_questions cq WHERE cq.quiz_id = ? AND cq.bank_question_id = b.id AND (cq.position < ? OR cq.position >= ?))
+      ORDER BY b.id DESC`).bind(job.courseId, job.id, JSON.stringify(prompts), job.quizId, offset, offset + prompts.length).all<{ id: number; prompt: string; options: string }>();
+  const known = rows.results.map((row) => ({ ...row, options: (JSON.parse(row.options) as { content: string; isCorrect: number }[]).map((option) => ({ content: option.content.trim(), isCorrect: Boolean(option.isCorrect) })) }));
+  const text = (options: OptionInput[]) => JSON.stringify(options.map((option) => option.content));
+  return (prompt: string, options: OptionInput[]) => {
+    const index = known.findIndex((row) => row.prompt === prompt && text(row.options) === text(options));
+    return index < 0 ? null : known.splice(index, 1)[0];
+  };
+}
 
 async function ownedJob(db: D1DatabaseLike, userId: string, jobId: string) {
   const job = await db.prepare(`SELECT j.id, j.course_id AS courseId, j.quiz_id AS quizId, j.document_id AS documentId, j.status
@@ -26,7 +50,7 @@ async function ownedJob(db: D1DatabaseLike, userId: string, jobId: string) {
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const body = await request.json() as {
+    const body = await readBody(request) as {
       courseId?: number;
       documentId?: string;
       title?: string;
@@ -75,7 +99,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const body = await request.json() as {
+    const body = await readBody(request, 1_000_000) as {
       jobId?: string;
       offset?: number;
       questions?: ImportedQuestion[];
@@ -106,6 +130,7 @@ export async function PATCH(request: Request) {
     if (questions.length > 40 || offset + questions.length > 1500) {
       return Response.json({ error: "Mỗi đợt chỉ được lưu tối đa 40 câu và 1.500 câu mỗi quiz." }, { status: 400 });
     }
+    let reusedCount = 0;
     if (questions.length) {
       const existingChapters = await db.prepare(
         "SELECT id, title FROM chapters WHERE course_id = ?",
@@ -115,7 +140,9 @@ export async function PATCH(request: Request) {
         prompt: string;
         explanation: string;
         options: { content: string; isCorrect: boolean }[];
-        chapterId: number;
+        chapterId: number | null;
+        /** Set when the bank already has this question; no second copy is stored there. */
+        knownId: number | null;
         sourcePage: number | null;
         sourceNumber: number | null;
         confidence: number;
@@ -124,10 +151,10 @@ export async function PATCH(request: Request) {
         position: number;
       }[] = [];
 
+      const findKnown = await knownQuestions(db, job, questions.map((question) => String(question.prompt ?? "").trim()), offset);
       for (const [index, question] of questions.entries()) {
         const sourceLabel = Number(question.sourceNumber) || offset + index + 1;
-        const warningSet = new Set((Array.isArray(question.warnings) ? question.warnings : [])
-          .map((warning) => String(warning).trim()).filter(Boolean).slice(0, 8));
+        const importNotes = cleanNotes(question.importNotes), warningSet = new Set([...importNotes, ...cleanNotes(question.warnings)]);
         if (question.extractionSource === "ai") warningSet.add("AI hỗ trợ trích xuất; hãy đối chiếu với PDF trước khi dùng.");
         let invalidStructure = false;
         let prompt = String(question.prompt ?? "").trim();
@@ -165,6 +192,15 @@ export async function PATCH(request: Request) {
           warningSet.add("Chưa xác định được đáp án đúng.");
           options.forEach((option) => { option.isCorrect = false; });
         }
+        const known = invalidStructure ? null : findKnown(prompt, options);
+        if (known) {
+          // The checked version wins: corrections made after the first import are not lost.
+          const differs = correctCount > 0 && answerLetters(known.options) !== answerLetters(options);
+          const notes = differs ? [...importNotes, `Câu này đã có trong ngân hàng với đáp án ${answerLetters(known.options)}, còn tài liệu ghi ${answerLetters(options)}. Đang dùng bản trong ngân hàng.`] : importNotes;
+          normalized.push({ prompt, explanation: "", options: [], chapterId: null, knownId: known.id, sourcePage: Number(question.sourcePage) || null, sourceNumber: Number(question.sourceNumber) || null,
+            confidence: 100, reviewStatus: notes.length ? "needs_review" : "ready", warnings: JSON.stringify(notes), position: offset + index });
+          continue;
+        }
         const chapterTitle = String(question.chapterTitle ?? "Chưa phân chương").trim().slice(0, 180) || "Chưa phân chương";
         const chapterKey = chapterTitle.toLocaleLowerCase("vi");
         let chapterId = chapterIds.get(chapterKey);
@@ -185,6 +221,7 @@ export async function PATCH(request: Request) {
           explanation: String(question.explanation ?? "").trim(),
           options,
           chapterId,
+          knownId: null,
           sourcePage: Number(question.sourcePage) || null,
           sourceNumber: Number(question.sourceNumber) || null,
           confidence,
@@ -194,6 +231,7 @@ export async function PATCH(request: Request) {
         });
       }
 
+      reusedCount = normalized.filter((question) => question.knownId).length;
       const payload = JSON.stringify(normalized);
       // Replacement of a batch is atomic. A failed option insert must not erase
       // the previous batch or leave bank questions without their quiz/options.
@@ -210,7 +248,7 @@ export async function PATCH(request: Request) {
           SELECT ?, json_extract(value, '$.chapterId'), json_extract(value, '$.prompt'), json_extract(value, '$.explanation'),
                  ?, json_extract(value, '$.sourcePage'), json_extract(value, '$.sourceNumber'), json_extract(value, '$.confidence'),
                  json_extract(value, '$.reviewStatus'), json_extract(value, '$.warnings'), ?, json_extract(value, '$.position'), ?, ?
-          FROM json_each(?)
+          FROM json_each(?) WHERE json_extract(value, '$.knownId') IS NULL
         `).bind(job.courseId, job.documentId, job.id, now, now, payload),
         db.prepare(`
           INSERT INTO question_bank_options (bank_question_id, content, is_correct, position)
@@ -228,6 +266,15 @@ export async function PATCH(request: Request) {
                  b.source_document_id, b.source_page, b.source_number, b.confidence, b.review_status, b.warnings
           FROM question_bank_items b WHERE b.import_job_id = ? AND b.import_position >= ? AND b.import_position < ?
         `).bind(job.quizId, job.id, offset, offset + normalized.length),
+        db.prepare(`
+          INSERT INTO course_questions (
+            quiz_id, prompt, explanation, position, bank_question_id, chapter_id,
+            source_document_id, source_page, source_number, confidence, review_status, warnings
+          )
+          SELECT ?, b.prompt, b.explanation, json_extract(j.value, '$.position'), b.id, b.chapter_id, ?, json_extract(j.value, '$.sourcePage'),
+                 json_extract(j.value, '$.sourceNumber'), 100, json_extract(j.value, '$.reviewStatus'), json_extract(j.value, '$.warnings')
+          FROM json_each(?) j JOIN question_bank_items b ON b.id = json_extract(j.value, '$.knownId')
+        `).bind(job.quizId, job.documentId, payload),
         db.prepare(`
           INSERT INTO course_answer_options (question_id, content, is_correct, position)
           SELECT cq.id, o.content, o.is_correct, o.position
@@ -271,7 +318,7 @@ export async function PATCH(request: Request) {
       job.id,
     ).run();
     await db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, job.quizId).run();
-    return Response.json({ ok: true, detectedQuestions, warningCount: Number(stats?.warningCount ?? 0) });
+    return Response.json({ ok: true, detectedQuestions, reusedCount, warningCount: Number(stats?.warningCount ?? 0) });
   } catch (error) {
     return failure(error, "Không thể lưu câu hỏi đã trích xuất.");
   }
@@ -280,7 +327,7 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const body = await request.json() as { jobId?: string };
+    const body = await readBody(request) as { jobId?: string };
     if (!body.jobId) return Response.json({ error: "Thiếu tác vụ cần hủy." }, { status: 400 });
     const job = await ownedJob(db, user.id, body.jobId);
     if (job.status === "review") return Response.json({ error: "Lượt nhập đã hoàn tất. Hãy xóa quiz trong trang khóa học nếu không cần nữa." }, { status: 409 });

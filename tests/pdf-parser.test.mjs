@@ -171,3 +171,44 @@ test("source explanation headings and multiple-answer keys stay distinct from op
     assert.equal(parsed[1].explanation, "Original source text.");
   }
 });
+
+const four = ["A. Một", "B. Hai", "C. Ba", "D. Bốn"];
+const asked = (numbers, options = four) => numbers.flatMap((number) => [`Câu ${number}: Nội dung câu ${number}`, ...options]);
+const parse = (...lines) => parseQuizLineFixtures(lines.flat().map((text) => ({ text })));
+const letters = (questions) => questions.map((question) => question.correctIndices.map((index) => "ABCDEFGH"[index]).join(""));
+
+test("an answer table at the end answers the questions by number and stays out of the last question", () => {
+  for (const table of [
+    ["Bảng đáp án", "1-B 2-AC 3-D"], ["BẢNG ĐÁP ÁN ĐỀ SỐ 1", "1.B 2.A,C 3.D"], ["Đáp án: 1B; 2AC; 3D"], ["Đáp án", "Câu 1: B Câu 2: A, C", "Câu 3: D"],
+    ["ĐÁP ÁN", "1. B", "2. AC", "3. D"], ["Answer key", "1 B 2 AC 3 D"], ["BẢNG ĐÁP ÁN", "Câu 1 2 3", "Đáp án B AC D"], ["BẢNG ĐÁP ÁN", "1 2", "B AC", "3", "D"],
+  ]) {
+    const questions = parse(asked([1, 2, 3]), table);
+    assert.deepEqual(letters(questions), ["B", "AC", "D"], table.join(" / "));
+    assert.equal(questions[2].options[3].content, "Bốn"); assert.equal(questions[0].reviewStatus, "ready"); assert.match(questions[0].answerEvidence, /Bảng đáp án/);
+  }
+  assert.deepEqual(letters(parse(asked([1, 2, 3, 4, 5]), "1-B 2-B 3-A 4-B 5-C")), ["B", "B", "A", "B", "C"], "a clear table needs no heading");
+});
+
+test("numbers that restart per chapter are matched by chapter, and unclear tables give no answer", () => {
+  const book = ["Chương 1: Mở đầu", ...asked([1, 2]), "Chương 2: Tiếp theo", ...asked([1, 2])];
+  assert.deepEqual(letters(parse(book, "Đáp án", "Chương 1", "1-A 2-B", "Chương 2", "1-C 2-D")), ["A", "B", "C", "D"]);
+  assert.deepEqual(letters(parse(book, "Đáp án", "1-A 2-B")), ["", "", "", ""], "which chapter is meant is not guessed");
+  assert.deepEqual(letters(parse(asked([1, 2]), "Đáp án", "1-A 2-B", asked([1, 2]), "Đáp án", "1-C 2-D")), ["A", "B", "C", "D"], "a table after each part");
+  const twice = parse(asked([1, 2]), "Đáp án mã đề 101", "1-A 2-B", "Đáp án mã đề 102", "1-C 2-B");
+  assert.deepEqual(letters(twice), ["", "B"]); assert.equal(twice[0].reviewStatus, "needs_review");
+});
+
+test("a table that contradicts the question is flagged, and matching questions are not tables", () => {
+  const [first] = parse(asked([1]), "Đáp án: A", asked([2]), "Bảng đáp án", "1-B 2-C");
+  assert.deepEqual(first.correctIndices, [0]); assert.match(first.warnings.join(), /bảng đáp án không trùng/);
+  const [match] = parse("Câu 1: Nối cột", "A. 1-A 2-B 3-C", "B. 1-B 2-A 3-C", "Đáp án: B");
+  assert.deepEqual([match.options.length, match.options[0].content, match.correctIndices], [2, "1-A 2-B 3-C", [1]]);
+  const [plain] = parse("Câu 1: Chọn", "A. Một", "B. Hai", "Đáp án", "là phần được in ở cuối sách");
+  assert.match(plain.options[1].content, /Đáp án là phần/, "a heading without a table is ordinary text");
+});
+
+test("the usual number of choices comes from the document", () => {
+  const questions = parse(asked([1, 2, 3, 4, 5], ["A. Đúng", "B. Sai"]), asked([6], ["A. Một", "B. Hai", "C. Ba"]), "Đáp án", "1-A 2-B 3-A 4-B 5-A 6-C");
+  assert.deepEqual(questions.map((question) => question.reviewStatus), ["ready", "ready", "ready", "ready", "ready", "needs_review"]);
+  assert.match(questions[5].warnings.join(), /3 lựa chọn thay vì 2/);
+});

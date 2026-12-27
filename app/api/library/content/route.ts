@@ -1,5 +1,5 @@
 import { requireReadyUser } from "@/db/authz";
-import { requireOwnedCourse, requireOwnedQuiz } from "@/db/access";
+import { denied, isId, requireOwnedCourse, requireOwnedQuiz } from "@/db/access";
 import type { D1DatabaseLike } from "@/db/runtime";
 import { audit, failure, privateJson as json, readBody } from "@/lib/admin-workflows";
 
@@ -25,6 +25,24 @@ function courseFields(body: Record<string, unknown>) {
   return { title, description, color };
 }
 
+type Chapter = { id: number; title: string };
+const chaptersOf = async (db: D1DatabaseLike, courseId: number) => (await db.prepare("SELECT id, title FROM chapters WHERE course_id = ? ORDER BY position, id").bind(courseId).all<Chapter>()).results;
+
+async function ownedChapter(db: D1DatabaseLike, userId: string, id: unknown) {
+  const chapter = isId(id) ? await db.prepare("SELECT id, course_id AS courseId FROM chapters WHERE id = ?").bind(id).first<{ id: number; courseId: number }>() : null;
+  if (!chapter) return denied("Không tìm thấy chương này. Hãy tải lại trang.");
+  await requireOwnedCourse(db, userId, chapter.courseId);
+  return { ...chapter, all: await chaptersOf(db, chapter.courseId) };
+}
+
+/** Names are unique per course: the editor and the PDF import find a chapter by its name. */
+function chapterTitle(value: unknown, others: Chapter[]) {
+  const title = String(value ?? "").replace(/\s+/g, " ").trim(), key = title.toLocaleLowerCase("vi");
+  if (!title || title.length > 180) denied("Nhập tên chương, tối đa 180 ký tự.", 400);
+  if (others.some((chapter) => chapter.title.toLocaleLowerCase("vi") === key)) denied("Khóa này đã có chương cùng tên. Muốn gộp hai chương, hãy xóa một chương và chuyển câu hỏi sang chương kia.", 409);
+  return title;
+}
+
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
@@ -47,6 +65,12 @@ export async function POST(request: Request) {
         VALUES (?, ?, 'draft', 'manual', ?, ?, ?, ?) RETURNING id`).bind(course.id, title, user.id, duration, now, now).first<{ id: number }>();
       return json({ ok: true, quizId: quiz!.id });
     }
+    if (body.entity === "chapter") {
+      const course = await requireOwnedCourse(db, user.id, body.courseId), title = chapterTitle(body.title, await chaptersOf(db, course.id));
+      const chapter = await db.prepare("INSERT INTO chapters (course_id, title, position) VALUES (?, ?, COALESCE((SELECT MAX(position) + 1 FROM chapters WHERE course_id = ?), 0)) RETURNING id")
+        .bind(course.id, title, course.id).first<{ id: number }>();
+      return json({ ok: true, chapterId: chapter!.id });
+    }
     return json({ error: "Loại nội dung không được hỗ trợ." }, 400);
   } catch (error) { return failure(error, "Không thể tạo nội dung."); }
 }
@@ -55,6 +79,20 @@ export async function PATCH(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
     const body = await readBody(request), now = new Date().toISOString();
+    if (body.entity === "chapter") {
+      const chapter = await ownedChapter(db, user.id, body.id);
+      if (body.direction === undefined) {
+        await db.prepare("UPDATE chapters SET title = ? WHERE id = ?").bind(chapterTitle(body.title, chapter.all.filter((item) => item.id !== chapter.id)), chapter.id).run();
+        return json({ ok: true });
+      }
+      const order = chapter.all.map((item) => item.id), from = order.indexOf(chapter.id), to = from + (body.direction === -1 ? -1 : 1);
+      if (to < 0 || to >= order.length) return json({ ok: true });
+      [order[from], order[to]] = [order[to], order[from]];
+      // Every position is rewritten: older chapters may share one.
+      await db.prepare("UPDATE chapters SET position = (SELECT CAST(key AS INTEGER) FROM json_each(?) WHERE value = chapters.id) WHERE course_id = ? AND id IN (SELECT value FROM json_each(?))")
+        .bind(JSON.stringify(order), chapter.courseId, JSON.stringify(order)).run();
+      return json({ ok: true });
+    }
     if (body.entity !== "course") return json({ error: "Nội dung cập nhật không hợp lệ." }, 400);
     if (body.action === "restore") {
       const course = await requireOwnedCourse(db, user.id, body.id, { archived: true });
@@ -88,6 +126,18 @@ export async function DELETE(request: Request) {
         db.prepare("INSERT INTO course_archives (course_id, archived_by, archived_at) VALUES (?, ?, ?) ON CONFLICT(course_id) DO NOTHING").bind(course.id, user.id, now),
         db.prepare("UPDATE courses SET sharing = 'private', status = 'draft', updated_at = ? WHERE id = ?").bind(now, course.id),
         audit(db, user.id, "course.archive", "course", course.id),
+      ]);
+      return json({ ok: true });
+    }
+    if (body.entity === "chapter") {
+      const chapter = await ownedChapter(db, user.id, body.id), moveTo = body.moveTo ?? null;
+      if (moveTo !== null && (moveTo === chapter.id || !chapter.all.some((item) => item.id === moveTo))) return json({ error: "Chương nhận câu hỏi không hợp lệ." }, 400);
+      // Questions are never deleted with their chapter.
+      await db.batch([
+        db.prepare("UPDATE question_bank_items SET chapter_id = ? WHERE chapter_id = ?").bind(moveTo, chapter.id),
+        db.prepare("UPDATE course_questions SET chapter_id = ? WHERE chapter_id = ?").bind(moveTo, chapter.id),
+        db.prepare("DELETE FROM chapters WHERE id = ?").bind(chapter.id),
+        audit(db, user.id, "chapter.delete", "course", chapter.courseId),
       ]);
       return json({ ok: true });
     }

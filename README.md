@@ -61,6 +61,18 @@ The rules are in the [design guide](docs/DESIGN.md). Production version `7ea6738
 
 Production version `dfcea7ea-651b-4edc-b698-f84eaf35bb57`; no database migration. Rollback steps are in the [production runbook](docs/PRODUCTION.md); the remaining known issues are in the [review status table](docs/REVIEW_2026-12-04.md).
 
+### Easier quiz writing — released December 27, 2026
+
+- **AI suggestions that answer.** When Google's free model is overloaded or silent, a backup model answers instead of the page waiting 100 seconds and failing. Suggestions appear beside the current answer, can be stopped, and change nothing until you accept them. Up to 20 questions can be asked in one go.
+- **Answer tables in PDFs.** An answer table at the end of a document or chapter is matched to its questions.
+- **No duplicates on re-import.** Checked questions that are already in the bank are reused.
+- **Chapters.** Add, rename, reorder and delete chapters; questions move, they are never deleted.
+- **"Only in this quiz".** A question shared by several quizzes can be edited in one of them only.
+- **Lighter and safer.** Progress reads fewer database rows, very long quizzes can be submitted, repeated wrong passwords are limited per account, and each person can create up to 2,000 practice questions per 24 hours.
+- **Easier on phones and keyboards.** Pages fit 320 px screens, each screen has its own tab title and one main heading, keyboard users can skip the menu, and focus follows you to the new screen or quiz result.
+
+No database migration. Version and rollback details are in the [production runbook](docs/PRODUCTION.md).
+
 ## What you can do
 
 | Everyone with an approved account | Site owner only |
@@ -208,7 +220,7 @@ ANTHROPIC_API_KEY=YOUR_KEY
 | Key present | Model used |
 | --- | --- |
 | `ANTHROPIC_API_KEY` (wins if both are set) | `claude-opus-5-6` |
-| `GEMINI_API_KEY` only | `gemini-4-hydrogen` |
+| `GEMINI_API_KEY` only | `gemini-4-hydrogen`, with `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` as backups |
 
 `AI_MODEL` is optional and picks another `claude-*` or `gemini-*` model whose key is present. The older `GEMINI_PROVIDER`, `GEMINI_BASE_URL`, `GEMINI_SOLVE_MODEL`, `GEMINI_SOLVE_FALLBACK_MODEL` and `GEMINI_IMPORT_MODEL` settings are no longer read. Deployed Workers take the same names as secrets, configured separately from local values.
 

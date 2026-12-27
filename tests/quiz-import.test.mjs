@@ -80,3 +80,25 @@ test("nobody else can start, fill, finish or cancel an import", async (t) => {
   for (const method of ["patch", "delete"]) assert.equal((await friend[method](I, { jobId, offset: 0, questions: parsed(1, 1), complete: true })).status, 404);
   assert.equal(app.value("SELECT status FROM quiz_import_jobs"), "processing");
 });
+
+test("R40: questions already checked in the bank are reused, keep the owner's corrections and never duplicate", async (t) => {
+  const { app, owner, start } = await setup(t), first = (await start()).body, bank = () => app.value("SELECT COUNT(*) FROM question_bank_items WHERE import_job_id IS NOT NULL");
+  await owner.patch(I, { jobId: first.jobId, offset: 0, questions: parsed(1, 3), complete: true });
+  const edit = (id) => owner.get(`/api/quizzes?quizId=${id}&mode=edit`).then((reply) => reply.body.quiz.questions), [one] = await edit(first.quizId);
+  await owner.patch("/api/library/quizzes", { action: "question", quizId: first.quizId, questionId: one.id, prompt: one.prompt, options: one.options, answers: [1], explanation: "Đã sửa", chapterTitle: "Chương B" });
+
+  const second = (await start()).body, unanswered = parsed(2, 1, { options: [{ content: "A" }, { content: "B" }], reviewStatus: "needs_review", warnings: ["Chưa xác định được đáp án đúng."] });
+  const send = () => owner.patch(I, { jobId: second.jobId, offset: 0, questions: [...parsed(1, 1, { importNotes: ["Trang 9 có thể đọc thiếu."] }), ...unanswered, ...parsed(3, 1, { options: [{ content: "A", isCorrect: true }, { content: "Khác", isCorrect: false }] }), ...parsed(4, 1)] });
+  assert.equal((await send()).body.reusedCount, 2); assert.equal((await send()).body.reusedCount, 2, "sending the batch again gives the same result");
+  await owner.patch(I, { jobId: second.jobId, offset: 4, questions: parsed(1, 1), complete: true });
+  assert.equal(bank(), 6, "two new questions and one repeated inside the same PDF");
+  const questions = await edit(second.quizId);
+  assert.deepEqual(questions.map((question) => question.prompt), ["Câu 1", "Câu 2", "Câu 3", "Câu 4", "Câu 1"]);
+  assert.deepEqual([questions[0].bankQuestionId === one.bankQuestionId, questions[0].answers, questions[0].explanation, questions[0].chapterTitle], [true, [1], "Đã sửa", "Chương B"]);
+  assert.equal(questions[0].reviewStatus, "needs_review"); assert.match(questions[0].warnings.join(), /Trang 9.*đáp án B, còn tài liệu ghi A/);
+  assert.deepEqual([questions[1].answers, questions[1].reviewStatus], [[0], "ready"], "the bank already knows the answer");
+  assert.notEqual(questions[4].bankQuestionId, one.bankQuestionId, "one quiz never holds a bank question twice");
+
+  const third = (await start()).body; await owner.patch(I, { jobId: third.jobId, offset: 0, questions: parsed(2, 2) });
+  await owner.delete(I, { jobId: third.jobId }); assert.equal(bank(), 6, "cancelling keeps the reused questions");
+});

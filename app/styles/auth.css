@@ -2,14 +2,14 @@
 .login-shell { display: grid; grid-template-columns: 1.05fr .95fr; min-height: 100vh; }
 .login-story { display: flex; flex-direction: column; padding: 40px 6vw; border-right: 1px solid var(--line); background: var(--surface-2); }
 .story-copy { max-width: 560px; margin: auto 0; padding-bottom: 8vh; }
-.story-copy h1 { margin: 0 0 18px; font-size: clamp(2.125rem, 3.6vw, 3.25rem); line-height: 1.25; }
-.story-copy h1 em { color: var(--accent-strong); font-style: normal; }
+.story-copy .story-title { max-width: none; margin: 0 0 18px; color: var(--ink); font-size: clamp(2.125rem, 3.6vw, 3.25rem); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
+.story-title em { color: var(--accent-strong); font-style: normal; }
 .story-copy > p { max-width: 46ch; margin: 0; color: var(--muted); font-size: var(--fs-item); line-height: 1.75; }
 .login-panel { position: relative; display: grid; place-items: center; padding: 80px 7vw 48px; background: var(--canvas); }
 .login-top { position: absolute; top: 24px; right: 28px; }
 .login-card { width: min(445px, 100%); }
-.login-card h2 { margin: 0 0 20px; font-size: var(--fs-page); }
-.login-card h2 + p { margin-top: -14px; }
+.login-card h1 { margin: 0 0 20px; font-size: var(--fs-page); }
+.login-card h1 + p { margin-top: -14px; }
 .login-card > p { margin: 0 0 22px; color: var(--muted); }
 .login-card label, .password-card label { display: grid; gap: 6px; margin-bottom: 16px; font-weight: 600; }
 .login-card label small, .password-card label small { color: var(--muted); font-weight: 400; }

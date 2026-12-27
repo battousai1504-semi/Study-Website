@@ -1,4 +1,5 @@
 import { databaseQuotaResponse } from "@/lib/database-errors";
+import { readBody } from "@/lib/admin-workflows";
 import { COURSE_VISIBLE, courseVisibleArgs, requireVisibleCourse } from "@/db/access";
 import { requireReadyUser } from "@/db/authz";
 
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const body = await request.json() as {
+    const body = await readBody(request) as {
       flashcardId: number;
       difficulty: "again" | "hard" | "good" | "easy";
     };

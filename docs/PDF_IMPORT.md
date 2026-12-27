@@ -11,7 +11,7 @@ Luồng: **Phân tích PDF → kiểm tra kết quả → AI hỗ trợ phần k
 5. Có thể **Dừng AI**, tiếp tục/thử lại, hoặc **Lưu nháp để duyệt thủ công** nếu không muốn dùng AI hoặc provider đang lỗi. Kết quả đã hoàn thành vẫn được giữ.
 6. Chọn **Tạo quiz nháp** để lưu ngân hàng và mở Quiz Editor. Mọi câu AI hỗ trợ đều có trạng thái `needs_review`, kèm trang nguồn và dấu hiệu nhận diện đáp án. Đối chiếu PDF, sửa nếu cần và duyệt từng câu trước khi xuất bản.
 
-Bản import thành công mới thay thế ngân hàng của chính PDF đó theo cơ chế import hiện có. Phân tích hoặc gọi AI chưa thay thế dữ liệu đang dùng. Mỗi quiz tối đa 1.500 câu.
+Mỗi lần import tạo một quiz mới; quiz và kết quả cũ giữ nguyên. Câu đã được duyệt trong ngân hàng, trùng cả nội dung lẫn các lựa chọn, được dùng lại thay vì tạo bản thứ hai. Nếu đáp án trong PDF khác ngân hàng, quiz dùng bản trong ngân hàng và câu đó được đánh dấu cần xem lại. Mỗi quiz tối đa 1.500 câu.
 
 ## Phân định trích xuất và giải bài
 
@@ -20,7 +20,7 @@ Bản import thành công mới thay thế ngân hàng của chính PDF đó the
 - Đáp án chỉ được đề xuất khi model trả kèm bằng chứng dấu hiệu trong nguồn. Thiếu bằng chứng thì không gán đáp án.
 - JSON đúng cấu trúc không bảo đảm nội dung đúng; vì vậy toàn bộ câu do AI hỗ trợ vẫn phải được Admin duyệt. Khả năng hiểu công thức/sơ đồ còn tùy chất lượng tài liệu và model.
 - Nút **AI giải câu hỏi** trong Quiz Editor là tính năng riêng, không được tự gọi trong luồng import.
-- Parser hỗ trợ `Câu`, `Question`, `Q`, số thứ tự thông thường, đáp án ghi rõ Việt/Anh và định dạng in đậm, bao gồm nhãn không có dấu hai chấm như `Đáp án B`. Các trang có dấu hiệu chỉ số/công thức tách dòng, câu/đáp án mơ hồ, thiếu số câu, bản scan hoặc không nhận diện được cấu trúc được đưa vào diện cần kiểm tra/AI.
+- Parser hỗ trợ `Câu`, `Question`, `Q`, số thứ tự thông thường, đáp án ghi rõ Việt/Anh và định dạng in đậm, bao gồm nhãn không có dấu hai chấm như `Đáp án B`, và bảng đáp án ở cuối tài liệu hoặc cuối chương (`1-B 2-AC 3.D`, hoặc hàng số câu với hàng chữ cái bên dưới). Phạm vi trang phải gồm cả bảng. Nếu số câu lặp lại ở nhiều chương mà bảng không ghi tên chương, câu đó được để trống đáp án thay vì đoán. Các trang có dấu hiệu chỉ số/công thức tách dòng, câu/đáp án mơ hồ, thiếu số câu, bản scan hoặc không nhận diện được cấu trúc được đưa vào diện cần kiểm tra/AI.
 - Giữ bản parser đáng tin cậy khi trộn kết quả; AI chỉ thay câu cần duyệt hoặc bổ sung câu bị thiếu, không tự ghi đè các câu parser đã xác định rõ.
 
 ## PDF có phần giải thích dạng ảnh

@@ -143,18 +143,14 @@ export default function QuizImportModal({ courseId, documents, initialDocument, 
       // Keep unresolved coverage visible in the editor, including pages the AI could not recover.
       const coverageNotes = analysis.pages.filter((page) => page.issues.length && !currentPageRecovered(page.pageNumber))
         .map((page) => `Trang ${page.pageNumber}: ${page.issues.join(" ")}`);
-      const toSave = questions.map((question, index) => index === 0 && (coverageNotes.length || notes.length) ? {
-        ...question, reviewStatus: "needs_review" as const,
-        warnings: [...question.warnings, ...coverageNotes.slice(0, 4), ...notes.slice(0, 2)],
-      } : question);
-      if (analysis.expectedCount && analysis.expectedCount !== toSave.length) {
-        toSave[0] = { ...toSave[0], reviewStatus: "needs_review", warnings: [`Nhận diện ${toSave.length}/${analysis.expectedCount} câu dự kiến; cần kiểm tra thiếu hoặc trùng câu.`, ...toSave[0].warnings] };
-      }
+      const importNotes = [...(analysis.expectedCount && analysis.expectedCount !== questions.length ? [`Nhận diện ${questions.length}/${analysis.expectedCount} câu dự kiến; cần kiểm tra thiếu hoặc trùng câu.`] : []), ...coverageNotes.slice(0, 4), ...notes.slice(0, 2)];
+      const toSave = questions.map((question, index) => index === 0 && importNotes.length ? { ...question, reviewStatus: "needs_review" as const, importNotes } : question);
+      let reused = 0, toReview = 0;
       const batchSize = 40;
       for (let offset = 0; offset < toSave.length; offset += batchSize) {
         const batch = toSave.slice(offset, offset + batchSize);
         setProgressText(`Lưu câu ${offset + 1}–${offset + batch.length}/${toSave.length}`);
-        await request("/api/library/quiz-imports", {
+        const saved = await request<{ reusedCount: number; warningCount: number }>("/api/library/quiz-imports", {
           method: "PATCH", headers: { "content-type": "application/json" },
           body: JSON.stringify({ jobId, offset,
             questions: batch.map((question) => ({ ...question,
@@ -165,9 +161,10 @@ export default function QuizImportModal({ courseId, documents, initialDocument, 
             complete: offset + batch.length >= toSave.length,
           }),
         });
+        reused += saved.reusedCount; toReview = saved.warningCount;
         setProgress(Math.round((offset + batch.length) / toSave.length * 100));
       }
-      await onComplete(started.quizId, `Đã tạo quiz ${toSave.length} câu.${toSave.some((question) => question.reviewStatus === "needs_review") ? " Hãy xem lại các câu được đánh dấu." : ""}`);
+      await onComplete(started.quizId, `Đã tạo quiz ${toSave.length} câu.${reused ? ` ${reused} câu đã có trong ngân hàng nên được dùng lại, không tạo trùng.` : ""}${toReview ? ` ${toReview} câu cần bạn xem lại.` : ""}`);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Chưa tạo được quiz."; setError(message);
       // Remove the half-saved quiz and its bank questions; the analysis is still here to try again.
@@ -195,11 +192,12 @@ export default function QuizImportModal({ courseId, documents, initialDocument, 
       <label className="file-drop">{documents.length ? "Hoặc tải PDF mới lên" : "Tệp PDF, tối đa 20 MB"}<input type="file" accept="application/pdf,.pdf" onChange={(event) => { const next = event.target.files?.[0] ?? null; setFile(next); setError(next ? pdfProblem(next) : ""); }} /></label>
       <label>Tên quiz<input value={title} maxLength={200} placeholder={defaultTitle(file?.name ?? source?.name ?? "")} onChange={(event) => setTitle(event.target.value)} /></label>
       <details className="more-options"><summary>Chỉ lấy một phần tài liệu</summary>
+        <p className="dialog-hint">Nếu đáp án nằm trong bảng ở cuối tài liệu, hãy để “Đến trang” tới hết bảng đó.</p>
         <div className="field-row"><label>Từ trang<input name="startPage" type="number" min="1" placeholder="1" /></label><label>Đến trang<input name="endPage" type="number" min="1" placeholder="Trang cuối" /></label></div>
         <label>Tài liệu có bao nhiêu câu?<input name="expectedCount" type="number" min="1" max="1500" placeholder="Để web báo nếu đọc thiếu" /></label>
       </details>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <footer className="dialog-actions"><button type="button" className="secondary" onClick={onClose}>Hủy</button><button className="primary" disabled={!file && !source}>Đọc câu hỏi</button></footer>
+      <footer className="dialog-actions"><button type="button" className="secondary" onClick={onClose}>Hủy</button><button className="primary">Đọc câu hỏi</button></footer>
     </form> : <div className="dialog-form" hidden={phase === "save"}>
       <p className="import-result" role="status"><strong>Đọc được {questions.length} câu</strong>{analysis.expectedCount && analysis.expectedCount !== questions.length ? ` trên ${analysis.expectedCount} câu dự kiến` : ""}{questions.length > 0 && (warningCount ? `. ${questions.length - warningCount} câu dùng được ngay, ${warningCount} câu cần bạn xem lại sau khi tạo.` : ". Tất cả dùng được ngay.")}{pagesToCheck.length > 0 && ` Trang có thể đọc thiếu: ${pagesToCheck.slice(0, 12).join(", ")}${pagesToCheck.length > 12 ? "…" : ""}.`}</p>
       {batches.length > 0 && <section className="import-ai-panel">

@@ -6,9 +6,10 @@ export function audit(db: D1DatabaseLike, actor: string, action: string, entity:
   return db.prepare("INSERT INTO admin_audit_events (actor_id, action, entity_type, entity_id, created_at) VALUES (?, ?, ?, ?, ?)")
     .bind(actor, action, entity, String(id), new Date().toISOString());
 }
-export async function readBody(request: Request): Promise<Record<string, unknown>> {
+/** `limit` is raised only where a real request is longer: a full quiz of 1,500 questions, or a batch of imported ones. */
+export async function readBody(request: Request, limit = 64_000): Promise<Record<string, unknown>> {
   const text = await request.text();
-  if (text.length > 64_000) throw privateJson({ error: "Yêu cầu quá dài." }, 413);
+  if (text.length > limit) throw privateJson({ error: "Yêu cầu quá dài." }, 413);
   try { const body = JSON.parse(text); if (body && typeof body === "object" && !Array.isArray(body)) return body; } catch { /* Return a client error, not a server failure. */ }
   throw privateJson({ error: "Dữ liệu gửi lên không hợp lệ." }, 400);
 }

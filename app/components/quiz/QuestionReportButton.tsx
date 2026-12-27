@@ -39,12 +39,12 @@ export default function QuestionReportButton({ quizId, question, report, onRepor
     finally { setBusy(false); }
   }
 
-  if (onEdit) return <section className="question-report" aria-label="Sửa câu hỏi">
+  if (onEdit) return <div className="question-report" role="group" aria-label="Sửa câu hỏi">
     {!!question.openReportCount && <p className="question-report-warning">Có bạn học báo câu này có vấn đề.</p>}
     <button type="button" className="secondary" onClick={() => onEdit(question.id)}>✎ Sửa câu này</button>
-  </section>;
+  </div>;
 
-  return <section className="question-report" aria-label="Báo câu hỏi sai">
+  return <div className="question-report" role="group" aria-label="Báo câu hỏi sai">
     {(!!question.openReportCount || report?.status === "open") && <p className="question-report-warning">Câu này đang được báo có vấn đề, chủ khóa chưa kiểm tra xong. Đáp án có thể chưa đúng.</p>}
     {report?.status === "resolved" && <p role="status">{report.resolutionNote || "Chủ khóa đã xử lý báo cáo của bạn."}</p>}
     <button type="button" className="secondary" disabled={busy || report?.status === "open"} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -57,5 +57,5 @@ export default function QuestionReportButton({ quizId, question, report, onRepor
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button className="primary" disabled={busy}>{busy ? "Đang gửi…" : "Gửi báo cáo"}</button><button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>Hủy</button></div>
     </form>}
-  </section>;
+  </div>;
 }
