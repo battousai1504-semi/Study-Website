@@ -71,7 +71,7 @@ Production version `dfcea7ea-651b-4edc-b698-f84eaf35bb57`; no database migration
 - **Lighter and safer.** Progress reads fewer database rows, very long quizzes can be submitted, repeated wrong passwords are limited per account, and each person can create up to 2,000 practice questions per 24 hours.
 - **Easier on phones and keyboards.** Pages fit 320 px screens, each screen has its own tab title and one main heading, keyboard users can skip the menu, and focus follows you to the new screen or quiz result.
 
-No database migration. Version and rollback details are in the [production runbook](docs/PRODUCTION.md).
+Production version `3ff24b6a-0e60-4483-a34b-6f34e6beba1b`; no database migration. Rollback steps are in the [production runbook](docs/PRODUCTION.md).
 
 ## What you can do
 

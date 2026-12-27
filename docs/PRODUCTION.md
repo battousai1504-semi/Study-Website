@@ -10,7 +10,17 @@ Việc người chủ dự án cần làm, không thuộc quy trình deploy:
 2. Xem mọi bản triển khai khác (staging, local dùng chung) có dùng lại mật khẩu đó không.
 3. Chỉ viết lại lịch sử Git (`git filter-repo`) khi thực sự cần; nó đổi mã băm commit và đòi force-push, nên cần quyết định riêng và sao lưu trước. Đổi mật khẩu mới là biện pháp bắt buộc.
 
-## Latest release: lighter first load, streamed uploads, reports and grading — December 27, 2026
+## Latest release: AI suggestions that answer, chapters, answer tables and easier screens — December 27, 2026
+
+The owner approved the commit, Git push and deployment on December 27, 2026. Production version: **`3ff24b6a-0e60-4483-a34b-6f34e6beba1b`** (commit `61a3521`). Previous code version (rollback target): `dfcea7ea-651b-4edc-b698-f84eaf35bb57`.
+
+- Changes: see "Easier quiz writing" in the [README](../README.md) and the [review status table](REVIEW_2026-12-04.md).
+- **No migration.** The release itself changed no D1 or R2 data, so no new backup was taken.
+- Checks before release: all 200 regression tests, database audit, TypeScript, lint, production build and dry run. The changed screens were tried in a browser on a separate copy with sample data, at 320, 390 and 1280 px. AI was tried from the local machine only; it was **not** called on production.
+- After release, on the main address: the page returns 200 and shows the sign-in form in a browser; two passes each matched all 37 public files of the build; routes that need an account return 401 without one. No production account was signed in to.
+- Rollback: `npx wrangler rollback dfcea7ea-651b-4edc-b698-f84eaf35bb57 --config wrangler.studyflow.jsonc`. Code only; no data to revert.
+
+## Previous release: lighter first load, streamed uploads, reports and grading — December 27, 2026
 
 The owner approved the README update, commit, Git push and deployment on December 27, 2026. Production version: **`dfcea7ea-651b-4edc-b698-f84eaf35bb57`** (commit `33dc11d`). Previous code version (rollback target): `7ea6738a-cbe5-44c0-a949-d70078af904c`.
 
