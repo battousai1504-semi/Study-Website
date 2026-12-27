@@ -35,7 +35,7 @@ export async function PUT(request: Request) {
     const quiz = await requireVisibleQuiz(db, user.id, body.quizId);
     const index = (value: unknown, max: number): value is number => Number.isInteger(value) && Number(value) >= 0 && Number(value) < max;
     const answers = Object.fromEntries(Object.entries(body.answers && typeof body.answers === "object" ? body.answers : {})
-      .filter(([id, options]) => isId(Number(id)) && Array.isArray(options) && options.length > 0 && options.length <= 8 && options.every((option) => index(option, 8))).slice(0, 1500));
+      .filter(([id, options]) => isId(Number(id)) && Array.isArray(options) && options.length > 0 && options.length <= 8 && options.every((option) => index(option, Number.MAX_SAFE_INTEGER))).slice(0, 1500));
     const flagged = [...new Set((Array.isArray(body.flaggedQuestionIds) ? body.flaggedQuestionIds : []).filter(isId))].slice(0, 1500);
     const secondsLeft = typeof body.secondsLeft === "number" && Number.isFinite(body.secondsLeft) ? Math.max(0, Math.min(86_400, Math.floor(body.secondsLeft))) : null;
     const attemptId = isAttemptId(body.attemptId) ? body.attemptId : null, updatedAt = new Date().toISOString();

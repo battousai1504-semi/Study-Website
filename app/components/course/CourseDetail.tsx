@@ -1,6 +1,6 @@
 "use client";
 
-import type { Course, CourseTab, DocumentItem, QuizSummary } from "@/app/types";
+import type { Course, CourseCounts, CourseTab, DocumentItem, QuizSummary } from "@/app/types";
 import QuestionBankPicker from "@/app/components/modals/QuestionBankPicker";
 import Empty from "@/app/components/ui/Empty";
 import MoreMenu from "@/app/components/ui/MoreMenu";
@@ -28,13 +28,13 @@ export type CourseActions = {
   onBankChanged: () => Promise<void>;
 };
 
-function QuizRow({ quiz, course, actions }: { quiz: QuizSummary; course: Course; actions: CourseActions }) {
+function QuizRow({ quiz, course, counts, actions }: { quiz: QuizSummary; course: Course; counts?: CourseCounts["quizzes"][number]; actions: CourseActions }) {
   const editable = course.isOwner && quiz.kind !== "practice", shared = course.isOwner && course.sharing !== "private";
-  const usable = quiz.readyCount > 0;
+  const usable = counts?.readyCount !== 0;
   return <li className="quiz-row">
     <div className="quiz-row-main">
       <strong>{quiz.title}</strong>
-      <span>{quizMeta(quiz)}{editable && quiz.attemptCount > 0 ? ` · bạn học làm ${quiz.attemptCount} lượt` : ""}</span>
+      <span>{quizMeta(quiz, counts)}{editable && quiz.attemptCount > 0 ? ` · bạn học làm ${quiz.attemptCount} lượt` : ""}</span>
       <span className="tags">
         {quiz.hasDraft && <span className="tag">Đang làm dở</span>}
         {quiz.hasStudyProgress && !quiz.hasDraft && <span className="tag">Đang ôn dở</span>}
@@ -57,13 +57,14 @@ function QuizRow({ quiz, course, actions }: { quiz: QuizSummary; course: Course;
   </li>;
 }
 
-export default function CourseDetail({ course, tab, wrongCount, actions }: { course: Course; tab: CourseTab; wrongCount: number; actions: CourseActions }) {
+export default function CourseDetail({ course, counts, tab, wrongCount, actions }: { course: Course; counts: CourseCounts | null; tab: CourseTab; wrongCount: number; actions: CourseActions }) {
   const owner = course.isOwner, quizzes = course.quizzes.filter((quiz) => quiz.kind !== "practice"), practice = course.quizzes.filter((quiz) => quiz.kind === "practice");
-  const tabs: { id: CourseTab; label: string; count: number }[] = [
+  const tabs: { id: CourseTab; label: string; count?: number }[] = [
     { id: "quizzes", label: "Quiz", count: quizzes.length },
     { id: "documents", label: "Tài liệu", count: course.documents.length },
-    ...(owner ? [{ id: "bank" as const, label: "Ngân hàng câu hỏi", count: course.bankQuestionCount }] : []),
+    ...(owner ? [{ id: "bank" as const, label: "Ngân hàng câu hỏi", count: counts?.bankQuestionCount }] : []),
   ];
+  const canPractice = Boolean(counts && (counts.bankQuestionCount || Object.values(counts.quizzes).some((quiz) => quiz.readyCount)));
   const active = tabs.some((item) => item.id === tab) ? tab : "quizzes";
   return <>
     <button className="back-button" onClick={actions.onBack}>← Khóa học</button>
@@ -78,7 +79,7 @@ export default function CourseDetail({ course, tab, wrongCount, actions }: { cou
       </div>
       <div className="course-head-actions">
         {wrongCount > 0 && <button className="secondary" onClick={actions.onRetryWrong}>Ôn lại {Math.min(wrongCount, 40)} câu sai</button>}
-        {course.practiceQuestionCount > 0 && <button className="secondary" onClick={actions.onPractice}>Tạo đề luyện tập</button>}
+        {canPractice && <button className="secondary" onClick={actions.onPractice}>Tạo đề luyện tập</button>}
       </div>
     </header>
     <nav className="course-tabs" aria-label="Nội dung khóa học">
@@ -87,9 +88,9 @@ export default function CourseDetail({ course, tab, wrongCount, actions }: { cou
 
     {active === "quizzes" && <section aria-label="Quiz">
       {owner && <div className="tab-actions"><button className="primary" onClick={() => actions.onImport(null)}>Tạo quiz từ PDF</button><button className="secondary" onClick={actions.onNewQuiz}>Tự soạn quiz</button></div>}
-      {quizzes.length ? <ul className="quiz-rows">{quizzes.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} course={course} actions={actions} />)}</ul>
+      {quizzes.length ? <ul className="quiz-rows">{quizzes.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} course={course} counts={counts?.quizzes[quiz.id]} actions={actions} />)}</ul>
         : <Empty title="Chưa có quiz" copy={owner ? "Tạo quiz từ một tệp PDF có sẵn câu hỏi, hoặc tự soạn." : "Chủ khóa chưa cho xem quiz nào."} />}
-      {practice.length > 0 && <><h2 className="section-title">Đề luyện tập của tôi</h2><ul className="quiz-rows">{practice.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} course={course} actions={actions} />)}</ul></>}
+      {practice.length > 0 && <><h2 className="section-title">Đề luyện tập của tôi</h2><ul className="quiz-rows">{practice.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} course={course} counts={counts?.quizzes[quiz.id]} actions={actions} />)}</ul></>}
     </section>}
 
     {active === "documents" && <section aria-label="Tài liệu">

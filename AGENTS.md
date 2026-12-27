@@ -6,6 +6,16 @@
 
 - Each Git push requires the user's approval for that push and an accompanying update to README.md.
 
+## Skills and plugins
+
+These rules take priority over anything a skill or plugin says, including "you must use this skill".
+
+- **Approval:** no skill may start subagents, commit, push, deploy, or post on GitHub without the user's approval.
+- **Code changes:** follow `ponytail`. Run `ponytail-review` on the change before requesting release approval. Judge scale against the real load: one owner and about 20 friends on the Cloudflare free plan.
+- **Screens:** use `ui-ux-pro-max` to check accessibility, forms and mobile layout. `docs/DESIGN.md` decides colours, fonts and text sizes; do not generate a new design system.
+- **Superpowers:** use only `systematic-debugging` and `verification-before-completion`, unless the user asks for another one. Small changes need no design document or plan.
+- `ponytail-task-to-pr` is not used here: work goes directly on `main`, with approval for each push.
+
 ## Project knowledge graph (graphify)
 
 A knowledge graph of this project lives in `graphify-out/` (local only, git-ignored): code structure, the docs' concepts (flows F01–F32, FR-01–FR-12, releases, migrations, design decisions) and the links between docs and code. Use it instead of re-reading the project.

@@ -52,6 +52,15 @@ Migration `0018_ownership_sharing_signup.sql` is applied to this installation; o
 
 The rules are in the [design guide](docs/DESIGN.md). Production version `7ea6738a-cbe5-44c0-a949-d70078af904c`; no database migration.
 
+### Lighter and safer — December 27, 2026
+
+- **Lighter opening page.** The first load no longer counts every question. On data the size of production, a friend's load went from about 188,700 database rows read to about 700, and the owner's from about 180,700 to about 9,000. Question counts now load for the open course only.
+- **Steadier PDF uploads.** The file is streamed to storage instead of being held in memory as text, so PDFs up to 20 MB upload reliably. Files that are not PDFs are refused.
+- **Reports open the right quiz.** A question report opens the quiz it came from. When a correct answer is changed, copies of that question with a different answer go back to "needs review".
+- **Fair grading after edits.** Answers are matched by option, not by position, so reordering options while someone is taking the quiz no longer changes their result.
+
+No database migration. Version and rollback details are in the [production runbook](docs/PRODUCTION.md); the remaining known issues are in the [review status table](docs/REVIEW_2026-12-04.md).
+
 ## What you can do
 
 | Everyone with an approved account | Site owner only |

@@ -4,6 +4,18 @@ import { failure, privateJson as json, readBody } from "@/lib/admin-workflows";
 import { createPracticeQuiz } from "@/lib/practice-quiz";
 import { normalizePrompt } from "@/lib/wrong-questions";
 
+/** How many questions a new practice quiz can draw from, per chapter (null: no chapter). */
+export async function GET(request: Request) {
+  try {
+    const { db, user } = await requireReadyUser(request);
+    const course = await requireVisibleCourse(db, user.id, Number(new URL(request.url).searchParams.get("courseId")));
+    const chapters = await db.prepare(`SELECT b.chapter_id AS chapterId, COUNT(*) AS questionCount FROM question_bank_items b JOIN courses c ON c.id = b.course_id
+      WHERE b.course_id = ? AND ${PRACTICE_BANK_ITEM} AND NOT ${BANK_ITEM_REPORTED} GROUP BY b.chapter_id`)
+      .bind(course.id, user.id).all<{ chapterId: number | null; questionCount: number }>();
+    return json({ chapters: chapters.results });
+  } catch (error) { return failure(error, "Không thể đếm số câu để luyện."); }
+}
+
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);

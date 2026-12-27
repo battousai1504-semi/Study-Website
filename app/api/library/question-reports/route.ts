@@ -18,13 +18,12 @@ export async function GET(request: Request) {
         r.resolution_note AS resolutionNote, r.snapshot_json AS snapshotJson,
         r.updated_at AS updatedAt, r.revision, u.display_name AS learnerName, u.username AS learnerUsername,
         q.title AS quizTitle, c.title AS courseTitle, c.id AS courseId,
-        COALESCE((SELECT target.quiz_id FROM course_questions target JOIN course_quizzes tq ON tq.id = target.quiz_id
+        CASE WHEN q.kind != 'practice' AND q.is_archived = 0 THEN q.id ELSE (SELECT target.quiz_id FROM course_questions target JOIN course_quizzes tq ON tq.id = target.quiz_id
           WHERE target.bank_question_id = r.bank_question_id AND tq.kind != 'practice' AND tq.is_archived = 0
-          ORDER BY (tq.status = 'published') DESC, tq.id DESC LIMIT 1),
-          CASE WHEN q.kind != 'practice' AND q.is_archived = 0 THEN q.id END) AS editQuizId,
-        COALESCE((SELECT target.id FROM course_questions target JOIN course_quizzes tq ON tq.id = target.quiz_id
+          ORDER BY (tq.status = 'published') DESC, tq.id DESC LIMIT 1) END AS editQuizId,
+        CASE WHEN q.kind != 'practice' AND q.is_archived = 0 THEN r.question_id ELSE COALESCE((SELECT target.id FROM course_questions target JOIN course_quizzes tq ON tq.id = target.quiz_id
           WHERE target.bank_question_id = r.bank_question_id AND tq.kind != 'practice' AND tq.is_archived = 0
-          ORDER BY (tq.status = 'published') DESC, tq.id DESC LIMIT 1), r.question_id) AS editQuestionId
+          ORDER BY (tq.status = 'published') DESC, tq.id DESC LIMIT 1), r.question_id) END AS editQuestionId
       FROM course_question_reports r JOIN course_questions cq ON cq.id = r.question_id
       JOIN course_quizzes q ON q.id = cq.quiz_id JOIN courses c ON c.id = q.course_id JOIN users u ON u.id = r.user_id
       WHERE r.status = ? AND c.created_by = ?

@@ -43,6 +43,8 @@ export type Question = {
   prompt: string;
   explanation: string;
   options: string[];
+  /** Same order as options. Answers are kept by id, so the owner may reorder options meanwhile. */
+  optionIds: number[];
   answers?: number[];
   isMultipleSelect?: boolean;
   sourcePage?: number | null;
@@ -72,8 +74,6 @@ export type QuizSummary = {
   userAttemptCount: number;
   lastScore: number | null;
   lastTotal: number | null;
-  questionCount: number;
-  readyCount: number;
   importWarningCount: number;
   hasDraft: boolean;
   hasStudyProgress: boolean;
@@ -111,7 +111,7 @@ export type DocumentItem = {
   isVisibleToLearners: boolean;
 };
 
-export type Chapter = { id: number; courseId: number; title: string; position: number; questionCount: number };
+export type Chapter = { id: number; courseId: number; title: string; position: number };
 
 export type Course = {
   id: number;
@@ -126,16 +126,18 @@ export type Course = {
   isArchived: boolean;
   updatedAt: string;
   lastStudiedAt: string | null;
-  practiceQuestionCount: number;
-  bankQuestionCount: number;
   documents: DocumentItem[];
   chapters: Chapter[];
   quizzes: QuizSummary[];
 };
 
+/** Loaded when a course is opened; quizzes are keyed by id. */
+export type CourseCounts = { courseId: number; bankQuestionCount: number; quizzes: Record<number, { questionCount: number; readyCount: number }> };
+
 export type AppData = { courses: Course[]; questionReportCount: number; pendingMemberCount: number };
 
 export type QuizDraft = {
+  /** Chosen option ids per question id. */
   answers: Record<number, number[]>;
   flaggedQuestionIds: number[];
   currentIndex: number;

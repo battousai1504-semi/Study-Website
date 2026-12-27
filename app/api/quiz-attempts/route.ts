@@ -6,7 +6,7 @@ import { isAttemptId } from "@/lib/attempt-id";
 import { isPlayable } from "@/lib/playable";
 
 type OptionRow = { questionId: number; prompt: string; explanation: string; reviewStatus: string; optionId: number; content: string; isCorrect: number };
-type Graded = { questionId: number; selectedOptionIds: number[]; isCorrect: boolean; correctIndices: number[]; explanation: string };
+type Graded = { questionId: number; selectedOptionIds: number[]; isCorrect: boolean; correctIndices: number[]; correctOptionIds: number[]; explanation: string };
 
 async function loadQuestions(db: D1DatabaseLike, quizId: number) {
   const rows = await db.prepare(`SELECT q.id AS questionId, q.prompt, q.explanation, q.review_status AS reviewStatus, ao.id AS optionId, ao.content, ao.is_correct AS isCorrect
@@ -21,7 +21,11 @@ async function loadQuestions(db: D1DatabaseLike, quizId: number) {
   return questions;
 }
 
-const correctIndices = (options: { isCorrect: boolean }[]) => options.flatMap((option, index) => option.isCorrect ? [index] : []);
+/** By id for the player; by position for tabs opened before ids were sent. */
+const correctOptions = (options: { id: number; isCorrect: boolean }[]) => ({
+  correctOptionIds: options.filter((option) => option.isCorrect).map((option) => option.id),
+  correctIndices: options.flatMap((option, index) => option.isCorrect ? [index] : []),
+});
 
 /** The stored result of an attempt that already arrived, e.g. when a slow network made the browser send it twice. */
 async function storedResult(db: D1DatabaseLike, attemptId: string, userId: string, quizId: number) {
@@ -36,7 +40,7 @@ async function storedResult(db: D1DatabaseLike, attemptId: string, userId: strin
   ]);
   return json({ id: attemptId, score: attempt.score, total: attempt.total, repeated: true, responses: responses.results.map((response) => ({
     questionId: response.questionId, selectedOptionIds: JSON.parse(response.selected), isCorrect: Boolean(response.isCorrect),
-    correctIndices: correctIndices(questions.get(response.questionId)?.options ?? []), explanation: questions.get(response.questionId)?.explanation ?? "",
+    ...correctOptions(questions.get(response.questionId)?.options ?? []), explanation: questions.get(response.questionId)?.explanation ?? "",
   })) });
 }
 
@@ -56,18 +60,21 @@ export async function POST(request: Request) {
     const shown = Array.isArray(body.questionIds) ? new Set(body.questionIds.map(Number)) : null;
     const playable = [...questions].filter(([id, question]) => isPlayable(question) && (!shown || shown.has(id)));
     if (!playable.length) return json({ error: "Quiz không còn câu hỏi nào để chấm. Chủ khóa có thể vừa sửa quiz." }, 409);
-    const answers = new Map(body.answers.map((answer) => [Number(answer?.questionId), Array.isArray(answer?.optionIndices) ? answer.optionIndices.map(Number) as number[] : []]));
+    const answers = new Map(body.answers.map((answer) => [Number(answer?.questionId), answer]));
     const graded: Graded[] = [];
     for (const [questionId, { options, explanation }] of playable) {
-      const selected = [...new Set(answers.get(questionId) ?? [])];
-      if (selected.some((index) => !Number.isInteger(index) || !options[index])) {
+      const answer = answers.get(questionId);
+      // Tabs opened before ids were sent name options by position.
+      const picked: unknown[] = Array.isArray(answer?.optionIds) ? answer.optionIds : Array.isArray(answer?.optionIndices) ? answer.optionIndices.map((index: number) => options[index]?.id) : [];
+      const selected = options.filter((option) => picked.includes(option.id)).map((option) => option.id);
+      if (selected.length !== new Set(picked).size) {
         return json({ error: "Một câu hỏi vừa được sửa nên lựa chọn của bạn không còn khớp. Tải lại trang để xem bản mới; các câu đã trả lời vẫn được giữ." }, 409);
       }
-      const expected = correctIndices(options);
+      const correct = correctOptions(options);
       graded.push({
-        questionId, explanation, correctIndices: expected, selectedOptionIds: selected.map((index) => options[index].id),
+        questionId, explanation, ...correct, selectedOptionIds: selected,
         // Several correct answers: all of them and nothing else.
-        isCorrect: selected.length === expected.length && selected.every((index) => expected.includes(index)),
+        isCorrect: selected.length === correct.correctOptionIds.length && selected.every((id) => correct.correctOptionIds.includes(id)),
       });
     }
     const score = graded.filter((item) => item.isCorrect).length;

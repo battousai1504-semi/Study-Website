@@ -26,6 +26,20 @@ async function reportResolution(db: Database, quizId: number, questionIds: numbe
   `).bind(userId, now, JSON.stringify(reports.results));
 }
 
+const answerKey = (question: string) => `(SELECT json_group_array(content) FROM (SELECT TRIM(o.content) AS content FROM course_answer_options o
+  WHERE o.question_id = ${question}.id AND o.is_correct = 1 ORDER BY 1))`;
+
+/**
+ * Every quiz keeps its own copy of a question. Copies whose correct answer differs from the
+ * questions just checked wait for review, so nobody keeps learning the old answer.
+ */
+const flagOtherAnswers = (db: Database, quizId: number, questionIds: number[], onlyReported: boolean) => db.prepare(`UPDATE course_questions
+    SET review_status = 'needs_review', warnings = '["Câu này có trong quiz khác với đáp án đúng khác. Hãy kiểm tra lại đáp án."]'
+    WHERE review_status = 'ready' AND id IN (SELECT other.id FROM course_questions checked JOIN course_questions other ON other.bank_question_id = checked.bank_question_id AND other.id != checked.id
+      WHERE checked.quiz_id = ? AND checked.id IN (SELECT value FROM json_each(?))
+      ${onlyReported ? "AND EXISTS (SELECT 1 FROM course_question_reports r WHERE r.question_id = other.id AND r.status = 'open')" : ""}
+      AND ${answerKey("checked")} != ${answerKey("other")})`).bind(quizId, JSON.stringify(questionIds));
+
 const readIds = (value: unknown, action: string) => {
   if (!Array.isArray(value) || !value.length || value.length > 1500 || !value.every(isId)) return refuse(`Chọn từ 1 đến 1.500 câu hỏi hợp lệ để ${action}.`);
   return [...new Set(value)] as number[];
@@ -200,6 +214,7 @@ export async function PATCH(request: Request) {
       if (action === "approve" && rejected.length) return json({ error: `Chưa duyệt được câu này. ${rejected[0].reason}` }, 400);
       const approvedIds = ids.filter((id) => !bad.has(id)), approved = JSON.stringify(approvedIds);
       if (approvedIds.length) await db.batch([
+        flagOtherAnswers(db, quizId, approvedIds, true),
         db.prepare(`UPDATE course_questions SET review_status = 'ready', warnings = '[]', confidence = 100 WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?))`).bind(quizId, approved),
         db.prepare(`UPDATE question_bank_items SET review_status = 'ready', warnings = '[]', confidence = 100, updated_at = ?
           WHERE course_id = ? AND id IN (SELECT bank_question_id FROM course_questions WHERE quiz_id = ? AND id IN (SELECT value FROM json_each(?)))`).bind(now, quiz.courseId, quizId, approved),
@@ -260,6 +275,7 @@ export async function PATCH(request: Request) {
           WHERE question_id = ? AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?))`).bind(kept, current.id, kept),
         db.prepare(`INSERT INTO course_answer_options (question_id, content, is_correct, position)
           SELECT ?, json_extract(value, '$.content'), json_extract(value, '$.isCorrect'), json_extract(value, '$.position') FROM json_each(?) WHERE json_extract(value, '$.id') IS NULL`).bind(current.id, kept),
+        flagOtherAnswers(db, quizId, [current.id], false),
         resolveReports,
         db.prepare("UPDATE course_quizzes SET updated_at = ? WHERE id = ?").bind(now, quizId),
       ]);

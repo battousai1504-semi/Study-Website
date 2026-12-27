@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { courseWithQuiz, createApp, question } from "./helpers/app.mjs";
+import { courseWithQuiz, createApp, question, uploadPdf } from "./helpers/app.mjs";
 
 const titles = async (person) => (await person.get("/api/bootstrap")).body.courses.map((course) => course.title);
 
@@ -76,7 +76,7 @@ test("only the owner can change a course, even when it is shared and even for th
     admin.put("/api/library/sharing", { courseId, sharing: "private" }), admin.post("/api/library/quizzes", { action: "add", quizId, ...question() }),
     admin.patch("/api/library/quizzes", { action: "question", quizId, questionId: questionIds[0], ...question(9) }), admin.delete("/api/library/quizzes", { quizId, questionIds }),
     admin.delete("/api/library/question-bank", { courseId, questionIds: [1] }), admin.get(`/api/quizzes?quizId=${quizId}&mode=edit`),
-    admin.post("/api/upload", { courseId, name: "a.pdf", contentType: "application/pdf", base64: btoa("%PDF-1.4") }),
+    uploadPdf(admin, courseId),
   ]);
   assert.deepEqual([...new Set(refused.map((response) => response.status))], [404]);
   assert.equal(JSON.stringify([app.all("SELECT * FROM courses"), app.all("SELECT * FROM course_quizzes"), app.all("SELECT * FROM course_questions")]), before);
@@ -103,7 +103,7 @@ test("bootstrap never exposes answers, other people's counts or the bank to frie
   const { quizId, questionIds } = await courseWithQuiz(owner, { sharing: "everyone" });
   for (const person of [friend, other, owner]) await person.post("/api/quiz-attempts", { quizId, answers: [{ questionId: questionIds[0], optionIndices: [1] }] });
   const seen = (await friend.get("/api/bootstrap")).body, course = seen.courses[0], quiz = course.quizzes[0];
-  assert.deepEqual([course.bankQuestionCount, course.sharedCount, quiz.attemptCount, quiz.userAttemptCount, quiz.lastScore], [0, 0, 0, 1, 0]);
+  assert.deepEqual([course.sharedCount, quiz.attemptCount, quiz.userAttemptCount, quiz.lastScore], [0, 0, 1, 0]);
   assert.ok(!JSON.stringify(seen).includes("Đúng"));
   assert.equal((await owner.get("/api/bootstrap")).body.courses[0].quizzes[0].attemptCount, 2, "the owner's own attempts are not counted as friends'");
   const taking = (await friend.get(`/api/quizzes?quizId=${quizId}`)).body.quiz;
@@ -121,13 +121,12 @@ test("signed-out and first-login people get nothing", async (t) => {
 
 test("a friend's storage is limited, the site owner's is not, and files other than PDF are refused", async (t) => {
   const app = createApp(t), friend = await app.person("ban-a"), admin = await app.person("chuweb", { role: "admin" });
-  const pdf = { name: "a.pdf", contentType: "application/pdf", base64: btoa("%PDF-1.4 nội dung".normalize("NFD").replace(/[^\x00-\xff]/g, "")) };
   for (const [person, status] of [[friend, 413], [admin, 200]]) {
     const { courseId } = await courseWithQuiz(person);
-    assert.equal((await person.post("/api/upload", { ...pdf, courseId, base64: btoa("<html>") })).status, 400);
-    assert.equal((await person.post("/api/upload", { ...pdf, courseId, contentType: "text/html" })).status, 400);
+    assert.equal((await uploadPdf(person, courseId, "<html>")).status, 400);
+    assert.equal((await uploadPdf(person, courseId, "%PDF-1.4", { type: "text/html" })).status, 400);
     app.run("INSERT INTO documents (id, course_id, object_key, name, size, content_type, created_at) VALUES (?, ?, ?, 'big.pdf', ?, 'application/pdf', '')", person.id, courseId, person.id, 300 * 1024 * 1024);
-    assert.equal((await person.post("/api/upload", { ...pdf, courseId })).status, status);
+    assert.equal((await uploadPdf(person, courseId)).status, status);
   }
   assert.equal(app.files.size, 1);
 });
@@ -135,11 +134,41 @@ test("a friend's storage is limited, the site owner's is not, and files other th
 test("deleting a PDF reports its impact and keeps quizzes, bank questions and results", async (t) => {
   const app = createApp(t), owner = await app.person("lan-anh");
   const { courseId, quizId } = await courseWithQuiz(owner);
-  const { body: { id } } = await owner.post("/api/upload", { courseId, name: "nguồn.pdf", contentType: "application/pdf", base64: btoa("%PDF-1.4") });
+  const { body: { id } } = await uploadPdf(owner, courseId, "%PDF-1.4", { name: "nguồn.pdf" });
   app.run("UPDATE course_quizzes SET source_document_id = ?", id); app.run("UPDATE question_bank_items SET source_document_id = ?", id); app.run("UPDATE course_questions SET source_document_id = ?", id);
   await owner.post("/api/quiz-attempts", { quizId, answers: [] });
   assert.deepEqual((await owner.get(`/api/upload?id=${id}`)).body, { name: "nguồn.pdf", quizCount: 1, attemptedQuizCount: 1, bankCount: 2 });
   assert.equal((await owner.delete("/api/upload", { id })).status, 200);
   assert.equal(app.files.size, 0);
   assert.deepEqual(app.one("SELECT (SELECT COUNT(*) FROM course_questions) AS q, (SELECT COUNT(*) FROM question_bank_items) AS b, (SELECT COUNT(*) FROM course_quiz_attempts) AS a"), { q: 2, b: 2, a: 1 });
+});
+
+test("R22: a PDF is streamed to storage as sent, and a rejected or unregistered file leaves nothing behind", async (t) => {
+  const app = createApp(t), owner = await app.person("lan-anh"), { courseId } = await courseWithQuiz(owner); t.mock.method(console, "error", () => {});
+  const content = "%PDF-1.4 nội dung", { status, body } = await uploadPdf(owner, courseId, content, { name: "Giải phẫu & sinh lý.pdf" });
+  assert.equal(status, 200);
+  assert.deepEqual(app.one("SELECT name, size FROM documents WHERE id = ?", body.id), { name: "Giải phẫu & sinh lý.pdf", size: Buffer.byteLength(content) });
+  assert.equal(await (await owner.get(`/api/documents?id=${body.id}`)).response.text(), content);
+  assert.equal((await uploadPdf(owner, courseId, "%PDF-1.4", { size: 20 * 1024 * 1024 + 1 })).status, 413);
+  for (const size of [0, "x"]) assert.equal((await uploadPdf(owner, courseId, "%PDF-1.4", { size })).status, 400);
+  assert.equal((await uploadPdf(owner, courseId, "hello")).status, 400);
+  assert.equal((await uploadPdf(owner, courseId, "%PDF-1.4", { name: " " })).status, 400);
+  app.sqlite.exec("CREATE TRIGGER fail BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'synthetic'); END;");
+  assert.equal((await uploadPdf(owner, courseId)).status, 500);
+  assert.deepEqual([app.files.size, app.value("SELECT COUNT(*) FROM documents")], [1, 1]);
+});
+
+test("R69: the first screen does not count every question; one course is counted when it is opened", async (t) => {
+  const app = createApp(t), owner = await app.person("lan-anh"), friend = await app.person("ban-a"), stranger = await app.person("ban-b");
+  const { courseId, quizId, questionIds } = await courseWithQuiz(owner, { sharing: "selected", userIds: ["ban-a"], questions: 3 });
+  const hidden = (await owner.post("/api/library/content", { entity: "quiz", courseId, title: "Chưa cho xem" })).body.quizId;
+  app.run("UPDATE course_questions SET review_status = 'needs_review' WHERE id = ?", questionIds[0]);
+  for (const person of [owner, friend]) {
+    app.resetMetrics(); assert.equal((await person.get("/api/bootstrap")).status, 200);
+    assert.ok(!app.metrics.statements.some((sql) => /course_answer_options|question_bank/.test(sql)), "counting per question made one page load read 180,000 rows");
+  }
+  const counts = async (person) => (await person.get(`/api/course-counts?courseId=${courseId}`));
+  assert.deepEqual((await counts(owner)).body, { courseId, bankQuestionCount: 3, quizzes: { [quizId]: { questionCount: 3, readyCount: 2 }, [hidden]: { questionCount: 0, readyCount: 0 } } });
+  assert.deepEqual((await counts(friend)).body, { courseId, bankQuestionCount: 0, quizzes: { [quizId]: { questionCount: 3, readyCount: 2 } } }, "hidden quizzes and the bank stay private");
+  assert.equal((await counts(stranger)).status, 404); assert.equal((await stranger.get(`/api/learner/practice-quizzes?courseId=${courseId}`)).status, 404);
 });

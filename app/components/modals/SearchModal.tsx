@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import type { Course, QuizSummary } from "@/app/types";
 import AppDialog from "@/app/components/ui/AppDialog";
-import { quizMeta, sharingLabel } from "@/app/lib/format";
+import { sharingLabel } from "@/app/lib/format";
 
 /** Lowercase without Vietnamese accents, so "giai phau" finds "Giải phẫu". */
 export const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
@@ -17,7 +17,7 @@ export default function SearchModal({ onClose, courses, onSelectCourse, onSelect
     const matches = (text: string) => { const value = plain(text); return words.every((word) => value.includes(word)); };
     return courses.filter((course) => !course.isArchived).flatMap((course) => [
       ...(matches(course.title) ? [{ id: `c${course.id}`, type: "Khóa học", title: course.title, subtitle: sharingLabel(course), select: () => onSelectCourse(course) }] : []),
-      ...course.quizzes.filter((quiz) => matches(quiz.title)).map((quiz) => ({ id: `q${quiz.id}`, type: "Quiz", title: quiz.title, subtitle: `${course.title} · ${quizMeta(quiz)}`, select: () => onSelectQuiz(quiz, course) })),
+      ...course.quizzes.filter((quiz) => matches(quiz.title)).map((quiz) => ({ id: `q${quiz.id}`, type: "Quiz", title: quiz.title, subtitle: course.title, select: () => onSelectQuiz(quiz, course) })),
       ...course.documents.filter((document) => matches(document.name)).map((document) => ({ id: `d${document.id}`, type: "PDF", title: document.name, subtitle: course.title, select: () => { window.open(`/api/documents?id=${encodeURIComponent(document.id)}`, "_blank", "noopener,noreferrer"); } })),
     ]);
   }, [query, courses, onSelectCourse, onSelectQuiz]);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { AppData, Course, CourseTab, DocumentItem, ProgressData, Quiz, QuizDraft, QuizSummary, StudyQuiz, Theme, UnfinishedWork, User, View } from "@/app/types";
+import type { AppData, Course, CourseCounts, CourseTab, DocumentItem, ProgressData, Quiz, QuizDraft, QuizSummary, StudyQuiz, Theme, UnfinishedWork, User, View } from "@/app/types";
 import { api } from "@/app/lib/api-client";
 import { getLastRouteHash, parseRoute, rememberRouteHash, writeRoute } from "@/app/lib/navigation";
 import { RequestSequence } from "@/app/lib/request-sequence";
@@ -45,7 +45,7 @@ function watchTheme(changed: () => void) {
 }
 const EMPTY: AppData = { courses: [], questionReportCount: 0, pendingMemberCount: 0 };
 /** Lists are reloaded when returning to Home or Courses after this long. */
-const STALE_AFTER = 60_000;
+const STALE_AFTER = 5 * 60_000;
 
 type Mode = "play" | "edit" | "study";
 /** What is open inside a course. `id` changes on every opening, so no player keeps state from an earlier quiz. */
@@ -68,6 +68,7 @@ export default function StudyFlowApp() {
   const theme = useSyncExternalStore(watchTheme, currentTheme, serverTheme);
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<AppData>(EMPTY);
+  const [counts, setCounts] = useState<CourseCounts | null>(null);
   const [progress, setProgress] = useState<ProgressData | null>(null);
   const [progressError, setProgressError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -154,6 +155,23 @@ export default function StudyFlowApp() {
     return () => { window.removeEventListener("studyflow:session-expired", expired); window.removeEventListener("keydown", search); };
   }, [user, readyUserId]);
 
+  // Counting reads every question of a course, so only the open course is counted, again after each refresh.
+  const openedCourse = view === "course" ? course : null;
+  useEffect(() => {
+    if (!openedCourse) return;
+    let replaced = false;
+    void api<CourseCounts>(`/api/course-counts?courseId=${openedCourse.id}`).then((loaded) => { if (!replaced) setCounts(loaded); }, () => undefined);
+    return () => { replaced = true; };
+  }, [openedCourse]);
+
+  /** After a while, or once a quiz was opened: taking or editing it changes the lists. */
+  const refreshIfStale = useCallback(() => {
+    if (Date.now() - loadedAt.current <= STALE_AFTER) return;
+    loadedAt.current = Date.now();
+    // Give the last autosave, sent while the player closes, a moment to arrive first.
+    window.setTimeout(() => { void refresh().catch(() => undefined); void refreshProgress(); }, 400);
+  }, [refresh, refreshProgress]);
+
   // ── Navigation ───────────────────────────────────────────────────────────────
   const navigate = useCallback((next: View, track = true) => {
     if (track && !confirmDiscardUnsaved()) return;
@@ -161,15 +179,16 @@ export default function StudyFlowApp() {
     if (track) writeRoute({ view: next });
     setView(next); setSession(null); setBusy(false);
     window.scrollTo(0, 0);
-    if (Date.now() - loadedAt.current > STALE_AFTER) { loadedAt.current = Date.now(); void refresh().catch(() => undefined); if (next === "home" || next === "progress") void refreshProgress(); }
-  }, [quizRequests, refresh, refreshProgress]);
+    refreshIfStale();
+  }, [quizRequests, refreshIfStale]);
 
   const showCourse = useCallback((id: number, nextTab: CourseTab = "quizzes", track = true) => {
     if (track && !confirmDiscardUnsaved()) return;
     quizRequests.cancel();
     if (track) writeRoute({ view: "course", courseId: id, tab: nextTab });
     setCourseId(id); setTab(nextTab); setView("course"); setSession(null); setBusy(false);
-  }, [quizRequests]);
+    refreshIfStale();
+  }, [quizRequests, refreshIfStale]);
   const openCourse = useCallback((item: Course) => { showCourse(item.id); window.scrollTo(0, 0); }, [showCourse]);
 
   const openQuiz = useCallback(async (quizId: number, mode: Mode, options: { track?: boolean; questionId?: number; courseId?: number } = {}) => {
@@ -189,6 +208,7 @@ export default function StudyFlowApp() {
       ]);
       if (!quizRequests.isCurrent(requestId)) return;
       setCourseId(quiz.courseId);
+      loadedAt.current = 0;
       if (track) writeRoute({ view: "course", courseId: quiz.courseId, quizId, mode, questionId: options.questionId });
       if (mode === "play") setSession({ kind: "play", id, quiz, draft: (saved as { draft: QuizDraft | null }).draft });
       else if (mode === "study") setSession({ kind: "study", id, quiz: quiz as StudyQuiz, progress: (saved as { progress: SavedStudyProgress | null }).progress });
@@ -203,15 +223,10 @@ export default function StudyFlowApp() {
     }
   }, [courseId, navigate, quizRequests, showNotice]);
 
-  /** Leave a player or the editor. The lists change while it is open, so reload them. */
   function closeSession() {
     const id = session && session.kind !== "loading" ? session.quiz.courseId : courseId;
-    if (!id) { navigate("courses"); return; }
-    quizRequests.cancel(); setSession(null); setTab("quizzes"); setView("course");
-    writeRoute({ view: "course", courseId: id });
+    if (id) showCourse(id); else navigate("courses");
     window.scrollTo(0, 0);
-    // Give the last autosave, sent while the player closes, a moment to arrive first.
-    window.setTimeout(() => { void refresh().catch(() => undefined); void refreshProgress(); }, 400);
   }
 
   useEffect(() => {
@@ -268,7 +283,6 @@ export default function StudyFlowApp() {
     setBusy(true);
     try {
       const created = await api<{ quizId: number }>("/api/learner/wrong-questions", json("POST", { courseId: id, questionCount: 40 }));
-      await refresh().catch(() => undefined);
       setBusy(false);
       await openQuiz(created.quizId, "play", { courseId: id });
     } catch (error) { showNotice(message(error, "Chưa tạo được bài ôn câu sai."), "error"); }
@@ -299,7 +313,7 @@ export default function StudyFlowApp() {
   }
 
   // Search handlers must keep their identity while typing.
-  const searchQuiz = useMemo(() => (quiz: QuizSummary, item: Course) => { void openQuiz(quiz.id, quiz.readyCount || !item.isOwner ? "study" : "edit", { courseId: item.id }); }, [openQuiz]);
+  const searchQuiz = useMemo(() => (quiz: QuizSummary, item: Course) => { void openQuiz(quiz.id, "study", { courseId: item.id }); }, [openQuiz]);
 
   // Keep authentication screens below every hook so transitions preserve hook order.
   if (loading) return <LoadingScreen theme={theme} onTheme={toggleTheme} />;
@@ -331,13 +345,14 @@ export default function StudyFlowApp() {
             {view === "course" && session?.kind === "edit" && <QuizEditor key={session.id} quiz={session.quiz} chapters={quizCourse?.chapters ?? []} shared={(quizCourse?.sharing ?? "private") !== "private"} canUseAi={isAdmin} initialQuestionId={session.questionId}
               onBack={closeSession} onNotice={showNotice} onOpenQuiz={(id) => void openQuiz(id, "edit")} onTry={() => void openQuiz(session.quiz.id, "study")}
               onRefresh={async () => {
-                const [{ quiz }] = await Promise.all([api<{ quiz: Quiz }>(`/api/quizzes?quizId=${session.quiz.id}&mode=edit`), refresh()]);
+                const { quiz } = await api<{ quiz: Quiz }>(`/api/quizzes?quizId=${session.quiz.id}&mode=edit`);
+                // The lists are reloaded on leaving; only a new chapter is needed here, for the suggestions.
+                if (quiz.questions.some((question) => question.chapterId && !quizCourse?.chapters.some((chapter) => chapter.id === question.chapterId))) void refresh().catch(() => undefined);
                 setSession((current) => current?.id === session.id && current.kind === "edit" ? { ...current, quiz } : current);
               }} />}
             {view === "course" && session?.kind === "study" && <QuizStudyPlayer key={session.id} learnerId={user.id} quiz={session.quiz} initialProgress={session.progress} onBack={closeSession} onEditQuestion={editFromPlayer} />}
-            {view === "course" && session?.kind === "play" && <QuizPlayer key={session.id} quiz={session.quiz} initialDraft={session.draft} onBack={closeSession} onEditQuestion={editFromPlayer}
-              onComplete={async () => { await Promise.all([refresh(), refreshProgress()]); }} />}
-            {view === "course" && !session && course && <CourseDetail course={course} tab={tab} wrongCount={progress?.wrongByCourse.find((item) => item.courseId === course.id)?.count ?? 0} actions={{
+            {view === "course" && session?.kind === "play" && <QuizPlayer key={session.id} quiz={session.quiz} initialDraft={session.draft} onBack={closeSession} onEditQuestion={editFromPlayer} />}
+            {view === "course" && !session && course && <CourseDetail course={course} counts={counts?.courseId === course.id ? counts : null} tab={tab} wrongCount={progress?.wrongByCourse.find((item) => item.courseId === course.id)?.count ?? 0} actions={{
                 onBack: () => navigate("courses"),
                 onTab: (next) => showCourse(course.id, next),
                 onPlay: (id) => void openQuiz(id, "play"),
@@ -373,7 +388,7 @@ export default function StudyFlowApp() {
       {dialog?.kind === "upload" && <UploadDialog courseId={dialog.course.id} onClose={() => setDialog(null)} onUploaded={refreshAfterSave} onCreateQuiz={(document) => setDialog({ kind: "import", course: dialog.course, document })} />}
       {dialog?.kind === "import" && <QuizImportModal courseId={dialog.course.id} documents={data.courses.find((item) => item.id === dialog.course.id)?.documents ?? []} initialDocument={dialog.document} canUseAi={isAdmin} onClose={() => setDialog(null)} onUploaded={refreshAfterSave}
         onComplete={async (id, text) => { await refreshAfterSave(); setDialog(null); showNotice(text); await openQuiz(id, "edit"); }} />}
-      {dialog?.kind === "practice" && <PracticeQuizModal courseId={dialog.course.id} courseTitle={dialog.course.title} chapters={dialog.course.chapters} totalQuestions={dialog.course.practiceQuestionCount} onClose={() => setDialog(null)}
+      {dialog?.kind === "practice" && <PracticeQuizModal courseId={dialog.course.id} courseTitle={dialog.course.title} chapters={dialog.course.chapters} onClose={() => setDialog(null)}
         onComplete={async (id, text, mode) => { await refreshAfterSave(); setDialog(null); showNotice(text); await openQuiz(id, mode === "study" ? "study" : "play"); }} />}
       {dialog?.kind === "confirm" && <ConfirmDialog title={dialog.title} label={dialog.label} danger={dialog.danger} onClose={() => setDialog(null)} onConfirm={dialog.run}>{dialog.copy}</ConfirmDialog>}
     </NavigationShell>

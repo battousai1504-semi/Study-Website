@@ -20,7 +20,8 @@ export function startExam(quiz: Pick<Quiz, "durationMinutes" | "questions">, dra
   const answers: Record<number, number[]> = {};
   for (const question of quiz.questions) {
     const saved = draft?.answers?.[question.id];
-    const valid = Array.isArray(saved) ? [...new Set(saved)].filter((option) => Number.isInteger(option) && option >= 0 && option < question.options.length) : [];
+    // shortcut: drafts saved before 12/2026 hold positions 0-7 instead of option ids; drop the fallback once none are left.
+    const valid = Array.isArray(saved) ? [...new Set(saved.map((option) => question.optionIds.includes(option) ? option : question.optionIds[option]))].filter(Boolean) : [];
     if (valid.length) answers[question.id] = question.isMultipleSelect ? valid : valid.slice(0, 1);
   }
   const ids = new Set(quiz.questions.map((question) => question.id)), limit = quiz.durationMinutes * 60;

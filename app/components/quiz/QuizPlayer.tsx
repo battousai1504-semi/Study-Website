@@ -10,7 +10,7 @@ import QuestionReportButton, { useQuestionReports } from "./QuestionReportButton
 type SubmitResult = {
   score: number;
   total: number;
-  responses: { questionId: number; correctIndices: number[]; isCorrect: boolean; explanation: string }[];
+  responses: { questionId: number; correctOptionIds: number[]; isCorrect: boolean; explanation: string }[];
 };
 type Snapshot = {
   quizId: number; attemptId: string; answers: Record<number, number[]>; flaggedQuestionIds: number[];
@@ -22,13 +22,11 @@ export default function QuizPlayer({
   quiz,
   initialDraft,
   onBack,
-  onComplete,
   onEditQuestion,
 }: {
   quiz: Quiz;
   initialDraft: QuizDraft | null;
   onBack: () => void;
-  onComplete: () => Promise<void>;
   onEditQuestion?: (questionId: number) => void;
 }) {
   const { reports, reported } = useQuestionReports(quiz.questions);
@@ -100,20 +98,18 @@ export default function QuizPlayer({
           attemptId: attemptIdRef.current,
           questionIds: quiz.questions.map((question) => question.id),
           answers: quiz.questions.filter((question) => answersRef.current[question.id]?.length)
-            .map((question) => ({ questionId: question.id, optionIndices: answersRef.current[question.id] })),
+            .map((question) => ({ questionId: question.id, optionIds: answersRef.current[question.id] })),
         }),
       });
       setResult(payload);
       window.scrollTo(0, 0);
-      // The attempt is stored; a failed refresh of the course list is not a failed submission.
-      void onComplete().catch(() => undefined);
     } catch (caught) {
       submittedRef.current = false;
       setError(caught instanceof Error ? caught.message : "Không thể nộp bài.");
     } finally {
       setBusy(false);
     }
-  }, [draftQueue, onComplete, quiz.id, quiz.questions]);
+  }, [draftQueue, quiz.id, quiz.questions]);
 
   // Auto-save on state changes
   useEffect(() => {
@@ -163,18 +159,18 @@ export default function QuizPlayer({
     return stop;
   }, [result, run, submit]);
 
-  function chooseAnswer(questionId: number, optionIndex: number) {
+  function chooseAnswer(questionId: number, optionId: number) {
     const question = quiz.questions.find((q) => q.id === questionId);
     if (question?.isMultipleSelect) {
       const currentArr = answersRef.current[questionId] ?? [];
-      const nextArr = currentArr.includes(optionIndex)
-        ? currentArr.filter(i => i !== optionIndex)
-        : [...currentArr, optionIndex];
+      const nextArr = currentArr.includes(optionId)
+        ? currentArr.filter((id) => id !== optionId)
+        : [...currentArr, optionId];
       const next = { ...answersRef.current, [questionId]: nextArr };
       answersRef.current = next;
       setAnswers(next);
     } else {
-      const next = { ...answersRef.current, [questionId]: [optionIndex] };
+      const next = { ...answersRef.current, [questionId]: [optionId] };
       answersRef.current = next;
       setAnswers(next);
     }
@@ -253,14 +249,15 @@ export default function QuizPlayer({
         {wrongCount > 0 && wrongCount < result.total && <label className="review-filter"><input type="checkbox" checked={onlyWrong} onChange={(event) => setOnlyWrong(event.target.checked)} /> Chỉ xem {wrongCount} câu sai</label>}
         <div className="question-list quiz-review-list">
           {reviewed.map(({ question, index, response }) => {
-            const letters = (indices: number[]) => indices.map((option) => `${String.fromCharCode(65 + option)}. ${question.options[option]}`).join("; ");
+            const letters = (ids: number[]) => question.options.flatMap((option, position) => ids.includes(question.optionIds[position]) ? [`${String.fromCharCode(65 + position)}. ${option}`] : []).join("; ")
+              || "Câu này vừa được sửa. Mở lại quiz để xem.";
             const chosen = answers[question.id] ?? [];
             return (
               <article className={`question-card ${response!.isCorrect ? "correct" : "wrong"}`} key={question.id}>
                 <span className="eyebrow">Câu {index + 1} · {response!.isCorrect ? "Đúng" : "Sai"}{question.chapterTitle ? ` · ${question.chapterTitle}` : ""}</span>
                 <h2>{question.prompt}</h2>
                 <p>Bạn chọn: <strong>{chosen.length ? letters(chosen) : "Chưa trả lời"}</strong></p>
-                {!response!.isCorrect && <p>Đáp án đúng: <strong>{letters(response!.correctIndices)}</strong></p>}
+                {!response!.isCorrect && <p>Đáp án đúng: <strong>{letters(response!.correctOptionIds)}</strong></p>}
                 {response!.explanation && (
                   <div className="explanation">
                     <strong>Giải thích</strong><br />{response!.explanation}
@@ -316,15 +313,15 @@ export default function QuizPlayer({
           <div className="quiz-choice-list" role="group" aria-label={`Đáp án cho câu ${currentIndex + 1}`}>
             {currentQuestion.options.map((option, optionIndex) => {
               const selectedArr = answers[currentQuestion.id] ?? [];
-              const selected = selectedArr.includes(optionIndex);
+              const optionId = currentQuestion.optionIds[optionIndex], selected = selectedArr.includes(optionId);
               return (
                 <button
-                  key={`${currentQuestion.id}-${optionIndex}`}
+                  key={optionId}
                   type="button"
                   role={currentQuestion.isMultipleSelect ? "checkbox" : "radio"}
                   aria-checked={selected}
                   className={`quiz-choice ${selected ? "selected" : ""}`}
-                  onClick={() => chooseAnswer(currentQuestion.id, optionIndex)}
+                  onClick={() => chooseAnswer(currentQuestion.id, optionId)}
                 >
                   <span>{String.fromCharCode(65 + optionIndex)}</span>
                   <strong>{option}</strong>

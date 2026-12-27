@@ -100,3 +100,40 @@ test("looking for an open report on a question uses an index", (t) => {
     assert.match(plan, /SEARCH .*INDEX/, `${column}: ${plan}`);
   }
 });
+
+/** The same bank question in a second, newer quiz. */
+async function withCopy(t) {
+  const made = await setup(t), { app, owner, courseId, questionIds } = made;
+  const second = (await owner.post("/api/library/content", { entity: "quiz", courseId, title: "Chương 2" })).body.quizId;
+  await owner.post(Q, { action: "add-from-bank", quizId: second, bankQuestionIds: [app.value("SELECT bank_question_id FROM course_questions WHERE id = ?", questionIds[0])] });
+  await owner.patch(Q, { action: "publish", quizId: second });
+  return { ...made, second, copyId: app.value("SELECT id FROM course_questions WHERE quiz_id = ?", second), status: (id) => app.value("SELECT review_status FROM course_questions WHERE id = ?", id) };
+}
+
+test("R42: a report opens the quiz it was made in, not another quiz with the same question", async (t) => {
+  const { a, send, open, quizId, questionIds } = await withCopy(t); await send(a);
+  const [report] = await open();
+  assert.deepEqual([report.editQuizId, report.editQuestionId], [quizId, questionIds[0]]);
+});
+
+test("R42: correcting an answer sends every copy with another answer back for review, practice copies too", async (t) => {
+  const { app, owner, a, quizId, courseId, questionIds, second, copyId, status } = await withCopy(t);
+  const practice = (await a.post("/api/learner/practice-quizzes", { courseId, questionCount: 50 })).body.quizId;
+  const practiceCopy = app.value("SELECT id FROM course_questions WHERE quiz_id = ? AND prompt = 'Câu 1'", practice);
+  const save = (extra) => owner.patch(Q, { action: "question", quizId, questionId: questionIds[0], ...question(0, extra) });
+  await save({ explanation: "Rõ hơn", options: ["Sai", "Đúng", "Khác"], answers: [1] });
+  assert.deepEqual([copyId, practiceCopy].map(status), ["ready", "ready"], "same answer in another order is not a disagreement");
+  await save({ answers: [1] });
+  assert.deepEqual([questionIds[0], copyId, practiceCopy].map(status), ["ready", "needs_review", "needs_review"]);
+  assert.equal((await a.get(`/api/quizzes?quizId=${second}`)).status, 409, "friends do not see the old answer until it is checked");
+  assert.match((await owner.get(`/api/quizzes?quizId=${second}&mode=edit`)).body.quiz.questions[0].warnings.join(), /quiz khác/);
+  await owner.patch(Q, { action: "question", quizId: second, questionId: copyId, ...question(0, { answers: [1] }) });
+  assert.deepEqual([questionIds[0], copyId].map(status), ["ready", "ready"]);
+});
+
+test("R42: approving another copy does not close a report while the reported question keeps a different answer", async (t) => {
+  const { app, owner, a, send, open, questionIds, second, copyId, status } = await withCopy(t);
+  app.run("UPDATE course_answer_options SET is_correct = (content = 'Sai') WHERE question_id = ?", questionIds[0]);
+  await send(a); await owner.patch(Q, { action: "approve", quizId: second, questionId: copyId });
+  assert.deepEqual([(await open()).length, status(questionIds[0]), status(copyId)], [0, "needs_review", "ready"]);
+});

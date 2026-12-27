@@ -10,7 +10,7 @@ type QuizRow = {
 type QuestionRow = {
   id: number; prompt: string; explanation: string; sourcePage: number | null; sourceDocumentId: string | null; sourceNumber: number | null;
   chapterId: number | null; chapterTitle: string | null; bankQuestionId: number | null; confidence: number; reviewStatus: "ready" | "needs_review";
-  warnings: string; option: string | null; isCorrect: number | null; openReportCount: number; myReportJson: string | null;
+  warnings: string; optionId: number | null; option: string | null; isCorrect: number | null; openReportCount: number; myReportJson: string | null;
 };
 
 /**
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
     const rows = await db.prepare(`
       SELECT cq.id, cq.prompt, cq.explanation, cq.source_document_id AS sourceDocumentId, cq.source_page AS sourcePage,
         cq.source_number AS sourceNumber, cq.chapter_id AS chapterId, ch.title AS chapterTitle, cq.bank_question_id AS bankQuestionId,
-        cq.confidence, cq.review_status AS reviewStatus, cq.warnings, ao.content AS option, ao.is_correct AS isCorrect,
+        cq.confidence, cq.review_status AS reviewStatus, cq.warnings, ao.id AS optionId, ao.content AS option, ao.is_correct AS isCorrect,
         ((SELECT COUNT(*) FROM course_question_reports r WHERE r.question_id = cq.id AND r.status = 'open')
           + (SELECT COUNT(*) FROM course_question_reports r WHERE r.bank_question_id = cq.bank_question_id AND r.status = 'open' AND r.question_id != cq.id)) AS openReportCount,
         CASE WHEN own.id IS NOT NULL THEN json_object('id', own.id, 'status', own.status, 'reason', own.reason,
@@ -49,10 +49,10 @@ export async function GET(request: Request) {
       LEFT JOIN course_question_reports own ON own.question_id = cq.id AND own.user_id = ?
       WHERE cq.quiz_id = ? ORDER BY cq.position, cq.id, ao.position, ao.id
     `).bind(user.id, quizId).all<QuestionRow>();
-    const grouped = new Map<number, QuestionRow & { options: { content: string; isCorrect: boolean }[] }>();
+    const grouped = new Map<number, QuestionRow & { options: { id: number; content: string; isCorrect: boolean }[] }>();
     for (const row of rows.results) {
       const question = grouped.get(row.id) ?? { ...row, options: [] };
-      if (row.option !== null) question.options.push({ content: row.option, isCorrect: Boolean(row.isCorrect) });
+      if (row.option !== null) question.options.push({ id: row.optionId!, content: row.option, isCorrect: Boolean(row.isCorrect) });
       grouped.set(row.id, question);
     }
     const all = [...grouped.values()];
@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       questions: shown.map((question) => {
         const answers = question.options.flatMap((option, index) => option.isCorrect ? [index] : []);
         return {
-          id: question.id, prompt: question.prompt, explanation: edit || mode === "study" ? question.explanation : "", options: question.options.map((option) => option.content),
+          id: question.id, prompt: question.prompt, explanation: edit || mode === "study" ? question.explanation : "", options: question.options.map((option) => option.content), optionIds: question.options.map((option) => option.id),
           chapterId: question.chapterId, chapterTitle: question.chapterTitle, isMultipleSelect: answers.length > 1, openReportCount: question.openReportCount,
           myReport: question.myReportJson ? JSON.parse(question.myReportJson) : null,
           ...(edit || mode === "study" ? { answers } : {}),

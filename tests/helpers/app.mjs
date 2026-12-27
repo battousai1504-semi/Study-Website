@@ -22,8 +22,8 @@ export function createApp(t, { google = null } = {}) {
     getDatabase: () => db,
     getGoogleCredentials: () => google,
     getDocumentBucket: () => ({
-      put: async (key, value) => { files.set(key, value); },
-      get: async (key) => files.has(key) ? { arrayBuffer: async () => files.get(key) } : null,
+      put: async (key, value) => { files.set(key, await new Response(value).arrayBuffer()); },
+      get: async (key, { range } = {}) => files.has(key) ? { arrayBuffer: async () => files.get(key).slice(0, range?.length) } : null,
       delete: async (key) => { files.delete(key); },
     }),
   };
@@ -38,12 +38,12 @@ export function createApp(t, { google = null } = {}) {
     if (!existsSync(new URL(`../../${file}`, import.meta.url))) throw new Error(`No route: ${file}`);
     const handler = load(file)[method];
     if (!handler) throw new Error(`No ${method} in ${file}`);
-    const response = await handler(new Request(url, { method, headers, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }));
+    const response = await handler(new Request(url, { method, headers, ...(body === undefined ? {} : { body: typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body) }) }));
     const text = await response.clone().text();
     let data = null; try { data = JSON.parse(text); } catch { /* redirects and files */ }
     return { status: response.status, body: data, headers: response.headers, response };
   }
-  const client = (headers = {}) => Object.fromEntries(["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) => [method.toLowerCase(), (path, body) => call(method, path, body, headers)]));
+  const client = (headers = {}) => Object.fromEntries(["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) => [method.toLowerCase(), (path, body, extra) => call(method, path, body, { ...headers, ...extra })]));
 
   /** Create an approved person (or the given variation) and return a client signed in as them. */
   async function person(id, { role = "learner", approval = "approved", active = 1, mustChange = 0, secret } = {}) {
@@ -70,5 +70,10 @@ export async function courseWithQuiz(owner, { questions = 2, sharing = "private"
   if (publish) await owner.patch("/api/library/quizzes", { action: "publish", quizId });
   if (sharing !== "private") await owner.put("/api/library/sharing", { courseId, sharing, userIds });
   return { courseId, quizId, questionIds };
+}
+/** Send a PDF the way the browser does: the file itself is the request body. */
+export function uploadPdf(person, courseId, content = "%PDF-1.4", { name = "a.pdf", type = "application/pdf", size } = {}) {
+  const bytes = new TextEncoder().encode(content);
+  return person.post(`/api/upload?${new URLSearchParams({ courseId, name })}`, bytes, { "content-type": type, "content-length": String(size ?? bytes.length) });
 }
 export const question = (index = 0, extra = {}) => ({ prompt: `Câu ${index + 1}`, options: ["Đúng", "Sai", "Khác"], answers: [0], explanation: `Vì ${index + 1}`, chapterTitle: "Chương 1", ...extra });

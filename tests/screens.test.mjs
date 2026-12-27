@@ -9,10 +9,11 @@ import { moduleLoader } from "./helpers/load-module.mjs";
 const load = moduleLoader(null, { react: React, "react/jsx-runtime": jsxRuntime });
 const render = (path, props) => renderToStaticMarkup(React.createElement(load(path).default, props));
 const noop = () => {};
-const quiz = (extra = {}) => ({ id: 5, courseId: 3, title: "Chương 1", status: "published", kind: "full", durationMinutes: 0, attemptCount: 0, userAttemptCount: 0, lastScore: null, lastTotal: null, questionCount: 10, readyCount: 8, importWarningCount: 2, hasDraft: false, hasStudyProgress: false, updatedAt: "2026-12-20T00:00:00Z", questions: [], ...extra });
-const course = (extra = {}) => ({ id: 3, title: "Giải phẫu", description: "", color: "#8b5cf6", sharing: "private", isOwner: true, ownerName: "Lan", sharedCount: 0, isArchived: false, practiceQuestionCount: 8, bankQuestionCount: 10, updatedAt: "2026-12-20T00:00:00Z", lastStudiedAt: null, documents: [{ id: "d", courseId: 3, name: "a.pdf", size: 10, createdAt: "2026-12-20T00:00:00Z", isVisibleToLearners: true }], chapters: [], quizzes: [quiz()], ...extra });
+const quiz = (extra = {}) => ({ id: 5, courseId: 3, title: "Chương 1", status: "published", kind: "full", durationMinutes: 0, attemptCount: 0, userAttemptCount: 0, lastScore: null, lastTotal: null, importWarningCount: 2, hasDraft: false, hasStudyProgress: false, updatedAt: "2026-12-20T00:00:00Z", questions: [], ...extra });
+const course = (extra = {}) => ({ id: 3, title: "Giải phẫu", description: "", color: "#8b5cf6", sharing: "private", isOwner: true, ownerName: "Lan", sharedCount: 0, isArchived: false, updatedAt: "2026-12-20T00:00:00Z", lastStudiedAt: null, documents: [{ id: "d", courseId: 3, name: "a.pdf", size: 10, createdAt: "2026-12-20T00:00:00Z", isVisibleToLearners: true }], chapters: [], quizzes: [quiz()], ...extra });
 const actions = new Proxy({}, { get: () => noop });
-const detail = (value, tab = "quizzes", wrongCount = 0) => render("app/components/course/CourseDetail.tsx", { course: value, tab, wrongCount, actions });
+const counted = (questionCount = 10, readyCount = 8) => ({ courseId: 3, bankQuestionCount: 10, quizzes: { 5: { questionCount, readyCount }, 6: { questionCount, readyCount } } });
+const detail = (value, tab = "quizzes", wrongCount = 0, counts = counted()) => render("app/components/course/CourseDetail.tsx", { course: value, tab, wrongCount, counts, actions });
 
 test("the owner sees study and editing actions; a friend sees only study actions", () => {
   const own = detail(course());
@@ -25,9 +26,12 @@ test("the owner sees study and editing actions; a friend sees only study actions
 });
 
 test("a quiz nobody can take yet leads the owner to the editor and offers no broken study button", () => {
-  const empty = { quizzes: [quiz({ questionCount: 0, readyCount: 0, importWarningCount: 0 })] };
-  assert.ok(detail(course(empty)).includes("Soạn câu hỏi")); assert.ok(!detail(course(empty)).includes(">Ôn tập<"));
-  assert.ok(detail(course({ ...empty, isOwner: false })).includes("Chưa có câu dùng được"));
+  const none = { ...counted(0, 0), bankQuestionCount: 0 }, empty = { quizzes: [quiz({ importWarningCount: 0 })] };
+  const own = detail(course(empty), "quizzes", 0, none);
+  assert.ok(own.includes("Soạn câu hỏi")); assert.ok(!own.includes(">Ôn tập<")); assert.ok(!own.includes("Tạo đề luyện tập"));
+  assert.ok(detail(course({ ...empty, isOwner: false }), "quizzes", 0, none).includes("Chưa có câu dùng được"));
+  const waiting = detail(course(), "quizzes", 0, null);
+  assert.ok(waiting.includes(">Ôn tập<")); assert.ok(!waiting.includes("0 câu"), "no wrong number while the counts are loading");
   assert.ok(detail(course(), "quizzes", 60).includes("Ôn lại 40 câu sai"));
 });
 

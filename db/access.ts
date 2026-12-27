@@ -23,9 +23,7 @@ export const hasOpenReport = (question: string) => `(EXISTS (SELECT 1 FROM cours
 
 /** A question that can be answered and graded: reviewed, with a prompt, 2+ filled options and a correct one. */
 export const playableQuestion = (question: string) => `(${question}.review_status = 'ready' AND TRIM(${question}.prompt) != ''
-  AND (SELECT COUNT(*) FROM course_answer_options o WHERE o.question_id = ${question}.id) >= 2
-  AND NOT EXISTS (SELECT 1 FROM course_answer_options o WHERE o.question_id = ${question}.id AND TRIM(o.content) = '')
-  AND EXISTS (SELECT 1 FROM course_answer_options o WHERE o.question_id = ${question}.id AND o.is_correct = 1))`;
+  AND (SELECT COUNT(*) >= 2 AND MIN(TRIM(o.content) != '') AND MAX(o.is_correct) FROM course_answer_options o WHERE o.question_id = ${question}.id))`;
 
 /** Bank items a person may practise in a visible course c, open reports aside. Binds the user id once. */
 export const PRACTICE_BANK_ITEM = `b.review_status = 'ready'

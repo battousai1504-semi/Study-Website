@@ -14,30 +14,31 @@ async function ownedDocument(db: D1DatabaseLike, userId: string, id: unknown) {
 export async function POST(request: Request) {
   try {
     const { db, user } = await requireReadyUser(request);
-    const body = await request.json().catch(() => null) as { courseId?: number; name?: string; contentType?: string; base64?: string; isVisibleToLearners?: boolean } | null;
-    const course = await requireOwnedCourse(db, user.id, body?.courseId);
-    const name = String(body?.name ?? "").trim().slice(0, 200);
-    if (!body || !name || body.contentType !== "application/pdf" || typeof body.base64 !== "string") return json({ error: "Chỉ nhận tệp PDF." }, 400);
-    let bytes: Uint8Array<ArrayBuffer>;
-    try { bytes = Uint8Array.from(atob(body.base64), (character) => character.charCodeAt(0)); }
-    catch { return json({ error: "Tệp PDF bị lỗi trong lúc gửi. Hãy thử lại." }, 400); }
-    if (bytes.byteLength > MAX_PDF_BYTES) return json({ error: "Tệp vượt quá giới hạn 20 MB." }, 413);
-    if (!new TextDecoder("latin1").decode(bytes.subarray(0, 1024)).includes("%PDF-")) return json({ error: "Tệp này không phải PDF hợp lệ." }, 400);
+    const params = new URL(request.url).searchParams, name = (params.get("name") ?? "").trim().slice(0, 200);
+    const course = await requireOwnedCourse(db, user.id, Number(params.get("courseId")));
+    // R2 stores a stream only when its length is known in advance.
+    const size = Number(request.headers.get("content-length"));
+    if (!name || request.headers.get("content-type") !== "application/pdf") return json({ error: "Chỉ nhận tệp PDF. Hãy tải lại trang rồi thử lại." }, 400);
+    if (!request.body || !(size > 0)) return json({ error: "Tệp PDF bị lỗi trong lúc gửi. Hãy thử lại." }, 400);
+    if (size > MAX_PDF_BYTES) return json({ error: "Tệp vượt quá giới hạn 20 MB." }, 413);
     if (user.role !== "admin") {
       const used = await db.prepare("SELECT COALESCE(SUM(d.size), 0) AS total FROM documents d JOIN courses c ON c.id = d.course_id WHERE c.created_by = ?")
         .bind(user.id).first<{ total: number }>();
-      if (Number(used?.total ?? 0) + bytes.byteLength > FRIEND_STORAGE_BYTES) {
+      if (Number(used?.total ?? 0) + size > FRIEND_STORAGE_BYTES) {
         return json({ error: `Bạn đã dùng ${Math.round(Number(used?.total ?? 0) / 1048576)} MB trong 300 MB. Hãy xóa bớt tài liệu cũ rồi tải lại.`, code: "STORAGE_LIMIT" }, 413);
       }
     }
-    const id = crypto.randomUUID(), objectKey = `courses/${course.id}/documents/${id}.pdf`;
-    await getDocumentBucket().put(objectKey, bytes.buffer, { httpMetadata: { contentType: "application/pdf" } });
+    const id = crypto.randomUUID(), objectKey = `courses/${course.id}/documents/${id}.pdf`, bucket = getDocumentBucket();
+    // Streamed straight to storage: holding the file here runs out of memory at about 10 MB.
+    await bucket.put(objectKey, request.body, { httpMetadata: { contentType: "application/pdf" } });
     try {
+      const start = await bucket.get(objectKey, { range: { offset: 0, length: 1024 } });
+      if (!start || !new TextDecoder("latin1").decode(await start.arrayBuffer()).includes("%PDF-")) denied("Tệp này không phải PDF hợp lệ.", 400);
       await db.prepare(`INSERT INTO documents (id, course_id, object_key, name, size, content_type, is_visible_to_learners, created_at)
-        VALUES (?, ?, ?, ?, ?, 'application/pdf', ?, ?)`)
-        .bind(id, course.id, objectKey, name, bytes.byteLength, body.isVisibleToLearners === false ? 0 : 1, new Date().toISOString()).run();
+        VALUES (?, ?, ?, ?, ?, 'application/pdf', 1, ?)`)
+        .bind(id, course.id, objectKey, name, size, new Date().toISOString()).run();
     } catch (error) {
-      await getDocumentBucket().delete(objectKey).catch(() => console.error("Unable to clean up unregistered PDF upload"));
+      await bucket.delete(objectKey).catch(() => console.error("Unable to clean up unregistered PDF upload"));
       throw error;
     }
     return json({ ok: true, id });

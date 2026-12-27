@@ -133,8 +133,8 @@ test("an unfinished question does not block the quiz: it is left out while study
   assert.deepEqual([published.status, published.body.readyCount, published.body.skippedCount], [200, 1, 2]);
   const seen = (await friend.get(`/api/quizzes?quizId=${quizId}&mode=study`)).body.quiz;
   assert.deepEqual([seen.questions.map((item) => item.id), seen.skippedCount], [[a], 2]);
-  const summary = (await owner.get("/api/bootstrap")).body.courses[0].quizzes[0];
-  assert.deepEqual([summary.questionCount, summary.readyCount, summary.importWarningCount], [3, 1, 2]);
+  const { id, courseId, importWarningCount } = (await owner.get("/api/bootstrap")).body.courses[0].quizzes[0];
+  assert.deepEqual([(await owner.get(`/api/course-counts?courseId=${courseId}`)).body.quizzes[id], importWarningCount], [{ questionCount: 3, readyCount: 1 }, 2]);
 
   const approved = (await owner.patch(Q, { action: "approve-many", quizId, questionIds: [b, c] })).body;
   assert.deepEqual([approved.approvedIds, approved.rejected.map((item) => item.id)], [[b], [c]]);

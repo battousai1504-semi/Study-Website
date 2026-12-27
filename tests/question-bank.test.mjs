@@ -162,14 +162,15 @@ test('archiving a source between selection validation and quiz insertion prevent
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM course_questions WHERE quiz_id=1').get().n,1);
 });
 
-test('bootstrap counts active unassigned sources and excludes archived sources from course and chapter counts',async t=>{
-  const f=await fixture(t);const bootstrap=await loadModule(new URL('../app/api/bootstrap/route.ts',import.meta.url),f.auth);
-  const count=async()=>{const r=await bootstrap.GET(new Request('http://test/bootstrap?section=courses'));assert.equal(r.status,200);return(await r.json()).courses.find(c=>c.id===1);};
+test('course and practice counts include active unassigned sources and excludes archived sources from course and chapter counts',async t=>{
+  const f=await fixture(t);const course=await loadModule(new URL('../app/api/course-counts/route.ts',import.meta.url),f.auth),practice=await loadModule(new URL('../app/api/learner/practice-quizzes/route.ts',import.meta.url),f.auth);
+  const read=async(route)=>{const r=await route.GET(new Request('http://test/counts?courseId=1'));assert.equal(r.status,200);return r.json();};
+  const count=async()=>({...await read(course),...await read(practice)});
   const before=await count();assert.equal(before.bankQuestionCount,506);
   assert.equal((await archiveRequest(f,[502,504])).status,200);
   const after=await count();assert.equal(after.bankQuestionCount,504);
   const chapter=f.sqlite.prepare('SELECT chapter_id FROM question_bank_items WHERE id=502').get().chapter_id;
-  assert.equal(after.chapters.find(ch=>ch.id===chapter).questionCount,before.chapters.find(ch=>ch.id===chapter).questionCount-1);
+  assert.equal(after.chapters.find(ch=>ch.chapterId===chapter)?.questionCount??0,before.chapters.find(ch=>ch.chapterId===chapter).questionCount-1);
 });
 
 test('the archive migration is idempotent, preserves data and foreign key checks use primary/index lookups',async t=>{
@@ -196,7 +197,8 @@ test('archived sources cannot enter new quizzes or learner practice until restor
   assert.equal((await create()).status,422);
   assert.equal((await archiveRequest(f,[506],'PATCH')).status,200);
   assert.equal((await create()).status,200);
-  const learnerBootstrap=await loadModule(new URL('../app/api/bootstrap/route.ts',import.meta.url),{requireUser:readyUser});
-  const payload=await(await learnerBootstrap.GET(new Request('http://test/bootstrap?section=courses'))).json();
-  assert.equal(payload.courses[0].practiceQuestionCount,1);assert.equal(payload.courses[0].bankQuestionCount,0,'the bank itself stays private');
+  const offered=await(await practice.GET(new Request('http://test/practice?courseId=1'))).json();
+  assert.equal(offered.chapters.reduce((sum,ch)=>sum+ch.questionCount,0),1);
+  const counts=await loadModule(new URL('../app/api/course-counts/route.ts',import.meta.url),{requireReadyUser:readyUser});
+  assert.equal((await(await counts.GET(new Request('http://test/counts?courseId=1'))).json()).bankQuestionCount,0,'the bank itself stays private');
 });

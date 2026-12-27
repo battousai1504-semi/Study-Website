@@ -5,7 +5,7 @@ import { moduleLoader } from "./helpers/load-module.mjs";
 const load = moduleLoader(null);
 const exam = load("app/lib/exam-session.ts"), form = load("app/lib/question-form.ts"), nav = load("app/lib/navigation.ts"), format = load("app/lib/format.ts"), { pdfProblem } = load("app/lib/upload-pdf.ts");
 const { isAttemptId } = load("lib/attempt-id.ts"), { RequestSequence } = load("app/lib/request-sequence.ts");
-const quiz = (durationMinutes = 10) => ({ durationMinutes, questions: [{ id: 1, options: ["A", "B"], isMultipleSelect: false }, { id: 2, options: ["A", "B", "C"], isMultipleSelect: true }] });
+const quiz = (durationMinutes = 10) => ({ durationMinutes, questions: [{ id: 1, options: ["A", "B"], optionIds: [501, 502], isMultipleSelect: false }, { id: 2, options: ["A", "B", "C"], optionIds: [503, 504, 505], isMultipleSelect: true }] });
 const draft = (extra = {}) => ({ answers: {}, flaggedQuestionIds: [], currentIndex: 0, secondsLeft: null, attemptId: null, updatedAt: "", ...extra });
 
 test("R01: a quiz never starts with zero time by accident", () => {
@@ -26,8 +26,9 @@ test("R03: continuing a draft keeps its attempt id, starting again gets a new va
 });
 
 test("R25: a draft is fitted to the quiz as it is now", () => {
-  const start = exam.startExam(quiz(), draft({ answers: { 1: [0, 1], 2: [0, 2, 9, 0], 99: [0] }, flaggedQuestionIds: [2, 99], currentIndex: 50 }));
-  assert.deepEqual([start.answers, start.flags, start.index], [{ 1: [0], 2: [0, 2] }, [2], 1]);
+  const start = exam.startExam(quiz(), draft({ answers: { 1: [502, 501], 2: [503, 505, 999, 503], 99: [501] }, flaggedQuestionIds: [2, 99], currentIndex: 50 }));
+  assert.deepEqual([start.answers, start.flags, start.index], [{ 1: [502], 2: [503, 505] }, [2], 1]);
+  assert.deepEqual(exam.startExam(quiz(), draft({ answers: { 1: [1], 2: [0, 2, 9] } })).answers, { 1: [502], 2: [503, 505] }, "drafts saved before R26 hold positions");
   assert.equal(exam.countAnswered({ 1: [0], 2: [] }), 1);
 });
 

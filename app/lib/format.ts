@@ -1,4 +1,4 @@
-import type { Course, QuizSummary } from "@/app/types";
+import type { Course, CourseCounts, QuizSummary } from "@/app/types";
 
 /** Courses made before the coffee palette kept the old default purple; show those in the theme colour. */
 export const courseColor = (color: string) => ["#8b5cf6", "#7158e2"].includes(color.toLowerCase()) ? "var(--accent)" : color;
@@ -19,7 +19,8 @@ export function sharingLabel(course: Pick<Course, "sharing" | "sharedCount" | "i
   return course.sharing === "everyone" ? "Mọi bạn học thấy" : course.sharing === "selected" ? `${course.sharedCount} bạn được xem` : "Chỉ mình tôi";
 }
 
-export function quizMeta(quiz: Pick<QuizSummary, "questionCount" | "readyCount" | "durationMinutes">) {
-  const count = quiz.readyCount < quiz.questionCount ? `${quiz.readyCount}/${quiz.questionCount} câu dùng được` : `${quiz.questionCount} câu`;
-  return `${count} · ${quiz.durationMinutes ? `${quiz.durationMinutes} phút` : "không giới hạn giờ"}`;
+/** Without counts (still loading) only the time limit is shown. */
+export function quizMeta(quiz: Pick<QuizSummary, "durationMinutes">, counts?: CourseCounts["quizzes"][number]) {
+  const time = quiz.durationMinutes ? `${quiz.durationMinutes} phút` : "không giới hạn giờ";
+  return !counts ? time : `${counts.readyCount < counts.questionCount ? `${counts.readyCount}/${counts.questionCount} câu dùng được` : `${counts.questionCount} câu`} · ${time}`;
 }

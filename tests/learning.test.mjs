@@ -116,8 +116,7 @@ test("practice quizzes are private, use only visible ready questions and respect
   assert.equal((await owner.get(`/api/quizzes?quizId=${mine.quizId}`)).status, 404, "not even the course owner opens it");
   assert.equal((await owner.delete("/api/learner/practice-quizzes", { quizId: mine.quizId })).status, 404);
   assert.equal((await friend.delete("/api/learner/practice-quizzes", { quizId: mine.quizId })).status, 200);
-  const course = (await friend.get("/api/bootstrap")).body.courses[0];
-  assert.equal(course.practiceQuestionCount, 3, "the count shown equals what is offered");
+  assert.deepEqual((await friend.get(`/api/learner/practice-quizzes?courseId=${courseId}`)).body, { chapters: [{ chapterId: open, questionCount: 3 }] }, "the count shown equals what is offered");
 });
 
 test("options that refer to other options keep their order in practice quizzes", async (t) => {
@@ -157,4 +156,21 @@ test("a 506-question quiz opens with a few statements", async (t) => {
   app.resetMetrics();
   assert.equal((await friend.get(`/api/quizzes?quizId=${quizId}&mode=study`)).body.quiz.questions.length, 506);
   assert.ok(app.metrics.statements.length <= 3, `${app.metrics.statements.length} statements`);
+});
+
+test("R26: reordering or removing options while someone answers never changes which option they chose", async (t) => {
+  const { owner, friend, quizId, questionIds: [id] } = await setup(t, { sharing: "everyone", questions: 1 }), Q = "/api/library/quizzes";
+  const open = async () => (await friend.get(`/api/quizzes?quizId=${quizId}`)).body.quiz.questions[0];
+  const seen = await open(), chosen = seen.optionIds[seen.options.indexOf("Đúng")];
+  await friend.put("/api/quiz-drafts", { quizId, answers: { [id]: [chosen] } });
+  await owner.patch(Q, { action: "question", quizId, questionId: id, ...question(0, { options: ["Sai", "Khác", "Đúng"], answers: [2] }) });
+
+  const draft = (await friend.get(`/api/quiz-drafts?quizId=${quizId}`)).body.draft, now = await open();
+  assert.equal(now.options[now.optionIds.indexOf(draft.answers[id][0])], "Đúng", "a resumed draft still marks the same text");
+  const submit = () => friend.post("/api/quiz-attempts", { quizId, answers: [{ questionId: id, optionIds: [chosen] }] });
+  const { score, responses } = (await submit()).body;
+  assert.deepEqual([score, responses[0].correctOptionIds], [1, [chosen]]);
+
+  await owner.patch(Q, { action: "question", quizId, questionId: id, ...question(0, { options: ["Sai", "Khác"], answers: [1] }) });
+  assert.equal((await submit()).status, 409, "an option that is gone is reported, not graded as another one");
 });
