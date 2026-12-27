@@ -59,7 +59,7 @@ The rules are in the [design guide](docs/DESIGN.md). Production version `7ea6738
 - **Reports open the right quiz.** A question report opens the quiz it came from. When a correct answer is changed, copies of that question with a different answer go back to "needs review".
 - **Fair grading after edits.** Answers are matched by option, not by position, so reordering options while someone is taking the quiz no longer changes their result.
 
-No database migration. Version and rollback details are in the [production runbook](docs/PRODUCTION.md); the remaining known issues are in the [review status table](docs/REVIEW_2026-12-04.md).
+Production version `dfcea7ea-651b-4edc-b698-f84eaf35bb57`; no database migration. Rollback steps are in the [production runbook](docs/PRODUCTION.md); the remaining known issues are in the [review status table](docs/REVIEW_2026-12-04.md).
 
 ## What you can do
 

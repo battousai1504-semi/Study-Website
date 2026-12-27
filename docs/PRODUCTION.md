@@ -10,7 +10,17 @@ Việc người chủ dự án cần làm, không thuộc quy trình deploy:
 2. Xem mọi bản triển khai khác (staging, local dùng chung) có dùng lại mật khẩu đó không.
 3. Chỉ viết lại lịch sử Git (`git filter-repo`) khi thực sự cần; nó đổi mã băm commit và đòi force-push, nên cần quyết định riêng và sao lưu trước. Đổi mật khẩu mới là biện pháp bắt buộc.
 
-## Latest release: night-coffee look — December 25, 2026
+## Latest release: lighter first load, streamed uploads, reports and grading — December 27, 2026
+
+The owner approved the README update, commit, Git push and deployment on December 27, 2026. Production version: **`dfcea7ea-651b-4edc-b698-f84eaf35bb57`** (commit `33dc11d`). Previous code version (rollback target): `7ea6738a-cbe5-44c0-a949-d70078af904c`.
+
+- Changes: review items R22 and R26 fixed, R42 and R69 partly fixed; see the [review status table](REVIEW_2026-12-04.md).
+- **No migration.** No D1 or R2 data was changed by the release, so no new backup was taken.
+- Checks before release: all 179 regression tests, database audit, TypeScript, lint, production build and dry run. Uploads of 1, 10 and 19 MB, the over-20 MB and non-PDF refusals, and the changed screens were tried locally with sample data.
+- After release, on the main address: the page returns 200 and shows the sign-in form in a browser; two passes each matched 19 of 19 assets; seven API routes, including the new `course-counts`, return 401 without an account. No production account was signed in to. The older address also returns 200, 19 of 19 assets and 401. Its proxy was not redeployed; run locally, it passed 1 MB and 19 MB uploads through with the length and content unchanged.
+- Rollback: `npx wrangler rollback 7ea6738a-cbe5-44c0-a949-d70078af904c --config wrangler.studyflow.jsonc`. Code only; no data to revert.
+
+## Previous release: night-coffee look — December 25, 2026
 
 The owner reviewed the change locally, then approved the commit, Git push and deployment on December 25, 2026. Production version: **`7ea6738a-cbe5-44c0-a949-d70078af904c`**. Previous code version (rollback target): `783d6556-cafd-457f-a511-271ae9ba94fe`.
 
