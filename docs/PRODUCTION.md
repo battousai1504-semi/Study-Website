@@ -10,7 +10,17 @@ Việc người chủ dự án cần làm, không thuộc quy trình deploy:
 2. Xem mọi bản triển khai khác (staging, local dùng chung) có dùng lại mật khẩu đó không.
 3. Chỉ viết lại lịch sử Git (`git filter-repo`) khi thực sự cần; nó đổi mã băm commit và đòi force-push, nên cần quyết định riêng và sao lưu trước. Đổi mật khẩu mới là biện pháp bắt buộc.
 
-## Latest release: AI suggestions that answer, chapters, answer tables and easier screens — December 27, 2026
+## Latest release: flashcards removed, quiz counts private — December 27, 2026
+
+The owner approved the commit, Git push and deployment on December 27, 2026. Production version: **`69270474-a87c-4856-bdba-726b1bb31450`** (commit `3f3bc6e`). Previous code version (rollback target): `3ff24b6a-0e60-4483-a34b-6f34e6beba1b`.
+
+- Changes: flashcard screens, API routes and table definitions removed; opening a shared quiz no longer returns other people's attempt count to friends.
+- **No migration.** The tables `course_flashcards` and `course_flashcard_reviews` stay in the production database, unused. The backup of December 25, 2026 held no rows in them. No D1 or R2 data was changed by the release, so no new backup was taken.
+- Checks before release: all 197 regression tests, database audit, TypeScript, lint, production build and dry run. Before the attempt-count fix was added, eleven screens were opened in a browser on a separate copy with sample data, without errors.
+- After release: both addresses return 200 and all 37 public files match the build; routes that need an account return 401 without one; the old flashcard routes return 404. The sign-in form was seen in a browser on the main address. No production account was signed in to.
+- Rollback: `npx wrangler rollback 3ff24b6a-0e60-4483-a34b-6f34e6beba1b --config wrangler.studyflow.jsonc`. Code only; no data to revert.
+
+## Previous release: AI suggestions that answer, chapters, answer tables and easier screens — December 27, 2026
 
 The owner approved the commit, Git push and deployment on December 27, 2026. Production version: **`3ff24b6a-0e60-4483-a34b-6f34e6beba1b`** (commit `61a3521`). Previous code version (rollback target): `dfcea7ea-651b-4edc-b698-f84eaf35bb57`.
 

@@ -77,7 +77,7 @@ Production version `3ff24b6a-0e60-4483-a34b-6f34e6beba1b`; no database migration
 
 Flashcards had been hidden since version 3.0, and the last backup held no cards. Their screens, API routes and table definitions are gone. Opening a shared quiz also no longer tells friends how many times other people took it.
 
-No database migration: an existing database keeps two unused tables. Version and rollback details are in the [production runbook](docs/PRODUCTION.md).
+No database migration: an existing database keeps two unused tables. Production version `69270474-a87c-4856-bdba-726b1bb31450`; rollback steps are in the [production runbook](docs/PRODUCTION.md).
 
 ## What you can do
 
